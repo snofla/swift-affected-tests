@@ -71,3 +71,40 @@ jobs:
             probe "$sandbox, a list inside the package" ${flags[@]+"${flags[@]}"} affected-tests --changed-files .build/probe-changes.txt --explain
           done
           exit 0
+      - name: Run the plugin with Apple's git, sandboxed and not
+        run: |
+          set +e
+          # The runner puts Homebrew's git first on the PATH; a Mac without
+          # Homebrew has only Apple's /usr/bin/git, which runs xcrun.
+          export PATH="/usr/bin:$PATH"
+          {
+            echo "### Apple's git"
+            echo
+            echo "\`git\` is now $(command -v git): $(git --version)."
+            echo
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          probe() {
+            local label=$1
+            shift
+            swift package "$@" > "$RUNNER_TEMP/out.txt" 2> "$RUNNER_TEMP/err.txt"
+            local status=$?
+            {
+              echo "### $label"
+              echo
+              echo "\`swift package $*\` exited with $status."
+              echo
+              echo "Standard output:"
+              echo '```'
+              cat "$RUNNER_TEMP/out.txt"
+              echo '```'
+              echo "Standard error:"
+              echo '```'
+              cat "$RUNNER_TEMP/err.txt"
+              echo '```'
+              echo
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          probe "Apple's git, sandboxed, uncommitted changes" affected-tests --explain
+          probe "Apple's git, sandboxed, since the base" affected-tests --base HEAD^1 --explain
+          probe "Apple's git, unsandboxed, since the base" --disable-sandbox affected-tests --base HEAD^1 --explain
+          exit 0
