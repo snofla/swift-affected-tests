@@ -1,0 +1,73 @@
+# A throwaway probe for item 7 of TODOs.md, never merged: runs the command
+# plugin on macOS inside SwiftPM's sandbox and with --disable-sandbox, and
+# records what each run printed and its exit status.
+name: Sandbox probe
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    name: Sandbox probe
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Select the newest Xcode with Swift 6.2
+        run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
+      - name: Describe the machine
+        run: |
+          sw_vers
+          swift --version
+          echo "git: $(command -v git) -> $(xcrun --find git 2>&1)"
+          git --version
+      - name: Build the tool
+        run: swift build --product affected-tests
+      - name: Run the plugin, sandboxed and not
+        run: |
+          set +e
+          # The same list outside the package and inside it; .build/ is
+          # ignored by git, so it never shows as an untracked file.
+          printf 'Sources/AffectedTestsCore/Shell.swift\n' > "$RUNNER_TEMP/changes.txt"
+          cp "$RUNNER_TEMP/changes.txt" .build/probe-changes.txt
+          probe() {
+            local label=$1
+            shift
+            swift package "$@" > "$RUNNER_TEMP/out.txt" 2> "$RUNNER_TEMP/err.txt"
+            local status=$?
+            {
+              echo "### $label"
+              echo
+              echo "\`swift package $*\` exited with $status."
+              echo
+              echo "Standard output:"
+              echo '```'
+              cat "$RUNNER_TEMP/out.txt"
+              echo '```'
+              echo "Standard error:"
+              echo '```'
+              cat "$RUNNER_TEMP/err.txt"
+              echo '```'
+              echo
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          for sandbox in sandboxed unsandboxed; do
+            flags=()
+            if [ "$sandbox" = unsandboxed ]; then
+              flags=(--disable-sandbox)
+            fi
+            probe "$sandbox, uncommitted changes" ${flags[@]+"${flags[@]}"} affected-tests --explain
+            probe "$sandbox, since the base" ${flags[@]+"${flags[@]}"} affected-tests --base HEAD^1 --explain
+            probe "$sandbox, a list outside the package" ${flags[@]+"${flags[@]}"} affected-tests --changed-files "$RUNNER_TEMP/changes.txt" --explain
+            probe "$sandbox, a list inside the package" ${flags[@]+"${flags[@]}"} affected-tests --changed-files .build/probe-changes.txt --explain
+          done
+          exit 0
