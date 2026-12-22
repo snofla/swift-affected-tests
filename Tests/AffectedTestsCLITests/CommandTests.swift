@@ -53,6 +53,67 @@ import Testing
     }
     #endif
 
+    @Test func aPackagesMapSelectsTheTestsOfAFileNoTargetOwns() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        try package.write(#"{"entries": [{"paths": ["data"], "testFiles": ["Tests/CoreTests/CoreTests.swift"]}]}"#, to: ".affected-tests.json")
+        let run = try Self.run(package, changing: "data/expected.txt")
+        #expect(run.status == 0)
+        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+    }
+
+    @Test func aPackagesMapMayNameFilesOfItsRepositoryOutsideIt() throws {
+        let package = try Self.package(in: "pkg")
+        defer {
+            package.remove()
+        }
+        _ = try Shell.run(["git", "init", "-q"], in: package.path)
+        try package.write(#"{"entries": [{"paths": ["../golden"], "testTargets": ["CoreTests"]}]}"#, to: "pkg/.affected-tests.json")
+        let run = try Self.run(package, changing: "golden/cases/hard.stdout")
+        #expect(run.status == 0)
+        #expect(run.output == ["--filter", #"^CoreTests\."#])
+        #expect(run.errors.isEmpty)
+    }
+
+    @Test func aPackagesMapThatLeadsOutOfItsRepositoryIsAnError() throws {
+        let package = try Self.package(in: "pkg")
+        defer {
+            package.remove()
+        }
+        _ = try Shell.run(["git", "init", "-q"], in: package.path)
+        try package.write(#"{"entries": [{"paths": ["../../outside"], "testTargets": ["CoreTests"]}]}"#, to: "pkg/.affected-tests.json")
+        let run = try Self.run(package, changing: "golden/cases/hard.stdout")
+        #expect(run.status == 1)
+        #expect(run.output.isEmpty)
+        #expect(run.errors == ["error: .affected-tests.json: the path \"../../outside\" leads out of \(package.path)"])
+    }
+
+    @Test func aPackageInNoRepositoryKeepsItsMapInsideIt() throws {
+        let package = try Self.package(in: "pkg")
+        defer {
+            package.remove()
+        }
+        try package.write(#"{"entries": [{"paths": ["../golden"], "testTargets": ["CoreTests"]}]}"#, to: "pkg/.affected-tests.json")
+        let run = try Self.run(package, changing: "pkg/Sources/Core/Core.swift")
+        #expect(run.status == 1)
+        #expect(run.errors == ["error: .affected-tests.json: the path \"../golden\" leads out of \(package.path(of: "pkg"))"])
+    }
+
+    @Test func explainNamesTheMapsPattern() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        try package.write(#"{"entries": [{"paths": ["data/*.txt"], "testTargets": ["CoreTests"]}]}"#, to: ".affected-tests.json")
+        let run = try Self.run(package, changing: "data/expected.txt", ["--format", "explain"])
+        #expect(run.status == 0)
+        #expect(run.output.contains { line in
+            line.contains(#"data/expected.txt changed, which .affected-tests.json maps with "data/*.txt" to the whole target"#)
+        })
+    }
+
     @Test func aManifestChangeRunsEverything() throws {
         let package = try Self.package()
         defer {

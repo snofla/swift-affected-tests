@@ -58,12 +58,20 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         let runAllFile = self.runAllFile(matching: file)
         let target = self.owningTarget(of: file)
         let relative = self.relative(file)
+        let matches = self.options.testMap.matches(of: file)
+        let mapped = matches.reduce(changes) { changes, match in
+            changes.mapping(relative, by: match)
+        }
         switch (runAllFile, target) {
         case _ where self.isBuildOutput(file):
             // Build output is never a source change, even when not git-ignored.
             return changes
         case (let runAllFile?, _):
             return changes.runningAll(because: "\(runAllFile) changed")
+        case (nil, nil) where !matches.isEmpty:
+            // A file the package's map names belongs to the tests it maps
+            // it to, whether or not a target owns it.
+            return mapped
         case (nil, nil) where self.options.runAllOnUnownedFiles && Paths.isInside(file, self.model.root):
             // Keeps the reason of an earlier file that runs everything.
             let reason = changes.runAllReason ?? "\(relative) belongs to no target"
@@ -72,9 +80,9 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         case (nil, nil):
             return changes.ignoring(relative)
         case (nil, let target?) where target.kind == .test:
-            return changes.adding(file, toTestTarget: target.name)
+            return mapped.adding(file, toTestTarget: target.name)
         case (nil, let target?):
-            return changes.adding(sourceTarget: target.name)
+            return mapped.adding(sourceTarget: target.name)
         }
     }
 
@@ -157,22 +165,27 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             self.selection(
                 for: target,
                 changedFiles: changes.testFiles[target.name] ?? [],
+                mappedTests: changes.mappedTests[target.name] ?? [],
                 affectedModules: affectedModuleNames
             )
         }
         return selected.sorted { $0.target < $1.target }
     }
 
-    /// What to run in one test target: the tests in its changed files, and in
-    /// its other files that import an affected module. Nil when nothing in it
-    /// is affected.
+    /// What to run in one test target: the tests the package's map gives a
+    /// changed file, the tests in its changed files, and in its other files
+    /// that import an affected module. Nil when nothing in it is affected.
     func selection(
         for target: PackageModel.Target,
         changedFiles: [String],
+        mappedTests: [Mapping],
         affectedModules: Set<String>
     ) -> Selection.TestTargetSelection? {
         let empty = Selection.TestTargetSelection(target: target)
-        let changed = changedFiles.reduce(empty) { selection, file in
+        let mapped = mappedTests.reduce(empty) { selection, mapping in
+            self.including(mapping, in: selection)
+        }
+        let changed = changedFiles.reduce(mapped) { selection, file in
             self.including(changedFile: file, in: selection)
         }
         let importers = target.sources.filter { file in
@@ -182,6 +195,25 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             self.including(importer: file, of: affectedModules, in: selection)
         }
         return selected.reported
+    }
+
+    /// The selection with what the package's map gives a changed file: the
+    /// whole target, or a test file's tests, or the whole target when that
+    /// file declares a helper or can't be read.
+    func including(_ mapping: Mapping, in selection: Selection.TestTargetSelection) -> Selection.TestTargetSelection {
+        let reason = "\(mapping.changedFile) changed, which \(TestMap.fileName) maps with \"\(mapping.pattern)\" to"
+        guard let file = mapping.test.file else {
+            return selection.runningAll(because: "\(reason) the whole target")
+        }
+        let relative = self.relative(file)
+        guard let facts = self.readFile(file) else {
+            return selection.runningAll(because: "\(reason) \(relative), which can't be read; running the whole target")
+        }
+        let kind = facts.declaresTests ? "a test file with helpers" : "a helper"
+        guard !facts.isHelper else {
+            return selection.runningAll(because: "\(reason) \(relative), \(kind); running the whole target")
+        }
+        return selection.including(facts, from: relative, reason: "\(reason) it")
     }
 
     /// The selection with what a changed file in its test target runs: the
@@ -258,16 +290,21 @@ extension Selector where Scanner == TokenScanner {
 public struct SelectorOptions: Sendable {
     public init(
         runAllOnUnownedFiles: Bool = false,
-        runAllFiles: [String] = ["Package.swift", "Package.resolved"]
+        runAllFiles: [String] = ["Package.swift", "Package.resolved"],
+        testMap: TestMap = .empty
     ) {
         self.runAllOnUnownedFiles = runAllOnUnownedFiles
         self.runAllFiles = runAllFiles
+        self.testMap = testMap
     }
 
     /// When true, a changed file that belongs to no target runs everything.
     public let runAllOnUnownedFiles: Bool
     /// Files (relative to the package root) whose change always runs everything.
     public let runAllFiles: [String]
+    /// The tests that paths affect beyond what the targets show, from the
+    /// package's `.affected-tests.json`.
+    public let testMap: TestMap
 }
 
 
@@ -340,17 +377,19 @@ extension Selector {
             runAllReason: String?,
             sourceTargets: Set<String>,
             testFiles: [String: [String]],
+            mappedTests: [String: [Mapping]],
             ignoredFiles: [String]
         ) {
             self.runAllReason = runAllReason
             self.sourceTargets = sourceTargets
             self.testFiles = testFiles
+            self.mappedTests = mappedTests
             self.ignoredFiles = ignoredFiles
         }
 
         /// No changed files.
         init() {
-            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], ignoredFiles: [])
+            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], mappedTests: [:], ignoredFiles: [])
         }
 
         /// These changes, where every test must run, for `reason`.
@@ -359,6 +398,7 @@ extension Selector {
                 runAllReason: reason,
                 sourceTargets: self.sourceTargets,
                 testFiles: self.testFiles,
+                mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles
             )
         }
@@ -370,6 +410,7 @@ extension Selector {
                 runAllReason: self.runAllReason,
                 sourceTargets: self.sourceTargets,
                 testFiles: self.testFiles,
+                mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles + [file]
             )
         }
@@ -384,6 +425,7 @@ extension Selector {
                 runAllReason: self.runAllReason,
                 sourceTargets: self.sourceTargets,
                 testFiles: testFiles,
+                mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles
             )
         }
@@ -395,6 +437,26 @@ extension Selector {
                 runAllReason: self.runAllReason,
                 sourceTargets: sourceTargets,
                 testFiles: self.testFiles,
+                mappedTests: self.mappedTests,
+                ignoredFiles: self.ignoredFiles
+            )
+        }
+
+        /// These changes with the tests that `match` of the package's map
+        /// gives the changed file `file`, relative to the package root.
+        func mapping(_ file: String, by match: TestMap.Match) -> Self {
+            let mappings = match.entry.tests.map { test in
+                Mapping(changedFile: file, pattern: match.pattern.text, test: test)
+            }
+            let added = Dictionary(grouping: mappings, by: \.test.target)
+            let mappedTests = self.mappedTests.merging(added) { old, new in
+                old + new
+            }
+            return Self(
+                runAllReason: self.runAllReason,
+                sourceTargets: self.sourceTargets,
+                testFiles: self.testFiles,
+                mappedTests: mappedTests,
                 ignoredFiles: self.ignoredFiles
             )
         }
@@ -405,8 +467,27 @@ extension Selector {
         let sourceTargets: Set<String>
         /// The changed files of each test target, by target name.
         let testFiles: [String: [String]]
+        /// The tests the package's map gives the changed files, by test
+        /// target name.
+        let mappedTests: [String: [Mapping]]
         /// Changed files that belong to no target, relative to the package root.
         let ignoredFiles: [String]
+    }
+
+    /// A changed file the package's map names, and one of the tests it maps
+    /// it to.
+    struct Mapping {
+        init(changedFile: String, pattern: String, test: TestMap.Test) {
+            self.changedFile = changedFile
+            self.pattern = pattern
+            self.test = test
+        }
+
+        /// The changed file, relative to the package root.
+        let changedFile: String
+        /// The entry's pattern that matched it, as the map writes it.
+        let pattern: String
+        let test: TestMap.Test
     }
 }
 

@@ -32,11 +32,12 @@ public enum Command {
     static func run(_ options: Options, console: Console) throws -> Int32 {
         let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
         let model = try Self.loadModel(options, packagePath: packagePath)
+        let testMap = try TestMap.load(for: model, boundary: Self.base(ofChangedFiles: model))
         let changed = try Self.changedFiles(options, packagePath: packagePath, model: model, console: console)
-        if let warning = Self.warning(options, changedFiles: changed, model: model) {
+        if let warning = Self.warning(options, changedFiles: changed, model: model, testMap: testMap) {
             console.writeError(warning)
         }
-        let selection = Self.selection(options, model: model, changedFiles: changed)
+        let selection = Self.selection(options, model: model, testMap: testMap, changedFiles: changed)
         if options.explain {
             console.writeError(selection.explanation)
         }
@@ -61,15 +62,15 @@ public enum Command {
     }
 
     /// The tests that `changedFiles` affect, as the scanner `--scanner` names
-    /// finds them. `Options` only names `syntax` when the tool is built with
+    /// finds them, with the package's `testMap`. `Options` only names `syntax` when the tool is built with
     /// the `SyntaxScanner` trait.
-    static func selection(_ options: Options, model: PackageModel, changedFiles: [String]) -> Selection {
+    static func selection(_ options: Options, model: PackageModel, testMap: TestMap, changedFiles: [String]) -> Selection {
         #if SyntaxScanner
         guard options.scanner == "token" else {
-            return Self.selection(SyntaxScanner.self, options, model: model, changedFiles: changedFiles)
+            return Self.selection(SyntaxScanner.self, options, model: model, testMap: testMap, changedFiles: changedFiles)
         }
         #endif
-        return Self.selection(TokenScanner.self, options, model: model, changedFiles: changedFiles)
+        return Self.selection(TokenScanner.self, options, model: model, testMap: testMap, changedFiles: changedFiles)
     }
 
     /// The tests that `changedFiles` affect, as `scanner` finds them.
@@ -77,9 +78,10 @@ public enum Command {
         _ scanner: Scanner.Type,
         _ options: Options,
         model: PackageModel,
+        testMap: TestMap,
         changedFiles: [String]
     ) -> Selection {
-        let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned)
+        let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned, testMap: testMap)
         let selector = Selector(model: model, options: selectorOptions, scanner: scanner)
         return selector.select(changedFiles: changedFiles)
     }
@@ -110,12 +112,15 @@ public enum Command {
     }
 
     /// A warning when a `--changed-files` list names paths and none of them
-    /// is inside the package: they may be relative to another directory, or
-    /// come from another checkout. The files git reports get none, since git
+    /// is inside the package or in `testMap`: they may be relative to another
+    /// directory, or come from another checkout. The files git reports get none, since git
     /// names them from its own top level, and a change outside the package
     /// is an ordinary reason for selecting nothing.
-    static func warning(_ options: Options, changedFiles: [String], model: PackageModel) -> String? {
-        guard options.changedFilesPath != nil, !changedFiles.isEmpty, !changedFiles.contains(where: model.contains) else {
+    static func warning(_ options: Options, changedFiles: [String], model: PackageModel, testMap: TestMap) -> String? {
+        let known = changedFiles.contains { file in
+            model.contains(file) || testMap.covers(file)
+        }
+        guard options.changedFilesPath != nil, !changedFiles.isEmpty, !known else {
             return nil
         }
         let base = Self.base(ofChangedFiles: model)
