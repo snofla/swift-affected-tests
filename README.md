@@ -246,7 +246,7 @@ plugin read by themselves:
 {
   "entries": [
     { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
-    { "paths": ["Sources/analyze", "../samples"], "testTargets": ["AnalyzeTests"] }
+    { "paths": ["Sources/analyze", "../samples"], "testTargets": ["Analyze*Tests"] }
   ]
 }
 ```
@@ -259,14 +259,17 @@ plugin read by themselves:
   included, and the tool refuses the file when that leads elsewhere; `.` and `..` after a wildcard
   are refused too, since where they lead isn't known. A path can only match files inside that
   boundary.
-- **An entry names** whole test targets (`testTargets`), test files (`testFiles`, relative to the
-  package root), or both. A test file selects its suites and free tests; a helper file runs its
-  whole target.
+- **An entry names** whole test targets (`testTargets`), test files (`testFiles`), or both, and
+  each is a pattern too. A target's name takes `*` and `?`: `*IntegrationTests`. A test file is a
+  path pattern relative to the package root that stays inside the package, and matches the Swift
+  sources of test targets: `Tests/KitTests/Output*Tests.swift`, or `Tests/KitTests` for all of
+  them. A pattern that matches nothing is an error, so a typo can't select nothing unnoticed. A
+  test file selects its suites and free tests; a helper file runs its whole target.
 - **A mapped file still counts where it is**: a source file in a target also selects that target's
   importers. A mapped file outside every target isn't unowned, so `--run-all-on-unowned` doesn't run
   everything for it.
-- **A file that can't be read** (not JSON, an entry with no paths or no tests, a name that is no
-  test target or no test file, a path out of the repository) is an error (exit 1), not an empty
+- **A file that can't be read** (not JSON, an entry with no paths or no tests, a pattern that
+  matches no test target or no test file, a path out of the repository) is an error (exit 1), not an empty
   map. With `--explain`, each reason names the pattern that matched; a file outside the package is
   named by its absolute path:
 
@@ -326,8 +329,8 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 163 Swift Testing tests
-swift test --disable-default-traits    # 164: the tool without SyntaxScanner
+swift test             # 166 Swift Testing tests
+swift test --disable-default-traits    # 167: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```

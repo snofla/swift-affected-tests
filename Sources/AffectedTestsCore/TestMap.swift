@@ -7,14 +7,16 @@ import Foundation
 /// {
 ///   "entries": [
 ///     { "paths": ["../golden/**"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
-///     { "paths": ["Sources/analyze"], "testTargets": ["DrawingTests"] }
+///     { "paths": ["Sources/analyze"], "testTargets": ["Drawing*Tests"] }
 ///   ]
 /// }
 /// ```
 ///
 /// A path is a pattern relative to the package's root, and may lead out of
 /// the package with `..`, but never out of the git repository that holds it,
-/// or out of the package when it is in none.
+/// or out of the package when it is in none. A test file is a pattern too,
+/// which stays inside the package, and a test target's name is one, with
+/// `*` and `?`.
 public struct TestMap: Equatable, Sendable {
     /// One entry of the map: the paths it covers, and the tests a change to
     /// one of them selects.
@@ -73,7 +75,7 @@ public struct TestMap: Equatable, Sendable {
     /// - Parameter boundary: the directory no path may lead out of, such as
     ///   the git repository's top level.
     /// - Throws: `TestMapError` when the JSON isn't a map, a path leads out
-    ///   of `boundary`, or a test names no test target or test file.
+    ///   of `boundary`, or a test pattern matches no test target or test file.
     public init(json: Data, model: PackageModel, boundary: String) throws {
         let file: File
         do {
@@ -211,29 +213,54 @@ extension TestMap {
             let patterns = try entry.paths.map { path in
                 try PathPattern(path, root: self.model.root, boundary: self.boundary)
             }
-            let wholeTargets = try targets.map(self.testTarget(named:))
-            let testFiles = try files.map(self.testFile(at:))
-            return Entry(patterns: patterns, tests: wholeTargets + testFiles)
+            let wholeTargets = try targets.flatMap(self.testTargets(matching:))
+            let testFiles = try files.flatMap(self.testFiles(matching:))
+            let tests = (wholeTargets + testFiles).reduce(into: [Test]()) { tests, test in
+                if !tests.contains(test) {
+                    tests.append(test)
+                }
+            }
+            return Entry(patterns: patterns, tests: tests)
         }
 
-        /// A whole test target, by name.
-        func testTarget(named name: String) throws -> Test {
-            guard let target = self.model.target(named: name), target.kind == .test else {
-                throw TestMapError("\"\(name)\" names no test target")
+        /// The whole test targets whose names `pattern` matches, where `*`
+        /// matches any characters and `?` one.
+        func testTargets(matching pattern: String) throws -> [Test] {
+            let targets = self.model.targets.filter { target in
+                target.kind == .test && PathPattern.matches(name: target.name, ArraySlice(pattern))
             }
-            return Test(target: target.name, file: nil)
+            guard !targets.isEmpty else {
+                throw TestMapError("\"\(pattern)\" matches no test target")
+            }
+            return targets.map { target in
+                Test(target: target.name, file: nil)
+            }
         }
 
-        /// A test file, by its path relative to the package.
-        func testFile(at relative: String) throws -> Test {
-            let path = Paths.resolve(relative, against: self.model.root)
-            let target = self.model.targets.first { target in
-                target.kind == .test && target.sources.contains(path)
+        /// The Swift sources of test targets that `pattern`, a path pattern
+        /// relative to the package that stays inside it, matches.
+        func testFiles(matching pattern: String) throws -> [Test] {
+            let pathPattern = try PathPattern(pattern, root: self.model.root, boundary: self.model.root)
+            let testTargets = self.model.targets.filter { target in
+                target.kind == .test
             }
-            guard let target else {
-                throw TestMapError("\"\(relative)\" is no source of a test target")
+            let tests = testTargets.flatMap { target in
+                self.testFiles(of: target, matching: pathPattern)
             }
-            return Test(target: target.name, file: path)
+            guard !tests.isEmpty else {
+                throw TestMapError("\"\(pattern)\" matches no Swift file of a test target")
+            }
+            return tests
+        }
+
+        /// The Swift sources of `target` that `pattern` matches.
+        func testFiles(of target: PackageModel.Target, matching pattern: PathPattern) -> [Test] {
+            let files = target.sources.filter { file in
+                file.hasSuffix(".swift") && pattern.matches(file)
+            }
+            return files.map { file in
+                Test(target: target.name, file: file)
+            }
         }
 
         let model: PackageModel

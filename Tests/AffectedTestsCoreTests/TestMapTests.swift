@@ -22,6 +22,33 @@ import Testing
         #expect(map == TestMap(entries: [TestMap.Entry(patterns: patterns, tests: tests)]))
     }
 
+    @Test func aTestTargetPatternSelectsEveryTestTargetItMatches() throws {
+        let map = try self.map(#"{"entries": [{"paths": ["data"], "testTargets": ["*Tests", "Core?ests"]}]}"#)
+        #expect(map.entries[0].tests == [
+            TestMap.Test(target: "CoreTests", file: nil),
+            TestMap.Test(target: "FeatureTests", file: nil),
+        ])
+    }
+
+    @Test(arguments: ["Tests/*/*.swift", "Tests/**", "Tests"])
+    func aTestFilePatternSelectsEverySwiftFileItMatches(pattern: String) throws {
+        let map = try self.map(#"{"entries": [{"paths": ["data"], "testFiles": ["\#(pattern)"]}]}"#)
+        #expect(map.entries[0].tests == [
+            TestMap.Test(target: "CoreTests", file: "/repo/pkg/Tests/CoreTests/CoreTests.swift"),
+            TestMap.Test(target: "FeatureTests", file: "/repo/pkg/Tests/FeatureTests/FeatureTests.swift"),
+            TestMap.Test(target: "FeatureTests", file: "/repo/pkg/Tests/FeatureTests/Fixtures.swift"),
+        ])
+    }
+
+    @Test func aTestThatTwoPatternsMatchIsSelectedOnce() throws {
+        let map = try self.map(#"{"entries": [{"paths": ["data"], "testTargets": ["Feature*", "*Tests"], "testFiles": ["Tests/CoreTests", "Tests/*/CoreTests.swift"]}]}"#)
+        #expect(map.entries[0].tests == [
+            TestMap.Test(target: "FeatureTests", file: nil),
+            TestMap.Test(target: "CoreTests", file: nil),
+            TestMap.Test(target: "CoreTests", file: "/repo/pkg/Tests/CoreTests/CoreTests.swift"),
+        ])
+    }
+
     @Test func entriesMatchingAPathAreTheEntriesThatCoverIt() throws {
         let map = try self.map("""
             {"entries": [
@@ -45,10 +72,13 @@ import Testing
         ("not json", "it isn't a map of paths to tests"),
         (#"{"entries": [{"paths": [], "testTargets": ["CoreTests"]}]}"#, "entry 1 needs paths, and testTargets or testFiles"),
         (#"{"entries": [{"paths": ["data"], "testTargets": []}]}"#, "entry 1 needs paths, and testTargets or testFiles"),
-        (#"{"entries": [{"paths": ["data"], "testTargets": ["Core"]}]}"#, "\"Core\" names no test target"),
-        (#"{"entries": [{"paths": ["data"], "testTargets": ["Missing"]}]}"#, "\"Missing\" names no test target"),
-        (#"{"entries": [{"paths": ["data"], "testFiles": ["Sources/Core/Core.swift"]}]}"#, "\"Sources/Core/Core.swift\" is no source of a test target"),
+        (#"{"entries": [{"paths": ["data"], "testTargets": ["Core"]}]}"#, "\"Core\" matches no test target"),
+        (#"{"entries": [{"paths": ["data"], "testTargets": ["Missing"]}]}"#, "\"Missing\" matches no test target"),
+        (#"{"entries": [{"paths": ["data"], "testFiles": ["Sources/Core/Core.swift"]}]}"#, "\"Sources/Core/Core.swift\" matches no Swift file of a test target"),
         (#"{"entries": [{"paths": ["../../x"], "testTargets": ["CoreTests"]}]}"#, "the path \"../../x\" leads out of /repo"),
+        (#"{"entries": [{"paths": ["data"], "testFiles": ["../pkg2/Tests/A.swift"]}]}"#, "the path \"../pkg2/Tests/A.swift\" leads out of /repo/pkg"),
+        (#"{"entries": [{"paths": ["data"], "testFiles": ["Tests/FeatureTests/*.json"]}]}"#, "\"Tests/FeatureTests/*.json\" matches no Swift file of a test target"),
+        (#"{"entries": [{"paths": ["data"], "testTargets": ["Tests/*"]}]}"#, "\"Tests/*\" matches no test target"),
     ])
     func aMapThatCannotBeReadSaysWhy(json: String, reason: String) {
         #expect {
@@ -91,6 +121,18 @@ import Testing
         targets: [
             .init(name: "Core", moduleName: "Core", kind: .library, directory: "/repo/pkg/Sources/Core", sources: ["/repo/pkg/Sources/Core/Core.swift"], dependencies: []),
             .init(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: "/repo/pkg/Tests/CoreTests", sources: ["/repo/pkg/Tests/CoreTests/CoreTests.swift"], dependencies: ["Core"]),
+            .init(
+                name: "FeatureTests",
+                moduleName: "FeatureTests",
+                kind: .test,
+                directory: "/repo/pkg/Tests/FeatureTests",
+                sources: [
+                    "/repo/pkg/Tests/FeatureTests/FeatureTests.swift",
+                    "/repo/pkg/Tests/FeatureTests/Fixtures.swift",
+                    "/repo/pkg/Tests/FeatureTests/sample.json",
+                ],
+                dependencies: ["Core"]
+            ),
         ]
     )
 }
