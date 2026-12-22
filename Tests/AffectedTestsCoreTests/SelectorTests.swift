@@ -246,6 +246,31 @@ import Testing
         ])
     }
 
+    @Test func aTestFileWithAHelperThatTheMapNamesRunsTheWholeTarget() throws {
+        let shared = "/pkg/Tests/FeatureTests/SharedTests.swift"
+        let model = Self.model(addingSource: shared, toTarget: "FeatureTests")
+        let files = Self.files.merging([shared: Self.sharedTests]) { _, new in
+            new
+        }
+        let json = #"{"entries": [{"paths": ["data"], "testFiles": ["Tests/FeatureTests/SharedTests.swift"]}]}"#
+        let map = try TestMap(json: Data(json.utf8), model: model, boundary: "/")
+        let s = self.select(["/pkg/data/a.txt"], options: SelectorOptions(testMap: map), model: model, files: files)
+        #expect(s.testTargets.map(\.target) == ["FeatureTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons == ["data/a.txt changed, which .affected-tests.json maps with \"data\" to Tests/FeatureTests/SharedTests.swift, a test file with helpers; running the whole target"])
+    }
+
+    @Test func aTestFileTheMapNamesThatCannotBeReadRunsTheWholeTarget() throws {
+        let unreadable = "/pkg/Tests/CoreTests/Unreadable.swift"
+        let model = Self.model(addingSource: unreadable, toTarget: "CoreTests")
+        let json = #"{"entries": [{"paths": ["data"], "testFiles": ["Tests/CoreTests/Unreadable.swift"]}]}"#
+        let map = try TestMap(json: Data(json.utf8), model: model, boundary: "/")
+        let s = self.select(["/pkg/data/a.txt"], options: SelectorOptions(testMap: map), model: model)
+        #expect(s.testTargets.map(\.target) == ["CoreTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons == ["data/a.txt changed, which .affected-tests.json maps with \"data\" to Tests/CoreTests/Unreadable.swift, which can't be read; running the whole target"])
+    }
+
     @Test func aHelperTheMapNamesRunsTheWholeTarget() throws {
         let map = try Self.map(#"{"entries": [{"paths": ["../golden"], "testFiles": ["Tests/FeatureTests/Fixtures.swift"]}]}"#)
         let s = self.select(["/golden/a.txt", "/pkg/README.md"], options: SelectorOptions(testMap: map))
