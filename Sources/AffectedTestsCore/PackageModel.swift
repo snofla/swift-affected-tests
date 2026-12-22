@@ -13,7 +13,8 @@ public struct PackageModel: Codable, Equatable, Sendable {
             kind: Kind,
             directory: String,
             sources: [String],
-            dependencies: [String]
+            dependencies: [String],
+            isInDynamicLibrary: Bool = false
         ) {
             self.name = name
             self.moduleName = moduleName
@@ -21,6 +22,7 @@ public struct PackageModel: Codable, Equatable, Sendable {
             self.directory = directory
             self.sources = sources
             self.dependencies = dependencies
+            self.isInDynamicLibrary = isInDynamicLibrary
         }
 
         /// Target name as written in Package.swift.
@@ -34,6 +36,16 @@ public struct PackageModel: Codable, Equatable, Sendable {
         public let sources: [String]
         /// Names of targets in this package that this target depends on.
         public let dependencies: [String]
+        /// True when a dynamic library product of the package holds the
+        /// target, which a test may load from the build folder.
+        public let isInDynamicLibrary: Bool
+
+        /// True when a test can run the target's code as a program of its
+        /// own, without importing it: an executable target, or one in a
+        /// dynamic library (row 54).
+        public var runsOnItsOwn: Bool {
+            self.kind == .executable || self.isInDynamicLibrary
+        }
     }
 
     public init(root: String, targets: [Target]) {
@@ -52,7 +64,8 @@ public struct PackageModel: Codable, Equatable, Sendable {
                 kind: target.kind,
                 directory: directory,
                 sources: sources,
-                dependencies: target.dependencies
+                dependencies: target.dependencies,
+                isInDynamicLibrary: target.isInDynamicLibrary
             )
         }
         let root = Paths.normalize(self.root)
@@ -86,6 +99,8 @@ extension PackageModel {
     public init(describeJSON data: Data) throws {
         let describe = try JSONDecoder().decode(Describe.self, from: data)
         let root = Paths.normalize(describe.path)
+        let dynamicLibraries = (describe.products ?? []).filter(\.isDynamicLibrary)
+        let dynamicTargets = Set(dynamicLibraries.flatMap(\.targets))
         self.root = root
         self.targets = describe.targets.map { target in
             let directory = Paths.resolve(target.path, against: root)
@@ -100,7 +115,8 @@ extension PackageModel {
                 kind: Kind(describeType: target.type),
                 directory: directory,
                 sources: sources,
-                dependencies: target.target_dependencies ?? []
+                dependencies: target.target_dependencies ?? [],
+                isInDynamicLibrary: dynamicTargets.contains(target.name)
             )
         }
     }
@@ -118,8 +134,43 @@ extension PackageModel {
             let target_dependencies: [String]?
         }
 
+        /// A product: its `type` is `{"library": ["dynamic"]}` for a
+        /// dynamic library, `{"executable": null}` for an executable.
+        struct Product: Decodable {
+            var isDynamicLibrary: Bool {
+                let library = self.type["library"] ?? nil
+                return library?.contains("dynamic") ?? false
+            }
+
+            let targets: [String]
+            let type: [String: [String]?]
+        }
+
         let path: String
         let targets: [Target]
+        let products: [Product]?
+    }
+}
+
+
+extension PackageModel.Target {
+    private enum CodingKeys: String, CodingKey {
+        case name, moduleName, kind, directory, sources, dependencies, isInDynamicLibrary
+    }
+
+    /// Reads a target as `--model` gives it; `isInDynamicLibrary` may be
+    /// left out, as models written before row 54 do.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            name: try container.decode(String.self, forKey: .name),
+            moduleName: try container.decode(String.self, forKey: .moduleName),
+            kind: try container.decode(PackageModel.Kind.self, forKey: .kind),
+            directory: try container.decode(String.self, forKey: .directory),
+            sources: try container.decode([String].self, forKey: .sources),
+            dependencies: try container.decode([String].self, forKey: .dependencies),
+            isInDynamicLibrary: try container.decodeIfPresent(Bool.self, forKey: .isInDynamicLibrary) ?? false
+        )
     }
 }
 

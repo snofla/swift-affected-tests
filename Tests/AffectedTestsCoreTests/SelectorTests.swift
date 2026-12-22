@@ -280,6 +280,36 @@ import Testing
         #expect(s.testTargets[0].reasons == ["/golden/a.txt changed, which .affected-tests.json maps with \"../golden\" to Tests/FeatureTests/Fixtures.swift, a helper; running the whole target"])
     }
 
+    @Test func aChangedExecutableRunsTheTestTargetThatDependsOnIt() {
+        let s = self.select(["/pkg/Sources/App/main.swift"], model: Self.programModel)
+        #expect(s.testTargets.map(\.target) == ["AppTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons == ["depends on App, an executable target the change affects; running the whole target"])
+    }
+
+    @Test func aChangeAnExecutableDependsOnRunsTheTestTargetThatDependsOnIt() {
+        let s = self.select(["/pkg/Sources/Core/Core.swift"], model: Self.programModel)
+        let appTests = s.testTargets.first { selection in
+            selection.target == "AppTests"
+        }
+        #expect(appTests?.all == true)
+        #expect(appTests?.reasons == [
+            "depends on App, an executable target the change affects; running the whole target",
+            "depends on Dyn, a target of a dynamic library the change affects; running the whole target",
+        ])
+    }
+
+    @Test func aChangedTargetOfADynamicLibraryRunsTheTestTargetThatDependsOnIt() {
+        let s = self.select(["/pkg/Sources/Dyn/Dyn.swift"], model: Self.programModel)
+        #expect(s.testTargets.map(\.target) == ["AppTests"])
+        #expect(s.testTargets[0].reasons == ["depends on Dyn, a target of a dynamic library the change affects; running the whole target"])
+    }
+
+    @Test func aProgramTheChangeDoesNotAffectSelectsNothing() {
+        let s = self.select(["/pkg/Sources/Other/Other.swift"], model: Self.programModel)
+        #expect(!s.testTargets.map(\.target).contains("AppTests"))
+    }
+
     @Test func aSelectorWorksWithAnotherScanner() throws {
         let directory = try TemporaryDirectory()
         defer {
@@ -378,7 +408,23 @@ import Testing
         ]
     )
 
+    /// The package layout with a test target that runs the executable `App`
+    /// and loads `Dyn`, a dynamic library's target that depends on `Core`,
+    /// importing neither (row 54).
+    static let programModel = PackageModel(
+        root: Self.root,
+        targets: Self.model.targets + [
+            .init(name: "Dyn", moduleName: "Dyn", kind: .library, directory: "/pkg/Sources/Dyn", sources: ["/pkg/Sources/Dyn/Dyn.swift"], dependencies: ["Core"], isInDynamicLibrary: true),
+            .init(name: "AppTests", moduleName: "AppTests", kind: .test, directory: "/pkg/Tests/AppTests", sources: ["/pkg/Tests/AppTests/AppTests.swift"], dependencies: ["App", "Dyn", "Missing"]),
+        ]
+    )
+
     static let files: [String: String] = [
+        "/pkg/Tests/AppTests/AppTests.swift": """
+            import Foundation
+            import Testing
+            @Suite struct AppTests { @Test func runsTheApp() {} }
+            """,
         "/pkg/Tests/CoreTests/CoreTests.swift": """
             import Testing
             @testable import Core

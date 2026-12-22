@@ -90,8 +90,12 @@ struct AffectedTestsPlugin: CommandPlugin {
 
     /// Same shape as `PackageModel` in AffectedTestsCore.
     func model(of package: Package) -> [String: Any] {
+        let dynamicLibraries = package.products.filter { product in
+            (product as? LibraryProduct)?.kind == .dynamic
+        }
+        let dynamicTargets = Set(dynamicLibraries.flatMap(\.targets).map(\.name))
         let targets = package.targets.compactMap { target in
-            self.model(of: target)
+            self.model(of: target, isInDynamicLibrary: dynamicTargets.contains(target.name))
         }
         return ["root": package.directoryURL.path, "targets": targets]
     }
@@ -99,7 +103,7 @@ struct AffectedTestsPlugin: CommandPlugin {
     /// Same shape as `PackageModel.Target` in AffectedTestsCore, or nil for a
     /// target that isn't a source module, such as a binary or system-library
     /// target, which the model leaves out.
-    func model(of target: any Target) -> [String: Any]? {
+    func model(of target: any Target, isInDynamicLibrary: Bool) -> [String: Any]? {
         guard let module = target as? SourceModuleTarget else {
             return nil
         }
@@ -128,6 +132,7 @@ struct AffectedTestsPlugin: CommandPlugin {
             "directory": target.directoryURL.path,
             "sources": sources,
             "dependencies": dependencies,
+            "isInDynamicLibrary": isInDynamicLibrary,
         ]
     }
 
