@@ -2,7 +2,7 @@
 
 /// A scanner of a made-up language, one statement per line, that stands for
 /// any scanner but `TokenScanner`: `uses Core` imports `Core`, `suite Name`
-/// declares a suite and `test name` a free test.
+/// declares a suite, `test name` a free test and `helper name` a helper.
 struct LineScanner: SourceScanning {
     init() {}
 
@@ -20,10 +20,12 @@ struct LineScanner: SourceScanning {
     static func testDeclarations(in source: [[String]]) -> TestDeclarations {
         let suites = Self.names(after: "suite", in: source)
         let tests = Self.names(after: "test", in: source)
+        let helpers = Self.names(after: "helper", in: source)
         return TestDeclarations(
             topLevelTypes: suites,
             freeTestFunctions: tests,
-            declaresTests: !suites.isEmpty || !tests.isEmpty
+            declaresTests: !suites.isEmpty || !tests.isEmpty,
+            declaresHelpers: !helpers.isEmpty
         )
     }
 

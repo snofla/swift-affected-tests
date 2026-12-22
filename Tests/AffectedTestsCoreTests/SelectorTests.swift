@@ -170,6 +170,42 @@ import Testing
         #expect(s.filterRegex == #"^CoreTests\.(?:Outer)/"#)
     }
 
+    @Test func aChangedTestFileWithAHelperBesideItsTestsRunsTheWholeTarget() {
+        let shared = "/pkg/Tests/FeatureTests/SharedTests.swift"
+        let model = Self.model(addingSource: shared, toTarget: "FeatureTests")
+        let files = Self.files.merging([shared: Self.sharedTests]) { _, new in
+            new
+        }
+        let s = self.select([shared], model: model, files: files)
+        #expect(s.testTargets.map(\.target) == ["FeatureTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons == ["Tests/FeatureTests/SharedTests.swift: test file with helpers changed"])
+    }
+
+    @Test func aTestFileWithAHelperBesideItsTestsThatImportsAnAffectedModuleRunsTheWholeTarget() {
+        let shared = "/pkg/Tests/FeatureTests/SharedTests.swift"
+        let model = Self.model(addingSource: shared, toTarget: "FeatureTests")
+        let files = Self.files.merging([shared: Self.sharedTests]) { _, new in
+            new
+        }
+        let s = self.select(["/pkg/Sources/Other/Other.swift"], model: model, files: files)
+        #expect(s.testTargets.map(\.target) == ["FeatureTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons.contains("Tests/FeatureTests/SharedTests.swift: test file with helpers imports Other"))
+    }
+
+    @Test func aTestFileWithOnlyPrivateHelpersRunsItsOwnTests() {
+        let own = "/pkg/Tests/FeatureTests/OwnTests.swift"
+        let model = Self.model(addingSource: own, toTarget: "FeatureTests")
+        let source = "import Testing\n@Suite struct OwnTests { @Test func own() {} }\nprivate func makeOwn() -> Int { 1 }\n"
+        let files = Self.files.merging([own: source]) { _, new in
+            new
+        }
+        let s = self.select([own], model: model, files: files)
+        #expect(s.testTargets[0].types == ["OwnTests"])
+        #expect(!s.testTargets[0].all)
+    }
+
     @Test func aSelectorWorksWithAnotherScanner() throws {
         let directory = try TemporaryDirectory()
         defer {
@@ -285,4 +321,13 @@ import Testing
             enum Fixtures { static let n = 1 }
             """,
     ]
+
+    /// A test file that declares, beside its suite, a helper that another
+    /// test file may call: the two forms of row 60.
+    static let sharedTests = """
+        import Testing
+        import Other
+        @Suite struct SharedTests { @Test func shared() {} }
+        func makeOther() -> Int { 1 }
+        """
 }

@@ -29,6 +29,15 @@ enum TokenRules {
     /// The keywords that declare a type, or extend one.
     static let typeKeywords: Set<String> = ["struct", "class", "enum", "actor", "extension"]
 
+    /// The keywords that begin a declaration at the top level of a file,
+    /// which may declare a helper (row 60).
+    static let declarationKeywords: Set<String> = Self.typeKeywords.union([
+        "protocol", "func", "var", "let", "typealias", "operator", "precedencegroup", "import",
+    ])
+
+    /// The modifiers that keep a declaration in its file.
+    static let privateModifiers: Set<String> = ["private", "fileprivate"]
+
     /// The keywords whose declaration may inherit from a type, or extend it.
     static let inheritingKeywords: Set<String> = Self.typeKeywords.union(["protocol"])
 

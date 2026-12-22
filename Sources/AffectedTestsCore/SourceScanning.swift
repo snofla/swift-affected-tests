@@ -46,7 +46,8 @@ extension SourceScanning {
             imports: Self.imports(in: parsed),
             topLevelTypes: declarations.topLevelTypes,
             freeTestFunctions: declarations.freeTestFunctions,
-            declaresTests: declarations.declaresTests
+            declaresTests: declarations.declaresTests,
+            declaresHelpers: declarations.declaresHelpers
         )
     }
 
@@ -65,10 +66,16 @@ extension SourceScanning {
 /// The tests a file declares, as a `TestDeclarationScanning` scanner finds
 /// them.
 public struct TestDeclarations: Equatable, Sendable {
-    public init(topLevelTypes: [String], freeTestFunctions: [String], declaresTests: Bool) {
+    public init(
+        topLevelTypes: [String],
+        freeTestFunctions: [String],
+        declaresTests: Bool,
+        declaresHelpers: Bool = false
+    ) {
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
         self.declaresTests = declaresTests
+        self.declaresHelpers = declaresHelpers
     }
 
     /// Names of top-level types declared or extended in the file
@@ -78,6 +85,12 @@ public struct TestDeclarations: Equatable, Sendable {
     public let freeTestFunctions: [String]
     /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
     public let declaresTests: Bool
+    /// True when the file declares, at its top level, something another
+    /// file can use that is no test: a function, a variable, a type or an
+    /// extension that holds no tests, and isn't `private` or `fileprivate`.
+    /// An extension of a type that holds tests in the same file doesn't
+    /// count. Row 60 of TODOs-Archive.md.
+    public let declaresHelpers: Bool
 }
 
 
@@ -87,12 +100,14 @@ public struct SourceFacts: Equatable, Sendable {
         imports: Set<String>,
         topLevelTypes: [String],
         freeTestFunctions: [String],
-        declaresTests: Bool
+        declaresTests: Bool,
+        declaresHelpers: Bool = false
     ) {
         self.imports = imports
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
         self.declaresTests = declaresTests
+        self.declaresHelpers = declaresHelpers
     }
 
     /// Modules named in `import` statements (including `@testable import`).
@@ -104,4 +119,14 @@ public struct SourceFacts: Equatable, Sendable {
     public let freeTestFunctions: [String]
     /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
     public let declaresTests: Bool
+    /// True when the file declares, at its top level, something another
+    /// file can use that is no test, as `TestDeclarations.declaresHelpers`
+    /// says.
+    public let declaresHelpers: Bool
+
+    /// True when a change to the file may change tests in other files of its
+    /// target: it declares no tests, or it declares helpers beside them.
+    public var isHelper: Bool {
+        !self.declaresTests || self.declaresHelpers
+    }
 }

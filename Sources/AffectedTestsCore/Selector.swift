@@ -185,7 +185,9 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     }
 
     /// The selection with what a changed file in its test target runs: the
-    /// file's own tests, or the whole target for a helper or a resource.
+    /// file's own tests, or the whole target for a helper or a resource. A
+    /// test file that declares helpers beside its tests counts as a helper.
+    /// - Other files' tests may call the helper (row 60).
     func including(changedFile file: String, in selection: Selection.TestTargetSelection) -> Selection.TestTargetSelection {
         let relative = self.relative(file)
         guard file.hasSuffix(".swift") else {
@@ -195,8 +197,9 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             // A deleted file, whose tests are gone, so it adds nothing to run.
             return selection.adding(reason: "\(relative): deleted")
         }
-        guard facts.declaresTests else {
-            return selection.runningAll(because: "\(relative): helper file changed")
+        let kind = facts.declaresTests ? "test file with helpers" : "helper file"
+        guard !facts.isHelper else {
+            return selection.runningAll(because: "\(relative): \(kind) changed")
         }
         return selection.including(facts, from: relative, reason: "test file changed")
     }
@@ -213,10 +216,11 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         }
         let modules = hits.sorted().joined(separator: ", ")
         let relative = self.relative(file)
-        guard facts.declaresTests else {
+        let kind = facts.declaresTests ? "test file with helpers" : "helper"
+        guard !facts.isHelper else {
             // Runs the whole target.
             // - A helper importing an affected module may change any test.
-            return selection.runningAll(because: "\(relative): helper imports \(modules)")
+            return selection.runningAll(because: "\(relative): \(kind) imports \(modules)")
         }
         return selection.including(facts, from: relative, reason: "imports \(modules)")
     }
