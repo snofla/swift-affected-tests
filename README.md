@@ -33,7 +33,7 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
 | Test helper file that imports an affected module | run the **whole test target** |
 | Selected file where no suite/test names could be found | run the **whole test target** |
-| File outside every target (README, CI config, …) | ignored, or run everything with `--run-all-on-unowned` |
+| File outside every target (README, CI config, …) | ignored; inside the package's folder, run everything with `--run-all-on-unowned` |
 | `.build/`, `.swiftpm/` | always ignored |
 
 ## Usage
@@ -269,7 +269,8 @@ scanner is the one to trust.
   Changes to the `Testing` library itself or to external dependencies are only caught via
   `Package.resolved`.
 - **Local path dependencies** (other packages in the repo) are not followed yet; changes there are
-  ignored unless you pass `--run-all-on-unowned`.
+  ignored. `--run-all-on-unowned` runs everything for them only when the dependency lies inside the
+  package's folder: it covers files inside the package, and a file outside it is always ignored.
 - **SwiftPM only.** Xcode projects / workspaces are not supported in this version.
 - **Swift scanning is syntactic.** The scanner reads each file on its own, with no types resolved:
   `SyntaxScanner` parses it, `TokenScanner` reads its tokens (see [Scanners](#scanners)). When no
