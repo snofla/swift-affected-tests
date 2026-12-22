@@ -30,8 +30,9 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 |---|---|
 | `Package.swift`, `Package@swift-*.swift`, `Package.resolved` | run **everything** |
 | Helper file in a test target (no `@Test`/`@Suite`/`XCTestCase`/`func test…`) | run the **whole test target** |
+| Test file that also declares a helper: a top-level function, variable, type or extension that holds no tests and isn't `private` or `fileprivate` | run the **whole test target**, as another file's tests may call it |
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
-| Test helper file that imports an affected module | run the **whole test target** |
+| Test helper file, or test file with a helper, that imports an affected module | run the **whole test target** |
 | Selected file where no suite/test names could be found | run the **whole test target** |
 | File outside every target (README, CI config, …) | ignored; inside the package's folder, run everything with `--run-all-on-unowned` |
 | `.build/`, `.swiftpm/` | always ignored |

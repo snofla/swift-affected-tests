@@ -6,12 +6,13 @@ import Testing
 /// `LineScanner`.
 @Suite struct SourceScanningTests {
     @Test func scanPutsTogetherEveryKindOfFact() {
-        let facts = LineScanner.scan("uses Core\nuses Feature\nsuite CoreTests\ntest checks\n")
+        let facts = LineScanner.scan("uses Core\nuses Feature\nsuite CoreTests\ntest checks\nhelper makeCore\n")
         let expected = SourceFacts(
             imports: ["Core", "Feature"],
             topLevelTypes: ["CoreTests"],
             freeTestFunctions: ["checks"],
-            declaresTests: true
+            declaresTests: true,
+            declaresHelpers: true
         )
         #expect(facts == expected)
     }
@@ -21,6 +22,15 @@ import Testing
         let declarations = TestDeclarations(topLevelTypes: [], freeTestFunctions: ["checks"], declaresTests: true)
         #expect(LineScanner.imports(in: parsed) == ["Core"])
         #expect(LineScanner.testDeclarations(in: parsed) == declarations)
+    }
+
+    @Test func aFileIsAHelperWithoutTestsOrWithHelpersBesideThem() {
+        let tests = LineScanner.scan("test checks\n")
+        let helpers = LineScanner.scan("helper makeCore\n")
+        let both = LineScanner.scan("test checks\nhelper makeCore\n")
+        #expect(!tests.isHelper)
+        #expect(helpers.isHelper)
+        #expect(both.isHelper)
     }
 
     @Test func scanFileAtReadsAFile() throws {

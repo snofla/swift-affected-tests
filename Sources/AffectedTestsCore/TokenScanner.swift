@@ -86,7 +86,8 @@ public struct TokenScanner: SourceScanning, Sendable {
         return TestDeclarations(
             topLevelTypes: topLevelTypes,
             freeTestFunctions: freeTestFunctions,
-            declaresTests: declaresTests
+            declaresTests: declaresTests,
+            declaresHelpers: Self.declaresHelpers(inTokens: tokens)
         )
     }
 
@@ -145,6 +146,78 @@ public struct TokenScanner: SourceScanning, Sendable {
             return
         }
         names.append(name)
+    }
+
+    // MARK: Helpers
+
+    /// True when tokens declare a helper at the top level, as
+    /// `TestDeclarations.declaresHelpers` says.
+    static func declaresHelpers(inTokens tokens: [String]) -> Bool {
+        let declarations = Self.topLevelDeclarations(inTokens: tokens)
+        let suites = declarations.filter(\.holdsTests).map(\.name)
+        let suiteNames = Set(suites)
+        return declarations.contains { declaration in
+            declaration.isHelper(besides: suiteNames)
+        }
+    }
+
+    /// The declarations at the top level of tokens. A declaration begins
+    /// with one of `TokenRules.declarationKeywords`, and its attributes and
+    /// modifiers are the top-level tokens since the one before it began: so
+    /// `private` and `@Test` count for the next declaration, and a test
+    /// inside braces for the last one.
+    static func topLevelDeclarations(inTokens tokens: [String]) -> [TopLevelDeclaration] {
+        var declarations: [TopLevelDeclaration] = []
+        var depth = 0
+        var marked = false
+        var isPrivate = false
+        for index in tokens.indices {
+            let token = tokens[index]
+            let previous = Self.token(at: index - 1, in: tokens)
+            let next = Self.token(at: index + 1, in: tokens)
+            let attribute = Self.attributeName(at: index, in: tokens)
+            let marksATest = attribute == "Test" || attribute == "Suite"
+            switch token {
+            case "{":
+                depth += 1
+            case "}":
+                depth = max(0, depth - 1)
+            case "@" where marksATest && depth == 0:
+                marked = true
+            case "@" where marksATest:
+                Self.markLast(&declarations)
+            case "func" where depth > 0 && next.hasPrefix("test"):
+                Self.markLast(&declarations)
+            case "XCTestCase" where declarations.last?.keyword != "extension" && Self.isInheritedOrExtended(at: index, in: tokens):
+                // A test case, not `extension XCTestCase`, whose members
+                // are helpers every test case may call.
+                Self.markLast(&declarations)
+            case _ where previous == ".":
+                // A member's name, which may spell a keyword.
+                break
+            case _ where depth == 0 && TokenRules.privateModifiers.contains(token) && next != "(":
+                // Not `private(set)`, which leaves the declaration readable.
+                isPrivate = true
+            case _ where depth == 0 && TokenRules.declarationKeywords.contains(token) && !TokenRules.declarationKeywords.contains(previous):
+                // Not the `struct` of `import struct Models.User`.
+                let holdsTests = marked || (token == "func" && next.hasPrefix("test"))
+                let declaration = TopLevelDeclaration(keyword: token, name: next, isPrivate: isPrivate, holdsTests: holdsTests)
+                declarations.append(declaration)
+                marked = false
+                isPrivate = false
+            default:
+                break
+            }
+        }
+        return declarations
+    }
+
+    /// Takes the last declaration as one that holds tests.
+    static func markLast(_ declarations: inout [TopLevelDeclaration]) {
+        guard let last = declarations.last else {
+            return
+        }
+        declarations[declarations.count - 1] = last.holdingTests()
     }
 
     // MARK: Imports
@@ -507,3 +580,38 @@ public struct TokenScanner: SourceScanning, Sendable {
     }
 }
 
+
+extension TokenScanner {
+    /// A declaration at the top level of a file, as
+    /// `topLevelDeclarations(inTokens:)` reads it.
+    struct TopLevelDeclaration: Equatable {
+        init(keyword: String, name: String, isPrivate: Bool, holdsTests: Bool) {
+            self.keyword = keyword
+            self.name = name
+            self.isPrivate = isPrivate
+            self.holdsTests = holdsTests
+        }
+
+        /// The same declaration, holding tests.
+        func holdingTests() -> Self {
+            Self(keyword: self.keyword, name: self.name, isPrivate: self.isPrivate, holdsTests: true)
+        }
+
+        /// True when other files can use the declaration and it holds no
+        /// tests: no `import`, nothing `private` or `fileprivate`, and no
+        /// extension of one of `suites`, the file's declarations that hold
+        /// tests.
+        func isHelper(besides suites: Set<String>) -> Bool {
+            let extendsASuite = self.keyword == "extension" && suites.contains(self.name)
+            return self.keyword != "import" && !self.isPrivate && !self.holdsTests && !extendsASuite
+        }
+
+        /// The keyword it begins with, such as `func` or `extension`.
+        let keyword: String
+        /// The token after the keyword: the name it declares, or for
+        /// `extension A.B`, `A`.
+        let name: String
+        let isPrivate: Bool
+        let holdsTests: Bool
+    }
+}

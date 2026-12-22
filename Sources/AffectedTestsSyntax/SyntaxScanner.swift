@@ -26,7 +26,8 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         return TestDeclarations(
             topLevelTypes: Self.removingRepeats(topLevelTypes),
             freeTestFunctions: Self.removingRepeats(freeTestFunctions),
-            declaresTests: Self.declaresTests(Syntax(source))
+            declaresTests: Self.declaresTests(Syntax(source)),
+            declaresHelpers: Self.declaresHelpers(declarations)
         )
     }
 
@@ -129,6 +130,72 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             clause.elements?.as(AttributeListSyntax.self)
         }
         return branches.contains(where: Self.isTest)
+    }
+
+    // MARK: Helpers
+
+    /// True when one of a file's top-level declarations is a helper, as
+    /// `TestDeclarations.declaresHelpers` says.
+    static func declaresHelpers(_ declarations: [DeclSyntax]) -> Bool {
+        let suites = declarations.filter(Self.holdsTests).compactMap(Self.typeName(declaredBy:))
+        let suiteNames = Set(suites)
+        return declarations.contains { declaration in
+            Self.isHelper(declaration, besides: suiteNames)
+        }
+    }
+
+    /// True when a top-level declaration is one that other files can use and
+    /// that holds no tests: no `import`, no freestanding macro such as
+    /// `#warning`, nothing `private` or `fileprivate`, and no extension of
+    /// one of `suites`, the file's types that hold tests.
+    static func isHelper(_ declaration: DeclSyntax, besides suites: Set<String>) -> Bool {
+        guard Self.isUsable(declaration), !Self.isPrivate(declaration), !Self.holdsTests(declaration) else {
+            return false
+        }
+        guard let extended = declaration.as(ExtensionDeclSyntax.self) else {
+            return true
+        }
+        guard let name = Self.rootName(of: extended.extendedType) else {
+            return true
+        }
+        return !suites.contains(name)
+    }
+
+    /// True for a declaration that declares something other files can name:
+    /// none of an `import`, a freestanding macro, a `#sourceLocation`, a
+    /// placeholder and what the parser found missing.
+    static func isUsable(_ declaration: DeclSyntax) -> Bool {
+        switch declaration.as(DeclSyntaxEnum.self) {
+        case .importDecl, .macroExpansionDecl, .poundSourceLocation, .editorPlaceholderDecl, .missingDecl:
+            false
+        default:
+            true
+        }
+    }
+
+    /// True when a declaration is `private` or `fileprivate`; not for
+    /// `private(set)`, which leaves it readable.
+    static func isPrivate(_ declaration: DeclSyntax) -> Bool {
+        guard let modifiers = declaration.asProtocol(WithModifiersSyntax.self)?.modifiers else {
+            return false
+        }
+        return modifiers.contains { modifier in
+            ["private", "fileprivate"].contains(modifier.name.text) && modifier.detail == nil
+        }
+    }
+
+    /// True when a declaration holds a test, as `declaresTests(_:)` finds
+    /// one.
+    static func holdsTests(_ declaration: DeclSyntax) -> Bool {
+        Self.containsTests(Syntax(declaration))
+    }
+
+    /// True when the node, or any node inside it, declares a test, as
+    /// `declaresTests(_:)` finds one, but for `extension XCTestCase`: its
+    /// members are no tests, and every test case may call them.
+    static func containsTests(_ node: Syntax) -> Bool {
+        let declares = Self.isTestDeclaration(node) && !node.is(ExtensionDeclSyntax.self)
+        return declares || node.children(viewMode: .sourceAccurate).contains(where: Self.containsTests)
     }
 
     // MARK: Names

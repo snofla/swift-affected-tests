@@ -37,6 +37,12 @@ import Testing
         #expect(!facts.declaresTests)
     }
 
+    @Test func aTestInBracesBeforeAnyDeclarationBelongsToNone() {
+        let declarations = TokenScanner.topLevelDeclarations(inTokens: TokenScanner.tokenize("{ @Test func a() {} } func helper() {}"))
+        let helper = TokenScanner.TopLevelDeclaration(keyword: "func", name: "helper", isPrivate: false, holdsTests: false)
+        #expect(declarations == [helper])
+    }
+
     @Test func xCTestCaseWithNothingBeforeItIsNoSuperclass() {
         let facts = TokenScanner.scan("XCTestCase")
         #expect(!facts.declaresTests)
