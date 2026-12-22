@@ -146,6 +146,30 @@ import Testing
         #expect(s.testTargets[0].reasons.contains("Tests/FeatureTests/FeatureHelpers.swift: helper imports Feature"))
     }
 
+    /// Swift Testing names a test in a nested suite `CoreTests.Outer/Inner/…`,
+    /// so the top-level type's alternative runs it, as row 51 measured. The
+    /// file is selected through `Outer`, not as the whole target (row 52).
+    @Test func aSuiteNestedInATopLevelTypeIsSelectedThroughThatType() {
+        let nested = "/pkg/Tests/CoreTests/NestedTests.swift"
+        let model = Self.model(addingSource: nested, toTarget: "CoreTests")
+        let source = """
+            import Testing
+            enum Outer {
+                @Suite struct Inner { @Test func inner() {} }
+            }
+            extension Outer.Inner { @Test func extended() {} }
+            """
+        let files = Self.files.merging([nested: source]) { _, new in
+            new
+        }
+        let s = self.select([nested], model: model, files: files)
+        #expect(s.testTargets.map(\.target) == ["CoreTests"])
+        #expect(!s.testTargets[0].all)
+        #expect(s.testTargets[0].types == ["Outer"])
+        #expect(s.testTargets[0].functions.isEmpty)
+        #expect(s.filterRegex == #"^CoreTests\.(?:Outer)/"#)
+    }
+
     @Test func aSelectorWorksWithAnotherScanner() throws {
         let directory = try TemporaryDirectory()
         defer {

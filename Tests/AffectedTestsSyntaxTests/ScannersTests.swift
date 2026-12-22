@@ -40,6 +40,23 @@ import Testing
         #expect(facts.declaresTests)
     }
 
+    /// A suite nested in a type, and an extension of it by its dotted name,
+    /// give only the top-level type, whose alternative in the filter runs
+    /// their tests (rows 51 and 52).
+    @Test(arguments: Scanner.allCases)
+    func aNestedSuiteGivesOnlyItsTopLevelType(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import Testing
+        enum Outer {
+            @Suite struct Inner { @Test func inner() {} }
+        }
+        extension Outer.Inner { @Test func extended() {} }
+        """)
+        #expect(facts.topLevelTypes == ["Outer"])
+        #expect(facts.freeTestFunctions.isEmpty)
+        #expect(facts.declaresTests)
+    }
+
     @Test(arguments: Scanner.allCases)
     func ignoresBracesInStringsAndComments(scanner: Scanner) {
         let facts = scanner.scan(#"""
