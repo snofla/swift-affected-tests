@@ -4,6 +4,32 @@ What each release of affected-tests changes, newest first. A release is a tag
 on main, such as `0.1.0`, and its rows are in `TODOs-Archive.md`. AGENTS.md,
 *Releases and versions*, says what a version covers and how a release is made.
 
+## 0.1.3
+
+What a large package's first runs found: files outside the targets, and
+helpers in test files. The command's options, output formats and exit codes
+are unchanged; a package can add a file that the tool reads, and the
+libraries' API only gains.
+
+- A package can declare in `.affected-tests.json` at its root which test
+  targets or test files a path affects, inside the package or outside it,
+  such as golden files or samples beside it. Paths are `.gitignore`-style
+  patterns that may leave the package with `..` but never the git
+  repository that holds it; test targets and test files are patterns too,
+  and a pattern that matches nothing is an error. `--explain` names the
+  pattern that matched (row 53).
+- A test file that also declares a helper, a type or function that isn't
+  private and holds no tests, is taken as a helper: a change to it, or an
+  import of an affected module in it, runs its whole test target, since
+  other files may use the helper. Selections that such files reached grow
+  (row 60).
+- Tests pin that a suite nested in a top-level type, and an
+  `extension Outer.Inner`, are selected through that type (row 52).
+- A pull request that changes only documentation no longer waits for a Mac
+  (row 50); swift-affected-tests-plugin's README is written for its users
+  (row 49), and its update after a release is automated (row 47). Row 51
+  analysed a fork of this repository, in a document outside it.
+
 ## 0.1.2
 
 The plugin with the tool prebuilt, and releases that reach it by themselves.
