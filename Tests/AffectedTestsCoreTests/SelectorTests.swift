@@ -1,4 +1,5 @@
 @testable import AffectedTestsCore
+import Foundation
 import TestSupport
 import Testing
 
@@ -206,6 +207,54 @@ import Testing
         #expect(!s.testTargets[0].all)
     }
 
+    @Test func aFileOutsideThePackageThatTheMapNamesSelectsItsTests() throws {
+        let map = try Self.map(#"{"entries": [{"paths": ["../golden/**"], "testFiles": ["Tests/CoreTests/CoreTests.swift"]}]}"#)
+        let s = self.select(["/golden/cases/hard.stdout"], options: SelectorOptions(testMap: map))
+        #expect(s.ignoredFiles.isEmpty)
+        #expect(s.testTargets.map(\.target) == ["CoreTests"])
+        #expect(s.testTargets[0].types == ["AddTests"])
+        #expect(s.testTargets[0].functions == ["freeAdd"])
+        #expect(s.testTargets[0].reasons == ["Tests/CoreTests/CoreTests.swift: /golden/cases/hard.stdout changed, which .affected-tests.json maps with \"../golden/**\" to it"])
+    }
+
+    @Test func aFileTheMapNamesIsNotUnowned() throws {
+        let map = try Self.map(#"{"entries": [{"paths": ["docs"], "testTargets": ["FeatureTests"]}]}"#)
+        let options = SelectorOptions(runAllOnUnownedFiles: true, testMap: map)
+        let s = self.select(["/pkg/docs/guide.md"], options: options)
+        #expect(s.runAllReason == nil)
+        #expect(s.ignoredFiles.isEmpty)
+        #expect(s.testTargets.map(\.target) == ["FeatureTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons == ["docs/guide.md changed, which .affected-tests.json maps with \"docs\" to the whole target"])
+    }
+
+    @Test func aSourceFileTheMapNamesAlsoSelectsItsImporters() throws {
+        let map = try Self.map(#"{"entries": [{"paths": ["Sources/App"], "testTargets": ["CoreTests"]}]}"#)
+        let s = self.select(["/pkg/Sources/App/main.swift"], options: SelectorOptions(testMap: map))
+        #expect(s.changedModules == ["App"])
+        #expect(s.testTargets.map(\.target) == ["CoreTests"])
+        #expect(s.testTargets[0].all)
+    }
+
+    @Test func twoFilesTheMapNamesAddUp() throws {
+        let map = try Self.map(#"{"entries": [{"paths": ["docs", "data"], "testTargets": ["FeatureTests"]}]}"#)
+        let s = self.select(["/pkg/docs/guide.md", "/pkg/data/a.txt"], options: SelectorOptions(testMap: map))
+        #expect(s.testTargets.map(\.target) == ["FeatureTests"])
+        #expect(s.testTargets[0].reasons == [
+            "docs/guide.md changed, which .affected-tests.json maps with \"docs\" to the whole target",
+            "data/a.txt changed, which .affected-tests.json maps with \"data\" to the whole target",
+        ])
+    }
+
+    @Test func aHelperTheMapNamesRunsTheWholeTarget() throws {
+        let map = try Self.map(#"{"entries": [{"paths": ["../golden"], "testFiles": ["Tests/FeatureTests/Fixtures.swift"]}]}"#)
+        let s = self.select(["/golden/a.txt", "/pkg/README.md"], options: SelectorOptions(testMap: map))
+        #expect(s.ignoredFiles == ["README.md"])
+        #expect(s.testTargets.map(\.target) == ["FeatureTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons == ["/golden/a.txt changed, which .affected-tests.json maps with \"../golden\" to Tests/FeatureTests/Fixtures.swift, a helper; running the whole target"])
+    }
+
     @Test func aSelectorWorksWithAnotherScanner() throws {
         let directory = try TemporaryDirectory()
         defer {
@@ -255,6 +304,11 @@ import Testing
             files[path].map(TokenScanner.scan)
         }
         return selector.select(changedFiles: changed)
+    }
+
+    /// The map `json` of the package layout, in a repository at `/`.
+    static func map(_ json: String) throws -> TestMap {
+        try TestMap(json: Data(json.utf8), model: Self.model, boundary: "/")
     }
 
     /// The package layout with one more source in the test target `name`.

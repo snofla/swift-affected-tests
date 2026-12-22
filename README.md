@@ -34,6 +34,7 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
 | Test helper file, or test file with a helper, that imports an affected module | run the **whole test target** |
 | Selected file where no suite/test names could be found | run the **whole test target** |
+| File that the package's [`.affected-tests.json`](#declaring-what-a-path-affects) maps | run what its entry names, besides what the file's target selects |
 | File outside every target (README, CI config, …) | ignored; inside the package's folder, run everything with `--run-all-on-unowned` |
 | `.build/`, `.swiftpm/` | always ignored |
 
@@ -233,6 +234,45 @@ Other formats:
   The output and the exit status stay the same. The files git reports get no such warning: git names
   them from its own top level, so they can't miss the package by being relative to another directory.
 - `--model <file>`: supply the package model as JSON (this is how the plugin passes it in).
+
+### Declaring what a path affects
+
+Some files change what tests check without belonging to the target those tests import: expected
+output in `golden/`, samples a test reads from `../samples/`, a target the tests run as a separate
+program. A package declares them in `.affected-tests.json` at its root, which the tool and the
+plugin read by themselves:
+
+```json
+{
+  "entries": [
+    { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
+    { "paths": ["Sources/analyze", "../samples"], "testTargets": ["AnalyzeTests"] }
+  ]
+}
+```
+
+- **A path** is relative to the package root and written as in `.gitignore`: `*` matches within
+  one name, `?` one character, `**` any number of names, and a path matches what it names and
+  everything inside it.
+- **A path may leave the package with `..`, but never the git repository that holds it**, or the
+  package itself when it is in none. Its part before the first wildcard is resolved, symlinks
+  included, and the tool refuses the file when that leads elsewhere; `.` and `..` after a wildcard
+  are refused too, since where they lead isn't known. A path can only match files inside that
+  boundary.
+- **An entry names** whole test targets (`testTargets`), test files (`testFiles`, relative to the
+  package root), or both. A test file selects its suites and free tests; a helper file runs its
+  whole target.
+- **A mapped file still counts where it is**: a source file in a target also selects that target's
+  importers. A mapped file outside every target isn't unowned, so `--run-all-on-unowned` doesn't run
+  everything for it.
+- **A file that can't be read** (not JSON, an entry with no paths or no tests, a name that is no
+  test target or no test file, a path out of the repository) is an error (exit 1), not an empty
+  map. With `--explain`, each reason names the pattern that matched; a file outside the package is
+  named by its absolute path:
+
+  ```
+  Tests/KitTests/OutputTests.swift: /repo/golden/cases/hard.stdout changed, which .affected-tests.json maps with "../golden/**/*.stdout" to it
+  ```
 
 ### Scanners
 
