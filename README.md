@@ -36,7 +36,7 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 | Selected file where no suite/test names could be found | run the **whole test target** |
 | Executable target, or target of a dynamic library, that a test target declares as a dependency, changed or affected | run the **whole test target**: its tests run the program or load the library, and import neither |
 | File that the package's [`.affected-tests.json`](#declaring-what-a-path-affects) maps | run what its entry names, besides what the file's target selects |
-| File outside every target (README, CI config, …) | ignored; inside the package's folder, run everything with `--run-all-on-unowned` |
+| File outside every target (README, CI config, …) | ignored; inside the package's folder, run everything with `--run-all-on-unowned`; anywhere in the repository, name it in [`.affected-tests.json`](#declaring-what-a-path-affects) |
 | `.build/`, `.swiftpm/` | always ignored |
 
 ## Usage
@@ -320,7 +320,9 @@ scanner is the one to trust.
   the test in [`.affected-tests.json`](#declaring-what-a-path-affects).
 - **Local path dependencies** (other packages in the repo) are not followed yet; changes there are
   ignored. `--run-all-on-unowned` runs everything for them only when the dependency lies inside the
-  package's folder: it covers files inside the package, and a file outside it is always ignored.
+  package's folder: it covers files inside the package, and a file outside it is ignored unless
+  [`.affected-tests.json`](#declaring-what-a-path-affects) maps it; `"testTargets": ["*"]` there runs
+  every test target.
 - **SwiftPM only.** Xcode projects / workspaces are not supported in this version.
 - **Swift scanning is syntactic.** The scanner reads each file on its own, with no types resolved:
   `SyntaxScanner` parses it, `TokenScanner` reads its tokens (see [Scanners](#scanners)). When no
