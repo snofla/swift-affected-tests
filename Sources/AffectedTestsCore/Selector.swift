@@ -166,6 +166,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
                 for: target,
                 changedFiles: changes.testFiles[target.name] ?? [],
                 mappedTests: changes.mappedTests[target.name] ?? [],
+                affectedTargets: affected,
                 affectedModules: affectedModuleNames
             )
         }
@@ -179,10 +180,15 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         for target: PackageModel.Target,
         changedFiles: [String],
         mappedTests: [Mapping],
+        affectedTargets: Set<String>,
         affectedModules: Set<String>
     ) -> Selection.TestTargetSelection? {
         let empty = Selection.TestTargetSelection(target: target)
-        let mapped = mappedTests.reduce(empty) { selection, mapping in
+        let programs = self.programs(of: target, among: affectedTargets)
+        let running = programs.reduce(empty) { selection, program in
+            selection.runningAll(because: Self.reason(dependingOn: program))
+        }
+        let mapped = mappedTests.reduce(running) { selection, mapping in
             self.including(mapping, in: selection)
         }
         let changed = changedFiles.reduce(mapped) { selection, file in
@@ -195,6 +201,22 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             self.including(importer: file, of: affectedModules, in: selection)
         }
         return selected.reported
+    }
+
+    /// The affected targets among `target`'s dependencies that its tests can
+    /// run as programs of their own, without importing them: a change to
+    /// one of them reaches the tests through no import (row 54).
+    func programs(of target: PackageModel.Target, among affected: Set<String>) -> [PackageModel.Target] {
+        let dependencies = target.dependencies.compactMap(self.model.target(named:))
+        return dependencies.filter { dependency in
+            dependency.runsOnItsOwn && affected.contains(dependency.name)
+        }
+    }
+
+    /// Why a test target runs whole because it depends on `program`.
+    static func reason(dependingOn program: PackageModel.Target) -> String {
+        let kind = program.kind == .executable ? "an executable target" : "a target of a dynamic library"
+        return "depends on \(program.name), \(kind) the change affects; running the whole target"
     }
 
     /// The selection with what the package's map gives a changed file: the

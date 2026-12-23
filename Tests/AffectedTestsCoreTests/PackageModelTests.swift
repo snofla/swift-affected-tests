@@ -32,6 +32,39 @@ import Testing
         #expect(kinds == [.library, .library, .test, .executable, .macro, .plugin, .snippet, .other])
     }
 
+    @Test func describeJSONMarksTheTargetsOfADynamicLibrary() throws {
+        let json = """
+            {"name": "P", "path": "/pkg",
+             "targets": [
+               {"name": "DynKit", "type": "library", "path": "Sources/DynKit"},
+               {"name": "StaticKit", "type": "library", "path": "Sources/StaticKit"},
+               {"name": "Core", "type": "library", "path": "Sources/Core"},
+               {"name": "tool", "type": "executable", "path": "Sources/tool"}
+             ],
+             "products": [
+               {"name": "Dyn", "type": {"library": ["dynamic"]}, "targets": ["DynKit"]},
+               {"name": "Static", "type": {"library": ["static"]}, "targets": ["StaticKit"]},
+               {"name": "Auto", "type": {"library": ["automatic"]}, "targets": ["Core"]},
+               {"name": "tool", "type": {"executable": null}, "targets": ["tool"]}
+             ]}
+            """
+        let model = try PackageModel(describeJSON: Data(json.utf8))
+        #expect(model.targets.map(\.isInDynamicLibrary) == [true, false, false, false])
+        #expect(model.targets.map(\.runsOnItsOwn) == [true, false, false, true])
+        let withoutProducts = try PackageModel(describeJSON: Self.describeData)
+        #expect(withoutProducts.targets.map(\.isInDynamicLibrary) == Array(repeating: false, count: 8))
+    }
+
+    @Test func aModelWithoutDynamicLibrariesDecodesAndEncodesThem() throws {
+        let json = #"{"root": "/pkg", "targets": [{"name": "Core", "moduleName": "Core", "kind": "library", "directory": "/pkg/Sources/Core", "sources": [], "dependencies": []}]}"#
+        let model = try JSONDecoder().decode(PackageModel.self, from: Data(json.utf8))
+        #expect(model.targets.map(\.isInDynamicLibrary) == [false])
+        let dynamic = PackageModel.Target(name: "Dyn", moduleName: "Dyn", kind: .library, directory: "/pkg/Sources/Dyn", sources: [], dependencies: [], isInDynamicLibrary: true)
+        let encoded = try JSONEncoder().encode(PackageModel(root: "/pkg", targets: [dynamic]))
+        let decoded = try JSONDecoder().decode(PackageModel.self, from: encoded)
+        #expect(decoded.targets == [dynamic])
+    }
+
     @Test func describeJSONThrowsOnTextThatIsNotJSON() {
         #expect(throws: (any Error).self) {
             try PackageModel(describeJSON: Data("warning: x\n{}".utf8))

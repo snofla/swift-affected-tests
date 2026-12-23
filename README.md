@@ -34,6 +34,7 @@ semantic analysis, so it errs on the side of running more tests than strictly ne
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
 | Test helper file, or test file with a helper, that imports an affected module | run the **whole test target** |
 | Selected file where no suite/test names could be found | run the **whole test target** |
+| Executable target, or target of a dynamic library, that a test target declares as a dependency, changed or affected | run the **whole test target**: its tests run the program or load the library, and import neither |
 | File that the package's [`.affected-tests.json`](#declaring-what-a-path-affects) maps | run what its entry names, besides what the file's target selects |
 | File outside every target (README, CI config, …) | ignored; inside the package's folder, run everything with `--run-all-on-unowned` |
 | `.build/`, `.swiftpm/` | always ignored |
@@ -312,6 +313,11 @@ scanner is the one to trust.
 - **Macros.** A changed macro target affects targets that depend on it, and thus their importers.
   Changes to the `Testing` library itself or to external dependencies are only caught via
   `Package.resolved`.
+- **A test that runs a program** of the package, an executable or a dynamic library it loads from
+  the build folder, is reached through no import. Declare the target as a dependency of the test
+  target (`.testTarget(name: "ToolTests", dependencies: ["tool"])`), which SwiftPM accepts and which
+  also builds it before the tests, and a change that affects it runs the whole test target; or name
+  the test in [`.affected-tests.json`](#declaring-what-a-path-affects).
 - **Local path dependencies** (other packages in the repo) are not followed yet; changes there are
   ignored. `--run-all-on-unowned` runs everything for them only when the dependency lies inside the
   package's folder: it covers files inside the package, and a file outside it is always ignored.
@@ -329,8 +335,8 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 176 Swift Testing tests
-swift test --disable-default-traits    # 177: the tool without SyntaxScanner
+swift test             # 182 Swift Testing tests
+swift test --disable-default-traits    # 183: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
