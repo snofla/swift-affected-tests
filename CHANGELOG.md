@@ -6,10 +6,10 @@ on main, such as `0.1.0`, and its rows are in `TODOs-Archive.md`. AGENTS.md,
 
 ## 0.1.3
 
-What a large package's first runs found: files outside the targets, and
-helpers in test files. The command's options, output formats and exit codes
-are unchanged; a package can add a file that the tool reads, and the
-libraries' API only gains.
+What a large package's first runs found: files outside the targets,
+helpers in test files, and programs that tests run. The command's options,
+output formats and exit codes are unchanged; a package can add a file that
+the tool reads, and the libraries' API only gains.
 
 - A package can declare in `.affected-tests.json` at its root which test
   targets or test files a path affects, inside the package or outside it,
@@ -23,6 +23,11 @@ libraries' API only gains.
   import of an affected module in it, runs its whole test target, since
   other files may use the helper. Selections that such files reached grow
   (row 60).
+- A test target that declares an executable target, or a target of a
+  dynamic library product, as a dependency runs whole when a change
+  affects that target: its tests run the program or load the library, and
+  import neither. A `--model` file gains the optional key
+  `isInDynamicLibrary` (row 54).
 - Tests pin that a suite nested in a top-level type, and an
   `extension Outer.Inner`, are selected through that type (row 52).
 - A pull request that changes only documentation no longer waits for a Mac
