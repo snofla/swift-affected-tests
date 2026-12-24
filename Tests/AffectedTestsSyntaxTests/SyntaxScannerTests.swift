@@ -120,4 +120,21 @@ import Testing
         """)
         #expect(facts.freeTestFunctions == ["maybe"])
     }
+
+    /// The syntax scanner places a method in the type that holds it, where
+    /// the token scanner sees only the top-level type: a struct's `test…()`
+    /// in a class, or a function in a closure's or an accessor's body, is
+    /// no method XCTest runs (row 70).
+    @Test func aMethodXCTestRunsIsInTheNearestType() {
+        let helpers = [
+            "class Outer { struct Fixture { func testData() {} } }",
+            "class Outer { let make = { func testMade() {} } }",
+            "class Outer { var value: Int { func testRead() {}\n return 1 } }",
+            "class Outer { func helper() { func testLocal() {} } }",
+        ]
+        for source in helpers {
+            #expect(!SyntaxScanner.scan(source).declaresTests, "\(source)")
+        }
+        #expect(SyntaxScanner.scan("enum Namespace { class Checks: Base { func testIt() {} } }").declaresTests)
+    }
 }

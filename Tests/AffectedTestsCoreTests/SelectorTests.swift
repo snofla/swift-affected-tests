@@ -125,7 +125,7 @@ import Testing
 
     @Test func aChangedTestFileWithNoSuitesOrTestsRunsTheWholeTarget() {
         let loose = "/pkg/Tests/FeatureTests/Loose.swift"
-        let files = Self.files.merging([loose: "import XCTest\nfunc testLoose() {}\n"]) { _, new in
+        let files = Self.files.merging([loose: "import Testing\nfunc register() { @Test func inner() {} }\n"]) { _, new in
             new
         }
         let s = self.select([loose], files: files)
@@ -179,6 +179,22 @@ import Testing
         #expect(s.testTargets[0].types == ["Outer"])
         #expect(s.testTargets[0].functions.isEmpty)
         #expect(s.filterRegex == #"^CoreTests\.(?:Outer)/"#)
+    }
+
+    /// A helper with a method named `test…` that XCTest doesn't run, as
+    /// `LineScanner`, runs its whole target, where it ran a suite with no
+    /// tests in it (row 70).
+    @Test func aChangedHelperWithAMethodNamedTestRunsTheWholeTarget() {
+        let helper = "/pkg/Tests/CoreTests/LineScanner.swift"
+        let model = Self.model(addingSource: helper, toTarget: "CoreTests")
+        let source = "struct LineScanner {\n    static func testDeclarations(in source: String) -> Int { 0 }\n}\n"
+        let files = Self.files.merging([helper: source]) { _, new in
+            new
+        }
+        let s = self.select([helper], model: model, files: files)
+        #expect(s.testTargets.map(\.target) == ["CoreTests"])
+        #expect(s.testTargets[0].all)
+        #expect(s.testTargets[0].reasons == ["Tests/CoreTests/LineScanner.swift: helper file changed"])
     }
 
     @Test func aChangedTestFileWithAHelperBesideItsTestsRunsTheWholeTarget() {

@@ -35,11 +35,16 @@ import Testing
         #expect(facts.testCount == 8)
     }
 
+    /// XCTest runs `test…()` in a class or an extension only (row 70).
     @Test(arguments: Scanner.allCases)
-    func aMethodNamedTestCountsInAnyType(scanner: Scanner) {
-        let facts = scanner.scan("struct Plain { func make() {} }\nclass Old { func testIt() {} }")
+    func aMethodNamedTestCountsInAClassOrAnExtension(scanner: Scanner) {
+        let facts = scanner.scan("""
+            struct Plain { func testMake() {} }
+            class Old { func testIt() {} }
+            extension Old { func testMore() {} }
+            """)
         #expect(facts.declaresTests)
-        #expect(facts.testCounts == ["Old": 1])
+        #expect(facts.testCounts == ["Old": 2])
     }
 
     @Test(arguments: Scanner.allCases)

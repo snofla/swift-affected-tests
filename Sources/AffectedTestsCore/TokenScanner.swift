@@ -44,9 +44,11 @@ public struct TokenScanner: SourceScanning, Sendable {
         var declaresTests = false
         var depth = 0
         var pendingTestAttribute = false
-        // The top-level type whose body the tokens are in, the `@Test` that
-        // waits for its function there, and the tests each type declares.
+        // The top-level type whose body the tokens are in, its keyword, the
+        // `@Test` that waits for its function there, and the tests each type
+        // declares.
         var currentType: String?
+        var currentKeyword: String?
         var pendingMemberTest = false
         var testCounts: [String: Int] = [:]
         for index in tokens.indices {
@@ -60,6 +62,7 @@ public struct TokenScanner: SourceScanning, Sendable {
             case "}":
                 depth = max(0, depth - 1)
                 currentType = depth == 0 ? nil : currentType
+                currentKeyword = depth == 0 ? nil : currentKeyword
             case "@" where attribute == "Test" && depth == 0:
                 declaresTests = true
                 pendingTestAttribute = true
@@ -76,15 +79,14 @@ public struct TokenScanner: SourceScanning, Sendable {
                 pendingTestAttribute = false
             case "func" where depth > 0:
                 // A function in a type, which is a test when marked `@Test`
-                // or named `test…()` with no parameters, as XCTest's are.
-                declaresTests = declaresTests || next.hasPrefix("test")
-                let isTest = pendingMemberTest || Self.isXCTestMethod(at: index, in: tokens)
+                // or when XCTest runs it.
+                let xcTest = Self.isXCTestMethod(at: index, in: tokens, inTypeDeclaredBy: currentKeyword)
+                declaresTests = declaresTests || xcTest
+                let isTest = pendingMemberTest || xcTest
                 if isTest, let type = currentType {
                     testCounts[type, default: 0] += 1
                 }
                 pendingMemberTest = false
-            case "func" where next.hasPrefix("test"):
-                declaresTests = true
             case _ where previous == ".":
                 // A member's name, which may spell a keyword, as in
                 // `Kind.class`.
@@ -94,6 +96,7 @@ public struct TokenScanner: SourceScanning, Sendable {
                 // - `class func` and `class var` can't occur at depth 0.
                 Self.appendNew(next, to: &topLevelTypes)
                 currentType = next
+                currentKeyword = token
                 pendingTestAttribute = false
             case _ where depth == 0 && TokenRules.typeKeywords.contains(token):
                 // Two type keywords in a row, which name no type.
@@ -111,13 +114,25 @@ public struct TokenScanner: SourceScanning, Sendable {
         )
     }
 
-    /// True when the `func` at `index` declares `test…()`: a name that
-    /// starts with `test`, and no parameters.
-    static func isXCTestMethod(at index: Int, in tokens: [String]) -> Bool {
+    /// True when the `func` at `index` declares a method that XCTest runs,
+    /// in a type that `keyword` declares: `test…()`, a name that starts with
+    /// `test` and no parameters, neither `static` nor `class`, in a class or
+    /// an extension (row 70). A struct's, an enum's or a protocol's `test…()`
+    /// is a helper's, and so is a free function's without `@Test`.
+    static func isXCTestMethod(at index: Int, in tokens: [String], inTypeDeclaredBy keyword: String?) -> Bool {
         let signature = (1...3).map { offset in
             Self.token(at: index + offset, in: tokens)
         }
-        return signature[0].hasPrefix("test") && signature[1] == "(" && signature[2] == ")"
+        let named = signature[0].hasPrefix("test") && signature[1] == "(" && signature[2] == ")"
+        let inTestCase = keyword.map(TokenRules.xcTestTypeKeywords.contains) ?? false
+        return named && inTestCase && !Self.isTypeMethod(at: index, in: tokens)
+    }
+
+    /// True when the modifiers before the `func` at `index` hold `static` or
+    /// `class`.
+    static func isTypeMethod(at index: Int, in tokens: [String]) -> Bool {
+        let before = tokens[..<index].reversed().prefix(while: TokenRules.methodModifiers.contains)
+        return before.contains(where: TokenRules.typeMethodModifiers.contains)
     }
 
     /// The token at `index`, or an empty string past either end.
@@ -215,7 +230,7 @@ public struct TokenScanner: SourceScanning, Sendable {
                 marked = true
             case "@" where marksATest:
                 Self.markLast(&declarations)
-            case "func" where depth > 0 && next.hasPrefix("test"):
+            case "func" where depth > 0 && Self.isXCTestMethod(at: index, in: tokens, inTypeDeclaredBy: declarations.last?.keyword):
                 Self.markLast(&declarations)
             case "XCTestCase" where declarations.last?.keyword != "extension" && Self.isInheritedOrExtended(at: index, in: tokens):
                 // A test case, not `extension XCTestCase`, whose members
@@ -229,8 +244,7 @@ public struct TokenScanner: SourceScanning, Sendable {
                 isPrivate = true
             case _ where depth == 0 && TokenRules.declarationKeywords.contains(token) && !TokenRules.declarationKeywords.contains(previous):
                 // Not the `struct` of `import struct Models.User`.
-                let holdsTests = marked || (token == "func" && next.hasPrefix("test"))
-                let declaration = TopLevelDeclaration(keyword: token, name: next, isPrivate: isPrivate, holdsTests: holdsTests)
+                let declaration = TopLevelDeclaration(keyword: token, name: next, isPrivate: isPrivate, holdsTests: marked)
                 declarations.append(declaration)
                 marked = false
                 isPrivate = false

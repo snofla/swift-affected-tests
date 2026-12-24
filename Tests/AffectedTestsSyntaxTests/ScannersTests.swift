@@ -220,6 +220,49 @@ import Testing
         }
     }
 
+    /// A method XCTest runs: `test…()`, with no parameters, neither
+    /// `static` nor `class`, in a class or an extension (row 70).
+    @Test(arguments: Scanner.allCases)
+    func aMethodXCTestRunsDeclaresATest(scanner: Scanner) {
+        let sources = [
+            "class Checks: Base { func testIt() {} }",
+            "extension Checks { func testMore() {} }",
+            "final class Checks: Base { @MainActor override func testIt() async throws {} }",
+            "class Checks: Base { public final func testIt() {} }",
+            "class Checks: Base {\n#if DEBUG\nfunc testDebug() {}\n#endif\n}",
+        ]
+        for source in sources {
+            let facts = scanner.scan(source)
+            #expect(facts.declaresTests, "\(source)")
+            #expect(!facts.isHelper, "\(source)")
+        }
+    }
+
+    /// A function named `test…` that XCTest doesn't run is a helper's, such
+    /// as `LineScanner.testDeclarations(in:)`, whose file a change ran no
+    /// tests for (row 70).
+    @Test(arguments: Scanner.allCases)
+    func aFunctionNamedTestThatXCTestDoesNotRunDeclaresNoTest(scanner: Scanner) {
+        let sources = [
+            "struct LineScanner { static func testDeclarations(in source: String) -> Int { 0 } }",
+            "struct Fixture { func testData() -> Int { 0 } }",
+            "enum Fixtures { static func testURL() -> String { \"\" } }",
+            "actor Server { func testConnection() {} }",
+            "protocol Checking { func testShape() }",
+            "class Base { static func testSetUp() {} }",
+            "class Base { class func testSetUp() {} }",
+            "final class Server { func testConnection(timeout: Int) {} }",
+            "func testLoose() {}",
+            "func outer() { func testLocal() {} }",
+        ]
+        for source in sources {
+            let facts = scanner.scan(source)
+            #expect(!facts.declaresTests, "\(source)")
+            #expect(facts.isHelper, "\(source)")
+            #expect(facts.testCount == 0, "\(source)")
+        }
+    }
+
     @Test(arguments: Scanner.allCases)
     func anXCTestCaseThatIsNoSuperclassDeclaresNoTests(scanner: Scanner) {
         let sources = [
