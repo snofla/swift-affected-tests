@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>affected-tests: how it finds what a change affects</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --surface-2: #f6f6f4; --text: #191919; --text-2: #5c5c5c; --rule: #dcdcd8;
+  --changed: #f47230; --affected: #257de0; --idle: #bdbdb8; --idle-text: #6b6b6b;
+  --affected-soft: #dbe9fb; --changed-soft: #fde3d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --surface: #191919; --surface-2: #232322; --text: #efefef; --text-2: #a8a8a8; --rule: #3a3a38;
+    --changed: #e76624; --affected: #338ced; --idle: #5a5a58; --idle-text: #9c9c9c;
+    --affected-soft: #1c324d; --changed-soft: #4a2a1a;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--surface, #fff); }
+.doc { background: var(--surface); color: var(--text); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; max-width: 860px; margin: 0 auto; padding: 40px 28px 80px; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+h2 { font-size: 22px; margin: 52px 0 10px; padding-top: 18px; border-top: 1px solid var(--rule); }
+h3 { font-size: 17px; margin: 28px 0 6px; }
+p, li { max-width: 72ch; }
+.meta { color: var(--text-2); font-size: 14px; margin: 0 0 26px; }
+.lead { font-size: 18px; }
+code { font: 13.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 24px 0 8px; }
+.tile { background: var(--surface-2); border-radius: 10px; padding: 14px 16px; }
+.tile .n { font-size: 30px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile .t { color: var(--text-2); font-size: 14px; margin-top: 4px; }
+figure { margin: 22px 0 26px; }
+figcaption { color: var(--text-2); font-size: 14px; margin-top: 8px; max-width: 72ch; }
+svg { width: 100%; height: auto; display: block; font-family: inherit; }
+svg text { fill: var(--text); font-size: 13px; }
+svg .small { font-size: 11.5px; }
+svg .sub { fill: var(--text-2); font-size: 12px; }
+svg .lbl { fill: var(--text); }
+svg .val { fill: var(--text); font-variant-numeric: tabular-nums; }
+svg .note { fill: var(--text-2); font-size: 12px; }
+svg .grp { fill: var(--text-2); font-size: 12.5px; font-weight: 600; }
+svg .bar { fill: var(--affected); }
+svg .hit { fill: transparent; }
+svg .mark:hover .bar { opacity: 0.8; }
+svg .mark:hover .hit { fill: var(--text); fill-opacity: 0.04; }
+svg .axis, svg .ref { stroke: var(--rule); stroke-width: 1; }
+svg .ref { stroke-dasharray: 3 3; }
+svg .box { fill: var(--surface-2); stroke: var(--rule); stroke-width: 1; }
+svg .box-changed { fill: var(--changed-soft); stroke: var(--changed); stroke-width: 2; }
+svg .box-affected { fill: var(--affected-soft); stroke: var(--affected); stroke-width: 2; }
+svg .box-idle { fill: var(--surface); stroke: var(--idle); stroke-width: 1; stroke-dasharray: 4 3; }
+svg .idle-text { fill: var(--idle-text); }
+svg .edge { stroke: var(--text-2); stroke-width: 1.5; fill: none; }
+svg .edge-import { stroke: var(--text-2); stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+svg .edge-on { stroke: var(--affected); stroke-width: 2; fill: none; }
+svg .edge-map { stroke: var(--changed); stroke-width: 2; fill: none; }
+svg .arrow { fill: var(--text-2); }
+svg .arrow-on { fill: var(--affected); }
+svg .arrow-map { fill: var(--changed); }
+svg .tag { font-size: 11px; font-weight: 650; letter-spacing: 0.04em; }
+svg .tag-changed { fill: var(--changed); }
+svg .tag-affected { fill: var(--affected); }
+svg .band { stroke: none; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; margin: 10px 0 18px; }
+th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--rule); }
+th { font-weight: 600; color: var(--text-2); font-size: 13px; }
+td.yes::before { content: "✓ "; font-weight: 700; }
+td.no::before { content: "✗ "; font-weight: 700; color: var(--text-2); }
+td.part::before { content: "≈ "; font-weight: 700; }
+details { margin: 4px 0 14px; font-size: 14px; }
+summary { cursor: pointer; color: var(--text-2); }
+.callout { background: var(--surface-2); border-left: 3px solid var(--changed); border-radius: 6px; padding: 12px 16px; margin: 18px 0; }
+.kind { display: inline-block; font-size: 12px; font-weight: 650; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--rule); color: var(--text-2); white-space: nowrap; }
+ol.ranked > li { margin-bottom: 10px; }
+.toc { font-size: 14.5px; columns: 2; color: var(--text-2); }
+.toc a { color: inherit; }
+a { color: var(--affected); }
+</style>
+</head>
+<body>
+<main class="doc">
+
+<h1>How affected-tests finds what a change affects</h1>
+<p class="meta">An overview for decision-makers · swift-affected-tests 0.1.4 · 24 December 2026 · row 69</p>
+
+<p class="lead">affected-tests runs only the tests that a change to a Swift package can affect. It finds them in two complementary ways: automatically, from the package's targets and the imports of its test files, and from paths the package declares in <code>.affected-tests.json</code>. Neither sees everything, so the tool widens the selection whenever it is unsure, and a full test run on <code>main</code> stays the safety net.</p>
+
+<div class="tiles">
+  <div class="tile"><div class="n">29%</div><div class="t">of test declarations ran, over 73 merged pull requests replayed on this package</div></div>
+  <div class="tile"><div class="n">42 of 73</div><div class="t">pull requests touched no code and ran no tests</div></div>
+  <div class="tile"><div class="n">113 of 123</div><div class="t">changes in a larger package also touched files outside it, which only the map covers</div></div>
+  <div class="tile"><div class="n">1</div><div class="t">miss found while measuring for this document (row 70)</div></div>
+</div>
+
+<nav class="toc">
+  <a href="#glance">1. At a glance</a><br>
+  <a href="#imports">2. The first way: targets and imports</a><br>
+  <a href="#map">3. The second way: the declared map</a><br>
+  <a href="#errors">4. Two kinds of error</a><br>
+  <a href="#limits">5. What each way misses</a><br>
+  <a href="#measured">6. Measured on this package</a><br>
+  <a href="#together">7. How the two complement each other</a><br>
+  <a href="#next">8. What to improve, in order</a><br>
+  <a href="#method">9. How this was measured</a>
+</nav>
+
+<h2 id="glance">1. At a glance</h2>
+<p>Every run starts from the files a change touched, from git or from a list, and ends with a filter that <code>swift test</code> takes. In between, two inputs decide which tests run, and their results are added together.</p>
+
+<figure>
+<svg viewBox="0 0 760 250" role="img" aria-labelledby="d1t d1d">
+  <title id="d1t">From changed files to the tests that run</title>
+  <desc id="d1d">Changed files go through two paths. The first maps them to targets, adds the targets that depend on them, and selects the test files that import any of those. The second matches them against the paths in .affected-tests.json. Both feed the filter for swift test.</desc>
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrow"/></marker>
+  </defs>
+  <rect x="4" y="88" width="120" height="64" rx="8" class="box-changed"/>
+  <text x="64" y="115" text-anchor="middle">Changed files</text>
+  <text x="64" y="134" text-anchor="middle" class="sub">git, or a list</text>
+
+  <text x="150" y="22" class="tag tag-affected">FIRST WAY: AUTOMATIC</text>
+  <rect x="150" y="34" width="132" height="58" rx="8" class="box"/>
+  <text x="216" y="58" text-anchor="middle">Owning targets</text>
+  <text x="216" y="77" text-anchor="middle" class="sub">by directory</text>
+  <rect x="306" y="34" width="150" height="58" rx="8" class="box"/>
+  <text x="381" y="58" text-anchor="middle">+ their dependents</text>
+  <text x="381" y="77" text-anchor="middle" class="sub">through the target graph</text>
+  <rect x="480" y="34" width="132" height="58" rx="8" class="box"/>
+  <text x="546" y="58" text-anchor="middle">Test files</text>
+  <text x="546" y="77" text-anchor="middle" class="sub">that import them</text>
+
+  <text x="150" y="176" class="tag tag-changed">SECOND WAY: DECLARED</text>
+  <rect x="150" y="188" width="306" height="54" rx="8" class="box"/>
+  <text x="303" y="211" text-anchor="middle">Paths in .affected-tests.json</text>
+  <text x="303" y="229" text-anchor="middle" class="sub">expected output, samples, outside files</text>
+  <rect x="480" y="188" width="132" height="54" rx="8" class="box"/>
+  <text x="546" y="211" text-anchor="middle">Mapped tests</text>
+  <text x="546" y="229" text-anchor="middle" class="sub">targets or files</text>
+
+  <rect x="640" y="96" width="116" height="48" rx="8" class="box-affected"/>
+  <text x="698" y="118" text-anchor="middle">swift test</text>
+  <text x="698" y="135" text-anchor="middle" class="sub">--filter …</text>
+
+  <path d="M124,110 C138,110 136,63 148,63" class="edge" marker-end="url(#a1)"/>
+  <path d="M124,130 C138,130 136,215 148,215" class="edge" marker-end="url(#a1)"/>
+  <path d="M282,63 L304,63" class="edge" marker-end="url(#a1)"/>
+  <path d="M456,63 L478,63" class="edge" marker-end="url(#a1)"/>
+  <path d="M456,215 L478,215" class="edge" marker-end="url(#a1)"/>
+  <path d="M612,63 C628,63 624,112 638,112" class="edge" marker-end="url(#a1)"/>
+  <path d="M612,215 C628,215 624,128 638,128" class="edge" marker-end="url(#a1)"/>
+  <text x="381" y="128" text-anchor="middle" class="sub">Where it is unsure, safety rules widen the selection:</text>
+  <text x="381" y="146" text-anchor="middle" class="sub">a manifest change runs everything; a helper runs its whole test target.</text>
+</svg>
+<figcaption>Figure 1. The two ways side by side. The tool runs the union of what they select.</figcaption>
+</figure>
+
+<h2 id="imports">2. The first way: targets and imports</h2>
+<p>SwiftPM already knows a package's structure: which directory belongs to which target, and which target depends on which. The tool reads that, then asks each test file what it imports.</p>
+<ol>
+  <li><strong>Changed file to target.</strong> A file belongs to the target whose directory holds it.</li>
+  <li><strong>Target to dependents.</strong> A change to <code>Core</code> also affects <code>Feature</code>, which depends on it, and <code>App</code>, which depends on <code>Feature</code>.</li>
+  <li><strong>Dependents to test files.</strong> A test file runs when it imports an affected module, or when it changed itself. Each selected file contributes its suites and free tests to the filter.</li>
+</ol>
+
+<figure>
+<svg viewBox="0 0 760 300" role="img" aria-labelledby="d2t d2d">
+  <title id="d2t">A change to Core, followed through a sample package</title>
+  <desc id="d2d">Core changed. Feature depends on Core and App on Feature, so both are affected; Other is not. CoreTests imports Core and FeatureTests imports Feature, so both run; OtherTests imports Other and does not run.</desc>
+  <defs>
+    <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrow"/></marker>
+    <marker id="a2on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrow-on"/></marker>
+  </defs>
+  <text x="20" y="22" class="grp">SOURCE TARGETS</text>
+  <text x="20" y="190" class="grp">TEST FILES</text>
+
+  <rect x="20" y="40" width="150" height="62" rx="8" class="box-changed"/>
+  <text x="95" y="66" text-anchor="middle">Core</text>
+  <text x="95" y="86" text-anchor="middle" class="tag tag-changed">CHANGED</text>
+  <rect x="250" y="40" width="150" height="62" rx="8" class="box-affected"/>
+  <text x="325" y="66" text-anchor="middle">Feature</text>
+  <text x="325" y="86" text-anchor="middle" class="tag tag-affected">AFFECTED</text>
+  <rect x="480" y="40" width="150" height="62" rx="8" class="box-affected"/>
+  <text x="555" y="66" text-anchor="middle">App</text>
+  <text x="555" y="86" text-anchor="middle" class="tag tag-affected">AFFECTED</text>
+  <rect x="480" y="118" width="170" height="40" rx="8" class="box-idle"/>
+  <text x="565" y="143" text-anchor="middle" class="idle-text">Other · not affected</text>
+
+  <path d="M248,71 L172,71" class="edge-on" marker-end="url(#a2on)"/>
+  <text x="210" y="62" text-anchor="middle" class="note">depends on</text>
+  <path d="M478,71 L402,71" class="edge-on" marker-end="url(#a2on)"/>
+  <text x="440" y="62" text-anchor="middle" class="note">depends on</text>
+
+  <rect x="20" y="206" width="170" height="62" rx="8" class="box-affected"/>
+  <text x="105" y="232" text-anchor="middle">CoreTests.swift</text>
+  <text x="105" y="252" text-anchor="middle" class="tag tag-affected">RUNS</text>
+  <rect x="250" y="206" width="170" height="62" rx="8" class="box-affected"/>
+  <text x="335" y="232" text-anchor="middle">FeatureTests.swift</text>
+  <text x="335" y="252" text-anchor="middle" class="tag tag-affected">RUNS</text>
+  <rect x="480" y="206" width="170" height="62" rx="8" class="box-idle"/>
+  <text x="565" y="232" text-anchor="middle" class="idle-text">OtherTests.swift</text>
+  <text x="565" y="252" text-anchor="middle" class="note">does not run</text>
+
+  <path d="M95,204 L95,104" class="edge-import" marker-end="url(#a2)"/>
+  <text x="102" y="160" class="note">import Core</text>
+  <path d="M325,204 L325,104" class="edge-import" marker-end="url(#a2)"/>
+  <text x="332" y="160" class="note">import Feature</text>
+  <path d="M565,204 L565,160" class="edge-import" marker-end="url(#a2)"/>
+  <text x="572" y="186" class="note">import Other</text>
+  <text x="20" y="292" class="note">Solid arrows: the target graph, from SwiftPM. Dashed arrows: imports, read from each test file.</text>
+</svg>
+<figcaption>Figure 2. The first way on a sample package. The change reaches every test that imports an affected module, whether or not that test uses the changed code.</figcaption>
+</figure>
+
+<p><strong>Safety rules</strong> widen the selection where an import says too little. A change to <code>Package.swift</code> or <code>Package.resolved</code> runs everything. A helper file in a test target, a test file that also declares a helper, or a fixture runs its whole test target, since other files may depend on it. A test target that declares a program or a dynamic library as a dependency runs whole when that program is affected, since its tests run it without importing it.</p>
+<p>Reading a file's imports and tests is the job of a <em>scanner</em>. The default parses the file with swift-syntax, as the compiler does; the older token scanner reads its tokens and needs no parser. Both find the same facts for ordinary code, so this document treats them as one layer beneath the first way.</p>
+
+<h2 id="map">3. The second way: the declared map</h2>
+<p>Some files change what tests check without belonging to anything a test imports: expected output, sample data, a program the tests start. The package lists them in <code>.affected-tests.json</code> at its root, with the tests they affect, and the tool reads the file by itself.</p>
+
+<figure>
+<svg viewBox="0 0 760 214" role="img" aria-labelledby="d3t d3d">
+  <title id="d3t">What the map adds</title>
+  <desc id="d3d">Two files that no test imports, a golden output file outside the package and a sample data file, are mapped by .affected-tests.json to the tests that read them.</desc>
+  <defs>
+    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrow-map"/></marker>
+  </defs>
+  <text x="20" y="20" class="grp">CHANGED, BUT NO TEST IMPORTS IT</text>
+  <text x="270" y="20" class="grp">.affected-tests.json</text>
+  <text x="560" y="20" class="grp">TESTS THAT RUN</text>
+  <rect x="20" y="34" width="210" height="54" rx="8" class="box-changed"/>
+  <text x="125" y="58" text-anchor="middle">../golden/hard.stdout</text>
+  <text x="125" y="76" text-anchor="middle" class="tag tag-changed">CHANGED</text>
+  <rect x="20" y="112" width="210" height="54" rx="8" class="box-changed"/>
+  <text x="125" y="136" text-anchor="middle">../samples/big.csv</text>
+  <text x="125" y="154" text-anchor="middle" class="tag tag-changed">CHANGED</text>
+  <rect x="270" y="34" width="250" height="54" rx="8" class="box"/>
+  <text x="395" y="56" text-anchor="middle" class="small">"paths": ["../golden/**/*.stdout"]</text>
+  <text x="395" y="74" text-anchor="middle" class="small">"testFiles": ["Tests/…/OutputTests.swift"]</text>
+  <rect x="270" y="112" width="250" height="54" rx="8" class="box"/>
+  <text x="395" y="134" text-anchor="middle" class="small">"paths": ["../samples"]</text>
+  <text x="395" y="152" text-anchor="middle" class="small">"testTargets": ["Analyze*Tests"]</text>
+  <rect x="560" y="34" width="180" height="54" rx="8" class="box-affected"/>
+  <text x="650" y="58" text-anchor="middle">OutputTests.swift</text>
+  <text x="650" y="76" text-anchor="middle" class="tag tag-affected">RUNS</text>
+  <rect x="560" y="112" width="180" height="54" rx="8" class="box-affected"/>
+  <text x="650" y="136" text-anchor="middle">AnalyzeCLITests, …</text>
+  <text x="650" y="154" text-anchor="middle" class="tag tag-affected">RUN WHOLE</text>
+  <path d="M230,61 L268,61" class="edge-map" marker-end="url(#a3)"/>
+  <path d="M520,61 L558,61" class="edge-map" marker-end="url(#a3)"/>
+  <path d="M230,139 L268,139" class="edge-map" marker-end="url(#a3)"/>
+  <path d="M520,139 L558,139" class="edge-map" marker-end="url(#a3)"/>
+  <text x="20" y="190" class="note">Paths may leave the package with "..", never the git repository that holds it.</text>
+  <text x="20" y="207" class="note">A test target or file the map names that matches nothing is an error, so a typo there can't hide.</text>
+</svg>
+<figcaption>Figure 3. The second way. Without the map, both changes would be ignored, and the tool would warn that it ignored them when nothing else ran.</figcaption>
+</figure>
+
+<h2 id="errors">4. Two kinds of error</h2>
+<p>A selection can be wrong in two ways, and they don't weigh the same.</p>
+<table>
+  <tr><th></th><th>A miss</th><th>An extra run</th></tr>
+  <tr><td>What happens</td><td>A test the change breaks doesn't run</td><td>A test the change can't affect runs anyway</td></tr>
+  <tr><td>What it costs</td><td>False confidence: the break surfaces later, on <code>main</code> or in use</td><td>Time on CI</td></tr>
+  <tr><td>Quality it measures</td><td><strong>Reliability</strong></td><td><strong>Precision</strong></td></tr>
+  <tr><td>The tool's stance</td><td>Avoid at almost any cost</td><td>Accept, and reduce where it is safe</td></tr>
+</table>
+<p>That is why the tool widens the selection whenever it is unsure, and why the improvements below put reliability first.</p>
+
+<h2 id="limits">5. What each way misses</h2>
+<p>Each way has blind spots, and they are mostly different ones. ✓ means the way handles the case; ≈ partly; ✗ not; — that the case isn't the way's to handle.</p>
+<table>
+  <tr><th>Case</th><th>Imports</th><th>Map</th><th>Kind of error</th></tr>
+  <tr><td>Code a test imports, directly or through the target graph</td><td class="yes">automatic</td><td>—</td><td>—</td></tr>
+  <tr><td>Data a test reads at run time: golden files, samples, fixtures outside the targets</td><td class="no">invisible</td><td class="yes">if declared</td><td>miss</td></tr>
+  <tr><td>A program or dynamic library a test runs</td><td class="part">if declared a dependency of the test target</td><td class="yes">if declared</td><td>miss</td></tr>
+  <tr><td>Other packages in the same repository, by path</td><td class="no">not followed yet</td><td class="part">its paths can be mapped</td><td>miss</td></tr>
+  <tr><td>Code no test can link, such as this package's command plugin, which the release workflow runs instead</td><td class="no">no Swift test reaches it</td><td class="no">no test to map it to</td><td>miss</td></tr>
+  <tr><td>A helper whose method is named <code>test…</code> (row 70)</td><td class="no">taken for a test file</td><td class="part">its tests can be mapped</td><td>miss</td></tr>
+  <tr><td>A test that imports a module but doesn't use the changed code</td><td class="no">runs anyway</td><td>—</td><td>extra run</td></tr>
+  <tr><td>One changed test in a file of many</td><td class="part">the whole file runs</td><td class="part">tests are named by file or target</td><td>extra run</td></tr>
+  <tr><td>A change to comments or white space only</td><td class="no">treated as a change (row 62)</td><td>—</td><td>extra run</td></tr>
+  <tr><td>A hub module that every test imports</td><td class="no">selects nearly everything</td><td>—</td><td>extra run</td></tr>
+  <tr><td>Xcode projects and workspaces</td><td class="no">not supported</td><td class="no">not supported</td><td>out of scope</td></tr>
+</table>
+<h3>The map's own weaknesses</h3>
+<ul>
+  <li><strong>It is only as good as its upkeep.</strong> A test file or target the map names that matches nothing is an error, which catches a renamed test. A path that matches nothing is not: a moved fixtures directory, or a new one that nobody adds, is a silent miss.</li>
+  <li><strong>It is coarse.</strong> It names whole test targets or files. Single tests are row 66.</li>
+  <li><strong>It needs knowledge</strong> of which tests read which data, which lives in people's heads.</li>
+</ul>
+
+<h2 id="measured">6. Measured on this package</h2>
+<p>Every merged pull request of this repository, 73 of them, was replayed with today's tool on today's package: its changed files went in, the selection came out.</p>
+<figure>
+<svg viewBox="0 0 760 224" role="img" aria-labelledby="c1t c1d" class="chart"><title id="c1t">What 73 merged pull requests selected</title><desc id="c1d">Counts of merged pull requests by what the tool selected, replayed on today's package.</desc><g class="mark"><title>Touched no code: ran nothing: 42 of 73 merges</title><text x="290" y="28.0" text-anchor="end" class="lbl">Touched no code: ran nothing</text><path d="M300,10 h396.0 a4,4 0 0 1 4,4 v18 a4,4 0 0 1 -4,4 h-396.0 z" class="bar"/><text x="708.0" y="28.0" class="val">42</text><rect x="0" y="4.0" width="760" height="38" class="hit"/></g><g class="mark"><title>Code: ran part of the tests: 10 of 73 merges</title><text x="290" y="66.0" text-anchor="end" class="lbl">Code: ran part of the tests</text><path d="M300,48 h91.23809523809524 a4,4 0 0 1 4,4 v18 a4,4 0 0 1 -4,4 h-91.23809523809524 z" class="bar"/><text x="403.23809523809524" y="66.0" class="val">10</text><rect x="0" y="42.0" width="760" height="38" class="hit"/></g><g class="mark"><title>Code: ran all, through imports: 14 of 73 merges</title><text x="290" y="104.0" text-anchor="end" class="lbl">Code: ran all, through imports</text><path d="M300,86 h129.33333333333334 a4,4 0 0 1 4,4 v18 a4,4 0 0 1 -4,4 h-129.33333333333334 z" class="bar"/><text x="441.33333333333337" y="104.0" class="val">14</text><rect x="0" y="80.0" width="760" height="38" class="hit"/></g><g class="mark"><title>Code: ran all, Package.swift or .resolved: 5 of 73 merges</title><text x="290" y="142.0" text-anchor="end" class="lbl">Code: ran all, Package.swift or .resolved</text><path d="M300,124 h43.61904761904762 a4,4 0 0 1 4,4 v18 a4,4 0 0 1 -4,4 h-43.61904761904762 z" class="bar"/><text x="355.6190476190476" y="142.0" class="val">5</text><rect x="0" y="118.0" width="760" height="38" class="hit"/></g><g class="mark"><title>Code no Swift test reaches: ran nothing: 2 of 73 merges</title><text x="290" y="180.0" text-anchor="end" class="lbl">Code no Swift test reaches: ran nothing</text><path d="M300,162 h15.047619047619047 a4,4 0 0 1 4,4 v18 a4,4 0 0 1 -4,4 h-15.047619047619047 z" class="bar"/><text x="327.04761904761904" y="180.0" class="val">2</text><rect x="0" y="156.0" width="760" height="38" class="hit"/></g><line x1="300" y1="6" x2="300" y2="200" class="axis"/><text x="300" y="218" class="note">pull requests, of 73</text></svg><details><summary>Table view</summary><table><tr><th>What the tool selected</th><th>Merges</th></tr><tr><td>Touched no code: ran nothing</td><td>42</td></tr><tr><td>Code: ran part of the tests</td><td>10</td></tr><tr><td>Code: ran all, through imports</td><td>14</td></tr><tr><td>Code: ran all, Package.swift or .resolved</td><td>5</td></tr><tr><td>Code no Swift test reaches: ran nothing</td><td>2</td></tr></table></details>
+<figcaption>Figure 4. What each merged pull request would have run. Of the 31 that touched code, 10 ran part of the tests, between 5 and 77 of 209 test declarations, and 14 ran all of them through imports alone.</figcaption>
+</figure>
+<p>Over all 73, the selections ran <strong>29%</strong> of the test declarations; over the 31 that touched code, 69%. Most of the saving here comes from changes to documentation and CI, which run nothing.</p>
+
+<figure>
+<svg viewBox="0 0 760 758" role="img" aria-labelledby="c2t c2d" class="chart"><title id="c2t">What a change to each Swift file selects</title><desc id="c2d">For each Swift file of this package, the test declarations a change to that file alone selects, of 209.</desc><line x1="610.0" y1="20" x2="610.0" y2="736" class="ref"/><text x="610.0" y="750" text-anchor="middle" class="note">all 209</text><text x="0" y="20" class="grp">Sources/AffectedTestsCore: the hub every test imports</text><g class="mark"><title>Sources/AffectedTestsCore/Output.swift: 209 of 209 test declarations</title><text x="320" y="39" text-anchor="end" class="lbl small">Output.swift</text><path d="M330,28 h277.0 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-277.0 z" class="bar"/><text x="616.0" y="39" class="val small">209</text><rect x="0" y="26.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCore/PackageModel.swift: 209 of 209 test declarations</title><text x="320" y="57" text-anchor="end" class="lbl small">PackageModel.swift</text><path d="M330,46 h277.0 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-277.0 z" class="bar"/><text x="616.0" y="57" class="val small">209</text><rect x="0" y="44.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCore/Selector.swift: 209 of 209 test declarations</title><text x="320" y="75" text-anchor="end" class="lbl small">Selector.swift</text><path d="M330,64 h277.0 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-277.0 z" class="bar"/><text x="616.0" y="75" class="val small">209</text><rect x="0" y="62.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCore/Shell.swift: 209 of 209 test declarations</title><text x="320" y="93" text-anchor="end" class="lbl small">Shell.swift</text><path d="M330,82 h277.0 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-277.0 z" class="bar"/><text x="616.0" y="93" class="val small">209</text><rect x="0" y="80.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCore/SourceScanning.swift: 209 of 209 test declarations</title><text x="320" y="111" text-anchor="end" class="lbl small">SourceScanning.swift</text><path d="M330,100 h277.0 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-277.0 z" class="bar"/><text x="616.0" y="111" class="val small">209</text><rect x="0" y="98.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCore/TestMap.swift: 209 of 209 test declarations</title><text x="320" y="129" text-anchor="end" class="lbl small">TestMap.swift</text><path d="M330,118 h277.0 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-277.0 z" class="bar"/><text x="616.0" y="129" class="val small">209</text><rect x="0" y="116.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCore/TokenRules.swift: 209 of 209 test declarations</title><text x="320" y="147" text-anchor="end" class="lbl small">TokenRules.swift</text><path d="M330,136 h277.0 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-277.0 z" class="bar"/><text x="616.0" y="147" class="val small">209</text><rect x="0" y="134.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCore/TokenScanner.swift: 209 of 209 test declarations</title><text x="320" y="165" text-anchor="end" class="lbl small">TokenScanner.swift</text><path d="M330,154 h277.0 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-277.0 z" class="bar"/><text x="616.0" y="165" class="val small">209</text><rect x="0" y="152.0" width="760" height="18" class="hit"/></g><text x="0" y="194" class="grp">Other sources and the plugin</text><g class="mark"><title>Sources/AffectedTestsSyntax/SyntaxScanner.swift: 97 of 209 test declarations</title><text x="320" y="213" text-anchor="end" class="lbl small">SyntaxScanner.swift</text><path d="M330,202 h126.95215311004785 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-126.95215311004785 z" class="bar"/><text x="465.95215311004785" y="213" class="val small">97</text><rect x="0" y="200.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCLI/Command.swift: 55 of 209 test declarations</title><text x="320" y="231" text-anchor="end" class="lbl small">Command.swift</text><path d="M330,220 h70.6842105263158 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-70.6842105263158 z" class="bar"/><text x="409.6842105263158" y="231" class="val small">55</text><rect x="0" y="218.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCLI/Console.swift: 55 of 209 test declarations</title><text x="320" y="249" text-anchor="end" class="lbl small">Console.swift</text><path d="M330,238 h70.6842105263158 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-70.6842105263158 z" class="bar"/><text x="409.6842105263158" y="249" class="val small">55</text><rect x="0" y="236.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCLI/Options.swift: 55 of 209 test declarations</title><text x="320" y="267" text-anchor="end" class="lbl small">Options.swift</text><path d="M330,256 h70.6842105263158 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-70.6842105263158 z" class="bar"/><text x="409.6842105263158" y="267" class="val small">55</text><rect x="0" y="254.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/AffectedTestsCLI/Version.swift: 55 of 209 test declarations</title><text x="320" y="285" text-anchor="end" class="lbl small">Version.swift</text><path d="M330,274 h70.6842105263158 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-70.6842105263158 z" class="bar"/><text x="409.6842105263158" y="285" class="val small">55</text><rect x="0" y="272.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Plugins/AffectedTestsPlugin/plugin.swift: 0 of 209 test declarations (no Swift test reaches it)</title><text x="320" y="303" text-anchor="end" class="lbl small">plugin.swift</text><text x="336.0" y="303" class="val small">0 · no Swift test reaches it</text><rect x="0" y="290.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Sources/affected-tests/main.swift: 0 of 209 test declarations (no Swift test reaches it)</title><text x="320" y="321" text-anchor="end" class="lbl small">main.swift</text><text x="336.0" y="321" class="val small">0 · no Swift test reaches it</text><rect x="0" y="308.0" width="760" height="18" class="hit"/></g><text x="0" y="350" class="grp">Test files and test helpers</text><g class="mark"><title>Tests/TestSupport/TemporaryDirectory.swift: 185 of 209 test declarations</title><text x="320" y="369" text-anchor="end" class="lbl small">TemporaryDirectory.swift</text><path d="M330,358 h244.84688995215313 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-244.84688995215313 z" class="bar"/><text x="583.8468899521531" y="369" class="val small">185</text><rect x="0" y="356.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCLITests/BuiltIn.swift: 55 of 209 test declarations</title><text x="320" y="387" text-anchor="end" class="lbl small">BuiltIn.swift</text><path d="M330,376 h70.6842105263158 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-70.6842105263158 z" class="bar"/><text x="409.6842105263158" y="387" class="val small">55</text><rect x="0" y="374.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCLITests/CommandTests.swift: 55 of 209 test declarations</title><text x="320" y="405" text-anchor="end" class="lbl small">CommandTests.swift</text><path d="M330,394 h70.6842105263158 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-70.6842105263158 z" class="bar"/><text x="409.6842105263158" y="405" class="val small">55</text><rect x="0" y="392.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsSyntaxTests/ScannersTests.swift: 42 of 209 test declarations</title><text x="320" y="423" text-anchor="end" class="lbl small">ScannersTests.swift</text><path d="M330,412 h53.267942583732065 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-53.267942583732065 z" class="bar"/><text x="392.26794258373207" y="423" class="val small">42</text><rect x="0" y="410.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/SelectorTests.swift: 35 of 209 test declarations</title><text x="320" y="441" text-anchor="end" class="lbl small">SelectorTests.swift</text><path d="M330,430 h43.88995215311005 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-43.88995215311005 z" class="bar"/><text x="382.8899521531101" y="441" class="val small">35</text><rect x="0" y="428.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/PackageModelTests.swift: 16 of 209 test declarations</title><text x="320" y="459" text-anchor="end" class="lbl small">PackageModelTests.swift</text><path d="M330,448 h18.435406698564595 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-18.435406698564595 z" class="bar"/><text x="357.4354066985646" y="459" class="val small">16</text><rect x="0" y="446.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCLITests/OptionsTests.swift: 14 of 209 test declarations</title><text x="320" y="477" text-anchor="end" class="lbl small">OptionsTests.swift</text><path d="M330,466 h15.75598086124402 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-15.75598086124402 z" class="bar"/><text x="354.75598086124404" y="477" class="val small">14</text><rect x="0" y="464.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/OutputTests.swift: 13 of 209 test declarations</title><text x="320" y="495" text-anchor="end" class="lbl small">OutputTests.swift</text><path d="M330,484 h14.416267942583733 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-14.416267942583733 z" class="bar"/><text x="353.4162679425837" y="495" class="val small">13</text><rect x="0" y="482.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsSyntaxTests/SyntaxScannerTests.swift: 12 of 209 test declarations</title><text x="320" y="513" text-anchor="end" class="lbl small">SyntaxScannerTests.swift</text><path d="M330,502 h13.076555023923447 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-13.076555023923447 z" class="bar"/><text x="352.07655502392345" y="513" class="val small">12</text><rect x="0" y="500.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/PathPatternTests.swift: 9 of 209 test declarations</title><text x="320" y="531" text-anchor="end" class="lbl small">PathPatternTests.swift</text><path d="M330,520 h9.057416267942585 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-9.057416267942585 z" class="bar"/><text x="348.0574162679426" y="531" class="val small">9</text><rect x="0" y="518.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/PathsTests.swift: 8 of 209 test declarations</title><text x="320" y="549" text-anchor="end" class="lbl small">PathsTests.swift</text><path d="M330,538 h7.7177033492822975 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-7.7177033492822975 z" class="bar"/><text x="346.7177033492823" y="549" class="val small">8</text><rect x="0" y="536.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/TestMapTests.swift: 8 of 209 test declarations</title><text x="320" y="567" text-anchor="end" class="lbl small">TestMapTests.swift</text><path d="M330,556 h7.7177033492822975 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-7.7177033492822975 z" class="bar"/><text x="346.7177033492823" y="567" class="val small">8</text><rect x="0" y="554.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/ShellTests.swift: 7 of 209 test declarations</title><text x="320" y="585" text-anchor="end" class="lbl small">ShellTests.swift</text><path d="M330,574 h6.37799043062201 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-6.37799043062201 z" class="bar"/><text x="345.377990430622" y="585" class="val small">7</text><rect x="0" y="572.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/TokenScannerTests.swift: 6 of 209 test declarations</title><text x="320" y="603" text-anchor="end" class="lbl small">TokenScannerTests.swift</text><path d="M330,592 h5.038277511961724 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-5.038277511961724 z" class="bar"/><text x="344.0382775119617" y="603" class="val small">6</text><rect x="0" y="590.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCLITests/VersionTests.swift: 5 of 209 test declarations</title><text x="320" y="621" text-anchor="end" class="lbl small">VersionTests.swift</text><path d="M330,610 h3.6985645933014357 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-3.6985645933014357 z" class="bar"/><text x="342.69856459330146" y="621" class="val small">5</text><rect x="0" y="608.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/SourceScanningTests.swift: 5 of 209 test declarations</title><text x="320" y="639" text-anchor="end" class="lbl small">SourceScanningTests.swift</text><path d="M330,628 h3.6985645933014357 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-3.6985645933014357 z" class="bar"/><text x="342.69856459330146" y="639" class="val small">5</text><rect x="0" y="626.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/TestDeclarationCountTests.swift: 5 of 209 test declarations</title><text x="320" y="657" text-anchor="end" class="lbl small">TestDeclarationCountTests.swift</text><path d="M330,646 h3.6985645933014357 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-3.6985645933014357 z" class="bar"/><text x="342.69856459330146" y="657" class="val small">5</text><rect x="0" y="644.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsSyntaxTests/RegexLiteralTests.swift: 4 of 209 test declarations</title><text x="320" y="675" text-anchor="end" class="lbl small">RegexLiteralTests.swift</text><path d="M330,664 h2.3588516746411488 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-2.3588516746411488 z" class="bar"/><text x="341.35885167464113" y="675" class="val small">4</text><rect x="0" y="662.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsSyntaxTests/HelperDeclarationsTests.swift: 3 of 209 test declarations</title><text x="320" y="693" text-anchor="end" class="lbl small">HelperDeclarationsTests.swift</text><path d="M330,682 h1.0191387559808618 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-1.0191387559808618 z" class="bar"/><text x="340.01913875598086" y="693" class="val small">3</text><rect x="0" y="680.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsSyntaxTests/TestCountsTests.swift: 3 of 209 test declarations</title><text x="320" y="711" text-anchor="end" class="lbl small">TestCountsTests.swift</text><path d="M330,700 h1.0191387559808618 a3,3 0 0 1 3,3 v8 a3,3 0 0 1 -3,3 h-1.0191387559808618 z" class="bar"/><text x="340.01913875598086" y="711" class="val small">3</text><rect x="0" y="698.0" width="760" height="18" class="hit"/></g><g class="mark"><title>Tests/AffectedTestsCoreTests/LineScanner.swift: 0 of 209 test declarations (a miss: row 70)</title><text x="320" y="729" text-anchor="end" class="lbl small">LineScanner.swift</text><text x="336.0" y="729" class="val small">0 · a miss: row 70</text><rect x="0" y="716.0" width="760" height="18" class="hit"/></g></svg><details><summary>Table view</summary><table><tr><th>File changed alone</th><th>Test declarations selected, of 209</th><th>Note</th></tr><tr><td><code>Sources/AffectedTestsCore/Output.swift</code></td><td>209</td><td></td></tr><tr><td><code>Sources/AffectedTestsCore/PackageModel.swift</code></td><td>209</td><td></td></tr><tr><td><code>Sources/AffectedTestsCore/Selector.swift</code></td><td>209</td><td></td></tr><tr><td><code>Sources/AffectedTestsCore/Shell.swift</code></td><td>209</td><td></td></tr><tr><td><code>Sources/AffectedTestsCore/SourceScanning.swift</code></td><td>209</td><td></td></tr><tr><td><code>Sources/AffectedTestsCore/TestMap.swift</code></td><td>209</td><td></td></tr><tr><td><code>Sources/AffectedTestsCore/TokenRules.swift</code></td><td>209</td><td></td></tr><tr><td><code>Sources/AffectedTestsCore/TokenScanner.swift</code></td><td>209</td><td></td></tr><tr><td><code>Sources/AffectedTestsSyntax/SyntaxScanner.swift</code></td><td>97</td><td></td></tr><tr><td><code>Sources/AffectedTestsCLI/Command.swift</code></td><td>55</td><td></td></tr><tr><td><code>Sources/AffectedTestsCLI/Console.swift</code></td><td>55</td><td></td></tr><tr><td><code>Sources/AffectedTestsCLI/Options.swift</code></td><td>55</td><td></td></tr><tr><td><code>Sources/AffectedTestsCLI/Version.swift</code></td><td>55</td><td></td></tr><tr><td><code>Plugins/AffectedTestsPlugin/plugin.swift</code></td><td>0</td><td>no Swift test reaches it</td></tr><tr><td><code>Sources/affected-tests/main.swift</code></td><td>0</td><td>no Swift test reaches it</td></tr><tr><td><code>Tests/TestSupport/TemporaryDirectory.swift</code></td><td>185</td><td></td></tr><tr><td><code>Tests/AffectedTestsCLITests/BuiltIn.swift</code></td><td>55</td><td></td></tr><tr><td><code>Tests/AffectedTestsCLITests/CommandTests.swift</code></td><td>55</td><td></td></tr><tr><td><code>Tests/AffectedTestsSyntaxTests/ScannersTests.swift</code></td><td>42</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/SelectorTests.swift</code></td><td>35</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/PackageModelTests.swift</code></td><td>16</td><td></td></tr><tr><td><code>Tests/AffectedTestsCLITests/OptionsTests.swift</code></td><td>14</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/OutputTests.swift</code></td><td>13</td><td></td></tr><tr><td><code>Tests/AffectedTestsSyntaxTests/SyntaxScannerTests.swift</code></td><td>12</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/PathPatternTests.swift</code></td><td>9</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/PathsTests.swift</code></td><td>8</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/TestMapTests.swift</code></td><td>8</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/ShellTests.swift</code></td><td>7</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/TokenScannerTests.swift</code></td><td>6</td><td></td></tr><tr><td><code>Tests/AffectedTestsCLITests/VersionTests.swift</code></td><td>5</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/SourceScanningTests.swift</code></td><td>5</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/TestDeclarationCountTests.swift</code></td><td>5</td><td></td></tr><tr><td><code>Tests/AffectedTestsSyntaxTests/RegexLiteralTests.swift</code></td><td>4</td><td></td></tr><tr><td><code>Tests/AffectedTestsSyntaxTests/HelperDeclarationsTests.swift</code></td><td>3</td><td></td></tr><tr><td><code>Tests/AffectedTestsSyntaxTests/TestCountsTests.swift</code></td><td>3</td><td></td></tr><tr><td><code>Tests/AffectedTestsCoreTests/LineScanner.swift</code></td><td>0</td><td>a miss: row 70</td></tr></table></details>
+<figcaption>Figure 5. What a change to each Swift file, on its own, selects. The 8 files of <code>AffectedTestsCore</code> select everything: every test imports that module.</figcaption>
+</figure>
+<p>Two lessons follow.</p>
+<ul>
+  <li><strong>Precision depends on the package's structure.</strong> This package has a hub, <code>AffectedTestsCore</code>, that every test imports, so a change to it runs all 209 test declarations. No import-based tool can do better there. In the Maintainer's larger package, five libraries, a tool and a dynamic library with 1,013 tests, 113 of its 123 changes on <code>main</code> also touched files outside the package, which only the map can cover.</li>
+  <li><strong>The tool's own figures catch its misses.</strong> A change to the test helper <code>LineScanner.swift</code> selected <em>0 of 209</em> with the reason "test file changed". A test file that selects no tests is a contradiction, and it led to row 70.</li>
+</ul>
+
+<div class="callout"><strong>Row 70, found while writing this.</strong> <code>LineScanner.swift</code> is a helper that <code>SourceScanningTests</code> uses. It has a method <code>testDeclarations(in:)</code>, and both scanners take any function named <code>test…</code> for a test, so the file counted as a test file rather than a helper. A change to it would have run no tests at all, where it should run its whole test target.</div>
+
+<h2 id="together">7. How the two complement each other</h2>
+<p>Yes, they can be complemented, and they were designed to be. Imports cover code, automatically and without upkeep. The map covers what imports can't see: data, programs and files outside the package. Their results are added, so a mapped file still selects what its target selects. Around them sit two more layers that don't select anything, but catch what the two miss.</p>
+
+<figure>
+<svg viewBox="0 0 760 236" role="img" aria-labelledby="d4t d4d">
+  <title id="d4t">Four layers of protection</title>
+  <desc id="d4d">From the inside out: imports cover code; the map covers data, programs and outside files; tripwires such as the count and the warnings flag a suspicious selection; a full run on main catches whatever is left.</desc>
+  <rect x="10" y="10" width="740" height="216" rx="12" class="box"/>
+  <text x="26" y="34" class="tag">4 · SAFETY NET</text>
+  <text x="26" y="52" class="sub">A full test run on main, or nightly, catches whatever the selection missed, late.</text>
+  <rect x="26" y="64" width="708" height="150" rx="10" class="box-idle"/>
+  <text x="42" y="86" class="tag">3 · TRIPWIRES</text>
+  <text x="42" y="104" class="sub">The count of test declarations and the warnings flag a selection that looks wrong: 0 of 209 for a changed test file.</text>
+  <rect x="42" y="116" width="328" height="86" rx="8" class="box-affected"/>
+  <text x="58" y="140" class="tag tag-affected">1 · IMPORTS</text>
+  <text x="58" y="160" class="sub">Code, through the target graph.</text>
+  <text x="58" y="178" class="sub">Automatic; no upkeep.</text>
+  <rect x="390" y="116" width="328" height="86" rx="8" class="box-changed"/>
+  <text x="406" y="140" class="tag tag-changed">2 · THE MAP</text>
+  <text x="406" y="160" class="sub">Data, programs, files outside the package.</text>
+  <text x="406" y="178" class="sub">Declared; needs upkeep.</text>
+</svg>
+<figcaption>Figure 6. The two ways select; the outer layers catch what they miss. Only the outermost is complete, and it is the slowest to report.</figcaption>
+</figure>
+
+<p>What would make them complement each other better:</p>
+<ul>
+  <li><strong>Close the loop with the safety net.</strong> When the full run on <code>main</code> fails, check whether the failing test was in the selection for that change. A failure outside the selection is a measured miss, and names the blind spot to fix. Today nobody compares the two.</li>
+  <li><strong>Point at map entries that are missing.</strong> The tool knows which changed files it ignored. It already warns when nothing else ran; a check could also list them when something did, as candidates for the map.</li>
+  <li><strong>Learn the map rather than write it.</strong> A full run traced for the files each test opens would show which data each test reads, and propose the map's entries. Kept current, the trace also finds entries that are missing.</li>
+</ul>
+
+<h2 id="next">8. What to improve, in order</h2>
+<p>Reliability comes first: a miss is silent and costly, while an extra run only costs time. The effort marks are my estimates, not measurements: S is a day or less, M a few days, L more.</p>
+
+<h3>More pressing: reliability</h3>
+<ol class="ranked">
+  <li><strong>Fix the helper rule</strong> <span class="kind">row 70 · S</span><br>One rule for what declares a test, so that a helper with a method named <code>test…</code> runs its target. A known miss, in both scanners.</li>
+  <li><strong>Audit misses against the full run on main</strong> <span class="kind">new · M</span><br>Replay each merge's selection against that merge's full run, and report failures outside it. It turns the safety net into a measure of reliability.</li>
+  <li><strong>List ignored files whenever they occur</strong> <span class="kind">new · S</span><br>Today the warning only fires when nothing is selected. An option, or the JSON, could name every ignored file, so that CI can require each to be mapped or deliberately ignored.</li>
+  <li><strong>Follow local path dependencies</strong> <span class="kind">known limit · M</span><br>Another package in the same repository is ignored today. SwiftPM's description of the package names it, so the tool can follow it as it follows targets.</li>
+  <li><strong>Learn map entries from a traced run</strong> <span class="kind">new · L</span><br>Record which files each test opens in a full run, and propose the entries, so that the map needs less knowledge and less upkeep. Tracing differs between macOS and Linux, which makes this the largest item.</li>
+</ol>
+
+<h3>Next: precision</h3>
+<ol class="ranked">
+  <li><strong>Ignore changes to comments and white space only</strong> <span class="kind">row 62 · S–M</span></li>
+  <li><strong>Narrow the helper rule with a file dependency check</strong> <span class="kind">row 64 · M</span><br>A test file with helpers selects only the files that use what it declares, not its whole target.</li>
+  <li><strong>Name single tests and suites in the map</strong> <span class="kind">row 66 · S</span></li>
+  <li><strong>Select by symbol, not by import</strong> <span class="kind">new · L</span><br>The compiler's index knows which declarations changed and who refers to them. It would break the hub effect of Figure 5, at the price of a build before selecting.</li>
+</ol>
+
+<h3>Speed, which is neither</h3>
+<ul>
+  <li><strong>Build only what the selection needs</strong> <span class="kind">row 57</span>, and <strong>a selection per test target</strong> for runners that start a process for each <span class="kind">row 56</span>.</li>
+</ul>
+
+<h2 id="method">9. How this was measured</h2>
+<ul>
+  <li><strong>Tool:</strong> swift-affected-tests 0.1.4 from the release branch, built with its default scanner, run in Docker on Linux with Swift 6.2.</li>
+  <li><strong>Package:</strong> this repository at <code>main</code> after #73: 36 Swift files, 209 test declarations.</li>
+  <li><strong>Merges:</strong> the 73 merge commits on <code>main</code>'s first-parent history. For each, the files changed between its first parent and itself went in as <code>--changed-files</code>, with <code>--format json</code>. Each was replayed on <em>today's</em> package, not the package as it was then, so the figures show what today's tool does with those kinds of change.</li>
+  <li><strong>Single files:</strong> each Swift file under <code>Sources/</code>, <code>Tests/</code> and <code>Plugins/</code>, changed alone.</li>
+  <li><strong>The unit is a test declaration:</strong> a function marked <code>@Test</code>, or a <code>func test…()</code> without parameters. A parameterized test counts once, so it is close to, but not the same as, the number of tests Swift Testing runs.</li>
+  <li><strong>The large package's figures</strong> come from the Maintainer's report of 22 December 2026, recorded in rows 55 and 63, and weren't measured again here.</li>
+</ul>
+
+</main>
+</body>
+</html>
