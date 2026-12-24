@@ -196,6 +196,8 @@ struct Options: Equatable {
       --help cases              The cases the files don't settle, which run more tests than needed,
                                 and how to resolve each.
       --help model              The formats of the file --model reads.
+      --help ci                 How the tool goes into a CI workflow: which runs select, the checkout,
+                                errors, the reasons in the log.
 
     EXIT CODES
       0 success, 1 error, 3 (only with --format regex) nothing to run.

@@ -18,6 +18,13 @@
 # the build and the coverage run again without it, so that the floor holds in
 # both configurations. Item 26 of TODOs-Archive.md.
 #
+# On a pull request, the package's own plugin, built from the pull request's
+# source, first selects the tests that the change affects against the base
+# branch, and only those run, with the reasons in the log and the summary:
+# the tool tried on itself. The coverage runs still run every test, so a test
+# that fails there after passing here is one the selection missed. Item 72 of
+# TODOs-Archive.md.
+#
 # After a push to main, a second job commits the line coverage to the badges
 # branch, which the README's coverage badge reads through shields.io. It is the
 # only job whose token may write.
@@ -77,6 +84,17 @@ jobs:
       - name: Build, warnings as errors
         if: steps.changes.outputs.code == 'true'
         run: swift build -Xswiftc -warnings-as-errors
+      - name: Run the tests the change affects
+        # --help ci: through the plugin, the reasons come out on standard
+        # output, so they get a run of their own, which reuses the build.
+        if: github.event_name == 'pull_request' && steps.changes.outputs.code == 'true'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          swift package affected-tests --base "origin/$BASE" > affected.txt || exit 1
+          mapfile -t args < affected.txt
+          swift package affected-tests --base "origin/$BASE" --format explain | tee affected-explain.txt
+          swift test "${args[@]}"
       - name: Test and measure coverage
         if: steps.changes.outputs.code == 'true'
         run: Scripts/coverage.sh --badge coverage-badge.json | tee coverage.txt
@@ -103,6 +121,15 @@ jobs:
         run: |
           Scripts/ci-summary.sh Linux coverage.txt "$CODE" >> "$GITHUB_STEP_SUMMARY"
           Scripts/ci-summary.sh "Linux, without the default traits" coverage-without-traits.txt "$CODE" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -s affected-explain.txt ]]; then
+            {
+              echo "### Affected tests"
+              echo
+              echo '```'
+              cat affected-explain.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   badge:
     name: Coverage badge

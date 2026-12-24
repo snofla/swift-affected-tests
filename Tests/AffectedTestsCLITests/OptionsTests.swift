@@ -85,7 +85,7 @@ import Testing
         let error = #expect(throws: CommandError.self) {
             try Options.parse(["--help", "json"])
         }
-        #expect(error?.description == #"unknown help topic "json"; the topics are map, cases and model"#)
+        #expect(error?.description == #"unknown help topic "json"; the topics are map, cases, model and ci"#)
     }
 
     @Test func theUsageListsEveryHelpTopic() {
