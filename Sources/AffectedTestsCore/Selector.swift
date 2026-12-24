@@ -248,6 +248,31 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         )
     }
 
+    /// `selection` with the paths of the map that match none of
+    /// `trackedFiles`, the files git tracks, relative to `top`, the top level
+    /// of its working tree, and none of `changedFiles`, absolute paths that
+    /// hold the change's untracked and deleted files (row 77). Lists files,
+    /// so only the outputs that show the report ask for it.
+    public func checkingPaths(_ selection: Selection, trackedFiles: [String], in top: String, changedFiles: [String]) -> Selection {
+        let base = Paths.normalize(top)
+        let changed = changedFiles.map { file in
+            Paths.relative(Paths.normalize(file), to: base)
+        }
+        let files = trackedFiles + changed.filter { file in
+            !file.hasPrefix("../")
+        }
+        return Selection(
+            runAllReason: selection.runAllReason,
+            changedModules: selection.changedModules,
+            affectedModules: selection.affectedModules,
+            testTargets: selection.testTargets,
+            ignoredFiles: selection.ignoredFiles,
+            testDeclarations: selection.testDeclarations,
+            unusedXCTestCases: selection.unusedXCTestCases,
+            unmatchedPaths: self.options.testMap.unmatchedPaths(among: files, relativeTo: base)
+        )
+    }
+
     /// The names in the map's `xcTestCases` that match no class, superclass
     /// or extension that `facts` hold, or nil when every one does.
     func unusedXCTestCases(in facts: [SourceFacts]) -> [String]? {
@@ -484,7 +509,8 @@ public struct Selection: Codable, Equatable, Sendable {
         testTargets: [TestTargetSelection],
         ignoredFiles: [String],
         testDeclarations: TestDeclarationCount? = nil,
-        unusedXCTestCases: [String]? = nil
+        unusedXCTestCases: [String]? = nil,
+        unmatchedPaths: [String]? = nil
     ) {
         self.runAllReason = runAllReason
         self.changedModules = changedModules
@@ -493,6 +519,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.ignoredFiles = ignoredFiles
         self.testDeclarations = testDeclarations
         self.unusedXCTestCases = unusedXCTestCases
+        self.unmatchedPaths = unmatchedPaths
     }
 
     /// Set when the whole test suite must run; the reason why.
@@ -513,6 +540,11 @@ public struct Selection: Codable, Equatable, Sendable {
     /// or extension of the test targets; nil when every one does, or until
     /// `Selector.counting(_:)` looks (row 71).
     public let unusedXCTestCases: [String]?
+    /// The paths of the map, as it writes them, that match no file git
+    /// tracks and no changed file; nil when every one does, or until
+    /// `Selector.checkingPaths(_:trackedFiles:in:changedFiles:)` looks
+    /// (row 77).
+    public let unmatchedPaths: [String]?
 
     public var runsNothing: Bool {
         self.runAllReason == nil && self.testTargets.isEmpty

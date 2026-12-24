@@ -82,6 +82,22 @@ import Testing
         #expect(owned.testTargets.map(\.target) == ["FeatureTests"])
     }
 
+    /// The paths are checked against the files git tracks and the changed
+    /// ones, so a deleted file that a path matched still counts (row 77).
+    @Test func checkingPathsReportsThoseThatMatchNoFile() throws {
+        let map = try Self.map(#"{"entries": [{"paths": ["data", "../golden"], "testTargets": ["CoreTests"]}], "unaffectedPaths": ["*.md"]}"#)
+        let selector = Selector(model: Self.model, options: SelectorOptions(testMap: map)) { _ in nil }
+        let selection = selector.select(changedFiles: ["/golden/gone.txt"])
+        let checked = selector.checkingPaths(selection, trackedFiles: ["pkg/README.md"], in: "/", changedFiles: ["/golden/gone.txt"])
+        #expect(checked.unmatchedPaths == ["data"])
+        #expect(checked.testTargets == selection.testTargets)
+        let all = selector.checkingPaths(selection, trackedFiles: ["pkg/README.md", "pkg/data/a.txt"], in: "/", changedFiles: ["/golden/gone.txt"])
+        #expect(all.unmatchedPaths == nil)
+        // A changed file outside the working tree matches nothing of it.
+        let outside = selector.checkingPaths(selection, trackedFiles: ["README.md"], in: "/pkg", changedFiles: ["/golden/gone.txt"])
+        #expect(outside.unmatchedPaths == ["data"])
+    }
+
     /// Only the package's own map runs everything: a file of the same name
     /// elsewhere is any other file (row 78).
     @Test func aMapOutsideThePackageRootIsAnyOtherFile() {

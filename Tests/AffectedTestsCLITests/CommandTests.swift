@@ -150,6 +150,28 @@ import Testing
         #expect(run.errors == ["warning: no tests selected; 1 changed file belongs to no target and was ignored: README.md"])
     }
 
+    /// In a git repository, --explain and --format json report a path of the
+    /// map that matches no file; outside one, and in the other formats,
+    /// nothing is listed (row 77).
+    @Test func aPathOfTheMapThatMatchesNoFileIsReported() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        try package.write(#"{"entries": [{"paths": ["dta/**", "Sources"], "testTargets": ["CoreTests"]}]}"#, to: ".affected-tests.json")
+        let warning = #"Warning: in .affected-tests.json, the path "dta/**" matches no file"#
+        let outside = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "explain"])
+        #expect(!outside.output.contains(warning))
+        _ = try Shell.run(["git", "init", "-q"], in: package.path)
+        _ = try Shell.run(["git", "add", "."], in: package.path)
+        let explained = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "explain"])
+        #expect(explained.output.last == warning)
+        let json = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "json"])
+        #expect(json.output.joined(separator: "\n").contains(#""unmatchedPaths" : ["#))
+        let args = try Self.run(package, changing: "Sources/Core/Core.swift")
+        #expect(args.errors.isEmpty)
+    }
+
     /// The warning names an ignored file when other changes select some
     /// tests too, and leaves out one the map declares to affect no tests
     /// (row 76).

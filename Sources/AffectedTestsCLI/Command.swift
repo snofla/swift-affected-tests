@@ -98,7 +98,27 @@ public enum Command {
         // Only the outputs that show the count pay for reading every test
         // file (row 63).
         let counts = options.explain || ["explain", "json"].contains(options.format)
-        return counts ? selector.counting(selection) : selection
+        guard counts else {
+            return selection
+        }
+        let counted = selector.counting(selection)
+        guard let (top, tracked) = Self.trackedFiles(model, testMap: testMap) else {
+            return counted
+        }
+        return selector.checkingPaths(counted, trackedFiles: tracked, in: top, changedFiles: changedFiles)
+    }
+
+    /// The top level of the git repository that holds the package, and the
+    /// files git tracks there, relative to it, which the map's paths are
+    /// checked against (row 77); nil when the map has no paths, or the
+    /// package is in no git repository, which then gets no report.
+    static func trackedFiles(_ model: PackageModel, testMap: TestMap) -> (top: String, files: [String])? {
+        guard testMap.hasPaths, let top = try? Git.topLevel(of: model.root) else {
+            return nil
+        }
+        return (try? Git.trackedFiles(inTopLevel: top)).map { files in
+            (top, files)
+        }
     }
 
     /// The changed files: from `--changed-files` when given, otherwise from

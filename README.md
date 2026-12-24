@@ -135,9 +135,11 @@ In the JSON:
   [`unaffectedPaths`](#declaring-what-a-path-affects) names.
 - `unusedXCTestCases`, present only when there are any, lists the names in the map's `xcTestCases`
   that match no class, superclass or extension of the test targets.
+- `unmatchedPaths`, present only when there are any, lists the map's paths that match no file git
+  tracks and no changed file.
 
 Only `--format json`, `--format explain` and `--explain` count the test declarations, since that
-reads every test file.
+reads every test file, and check the map's paths, with one `git ls-files`.
 
 Through the plugin, `--format regex`'s exit status 3 comes out as 1, the status of any error. Where a
 script must tell "none" from an error, use `--format args` or `--format json`, which exit 0 whether
@@ -240,6 +242,12 @@ themselves:
 - **A mapped file still counts where it is**: a source file in a target also selects that target's
   importers. A mapped file outside every target isn't unowned, so `--run-all-on-unowned` doesn't run
   everything for it.
+- **A path that matches no file isn't an error**, since a change may delete the last file it
+  matched. In a git repository, `--explain` and `--format json` report one that matches no file git
+  tracks and no changed file, since its entry then never applies:
+  `Warning: in .affected-tests.json, the path "../dta/**" matches no file`. One `git ls-files`
+  lists the files: in a repository of 60,000 files the check added 0.1 to 0.5 s for each path, by
+  its wildcards, where walking the files on disk alone took 2.8 s.
 - **A change to the map itself runs everything**, as one to `Package.swift` does, and so does
   deleting it: a change that narrows the map would otherwise run nothing.
 - **A file that can't be read** is an error (exit 1), not an empty map: one that isn't JSON, an entry

@@ -26,7 +26,7 @@ public struct XCTestCases: Equatable, Sendable {
     /// The first pattern that matches `name`, or nil.
     public func pattern(matching name: String) -> String? {
         self.patterns.first { pattern in
-            PathPattern.matches(name: name, ArraySlice(pattern))
+            PathPattern.matches(name: name, pattern)
         }
     }
 

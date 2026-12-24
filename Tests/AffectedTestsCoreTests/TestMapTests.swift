@@ -133,6 +133,28 @@ import Testing
         #expect(TestMap.invalidJSON(nil) == "not valid JSON")
     }
 
+    /// A path of an entry or of `unaffectedPaths` that matches none of the
+    /// files is reported once, as the map writes it (row 77).
+    @Test func aMapReportsThePathsThatMatchNoFile() throws {
+        let map = try self.map("""
+            {"entries": [
+                {"paths": ["data", "../dta/**"], "testTargets": ["CoreTests"]},
+                {"paths": ["../dta/**", "../golden/*.txt"], "testTargets": ["CoreTests"]}
+            ], "unaffectedPaths": ["*.md", "docs"]}
+            """)
+        let files = ["pkg/data/a.txt", "golden/b.txt", "pkg/README.md"]
+        #expect(map.unmatchedPaths(among: files, relativeTo: "/repo") == ["../dta/**", "docs"])
+        #expect(map.unmatchedPaths(among: files + ["dta/x", "pkg/docs/guide.md"], relativeTo: "/repo") == nil)
+        #expect(map.unmatchedPaths(among: ["pkg/data"], relativeTo: "/repo")?.contains("data") == false)
+        // A path outside the directory the files are relative to can't be
+        // told, so it isn't reported.
+        #expect(map.unmatchedPaths(among: [], relativeTo: "/repo/pkg/data/sub") == nil)
+        #expect(map.hasPaths)
+        #expect(try self.map(#"{"unaffectedPaths": ["*.md"]}"#).hasPaths)
+        #expect(!(try self.map(#"{"xcTestCases": ["BaseCase"]}"#).hasPaths))
+        #expect(TestMap.empty.unmatchedPaths(among: [], relativeTo: "/repo") == nil)
+    }
+
     /// `unaffectedPaths` names files that affect no tests, in paths as an
     /// entry writes them (row 76).
     @Test func aMapReadsThePathsThatAffectNoTests() throws {

@@ -78,6 +78,17 @@ import Testing
         #expect(Self.selection(ignoredFiles: []).ignoredFilesWarning == nil)
     }
 
+    /// The explanation and the JSON report the map's paths that match no
+    /// file (row 77).
+    @Test func theExplanationWarnsOfPathsInTheMapThatMatchNoFile() throws {
+        let one = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [], unmatchedPaths: ["../dta/**"])
+        #expect(one.explanation == "No tests affected.\nWarning: in .affected-tests.json, the path \"../dta/**\" matches no file")
+        let two = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: ["x"], unmatchedPaths: ["a", "b"])
+        #expect(two.explanation.hasSuffix("Ignored (no target): x\nWarning: in .affected-tests.json, the paths \"a\", \"b\" match no file"))
+        #expect(try two.json().contains("\"unmatchedPaths\" : [\n    \"a\",\n    \"b\"\n  ]"))
+        #expect(try !Self.selection(ignoredFiles: []).json().contains("unmatchedPaths"))
+    }
+
     @Test func theExplanationWarnsOfNamesInTheMapThatMatchNothing() throws {
         let one = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [], unusedXCTestCases: ["Missing*"])
         #expect(one.explanation.hasSuffix("Warning: in .affected-tests.json's xcTestCases, \"Missing*\" matches no class or extension in the test targets"))

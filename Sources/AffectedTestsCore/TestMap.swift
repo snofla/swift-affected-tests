@@ -216,6 +216,30 @@ public struct TestMap: Equatable, Sendable {
         !self.matches(of: Paths.normalize(path)).isEmpty
     }
 
+    /// The paths of the entries and of `unaffectedPaths`, as the map writes
+    /// them, that match none of `files`, paths relative to the directory
+    /// `top` as git lists them; nil when every one matches one (row 77).
+    /// Such a path never applies, so a typo in it, or a folder renamed
+    /// later, would go unnoticed.
+    public func unmatchedPaths(among files: [String], relativeTo top: String) -> [String]? {
+        let topNames = PathPattern.names(of: Paths.normalize(top))
+        let patterns = self.entries.flatMap(\.patterns) + self.unaffectedPaths
+        let unmatched = patterns.filter { pattern in
+            !pattern.matchesAny(of: files, below: topNames)
+        }
+        let texts = unmatched.map(\.text).reduce(into: [String]()) { texts, text in
+            if !texts.contains(text) {
+                texts.append(text)
+            }
+        }
+        return texts.isEmpty ? nil : texts
+    }
+
+    /// True when the map has paths to check: an entry, or `unaffectedPaths`.
+    public var hasPaths: Bool {
+        !self.entries.isEmpty || !self.unaffectedPaths.isEmpty
+    }
+
     /// True when a pattern of `unaffectedPaths` matches `path`, an absolute,
     /// normalized path (row 76).
     public func isUnaffected(_ path: String) -> Bool {
@@ -274,6 +298,37 @@ public struct PathPattern: Equatable, Sendable {
     /// a directory that holds it.
     public func matches(_ path: String) -> Bool {
         Self.matches(ArraySlice(self.names), ArraySlice(Self.names(of: path)))
+    }
+
+    /// True when the pattern matches one of `files`, paths relative to the
+    /// directory whose names are `top`, as git lists them, or when it lies
+    /// outside `top`, where it can't tell (row 77). Splits only the files
+    /// below the pattern's names before its first wildcard, which a check of
+    /// 60,000 files needs.
+    func matchesAny(of files: [String], below top: [String]) -> Bool {
+        guard self.names.starts(with: top) else {
+            return true
+        }
+        let rest = self.names.dropFirst(top.count)
+        let literal = rest.prefix { name in
+            !Self.isWildcard(name)
+        }
+        let wildcards = rest.dropFirst(literal.count)
+        let prefix = literal.joined(separator: "/")
+        return files.contains { file in
+            let inside: Substring
+            if prefix.isEmpty {
+                inside = Substring(file)
+            } else if file == prefix {
+                inside = ""
+            } else if file.hasPrefix(prefix + "/") {
+                inside = file.dropFirst(prefix.count + 1)
+            } else {
+                return false
+            }
+            let names = inside.split(separator: "/").map(String.init)
+            return Self.matches(wildcards, ArraySlice(names))
+        }
     }
 
     /// The pattern as written.
@@ -389,7 +444,7 @@ extension TestMap {
         /// matches any characters and `?` one.
         func testTargets(matching pattern: String) throws -> [Test] {
             let targets = self.model.targets.filter { target in
-                target.kind == .test && PathPattern.matches(name: target.name, ArraySlice(pattern))
+                target.kind == .test && PathPattern.matches(name: target.name, pattern)
             }
             guard !targets.isEmpty else {
                 throw TestMapError("\"\(pattern)\" matches no test target")
@@ -467,13 +522,19 @@ extension PathPattern {
         case (_?, nil):
             false
         case (let first?, let name?):
-            Self.matches(name: name, ArraySlice(first)) && Self.matches(pattern.dropFirst(), path.dropFirst())
+            Self.matches(name: name, first) && Self.matches(pattern.dropFirst(), path.dropFirst())
         }
     }
 
-    /// True when `pattern`, one name of a pattern, matches all of `name`.
-    static func matches(name: String, _ pattern: ArraySlice<Character>) -> Bool {
-        Self.matches(ArraySlice(name), pattern)
+    /// True when `pattern`, one name of a pattern, matches all of `name`. A
+    /// name without a wildcard, as most of a path's are, is compared as it
+    /// is, which took the check of three paths against 60,000 files from
+    /// 1.8 s to 0.8 s (row 77).
+    static func matches(name: String, _ pattern: String) -> Bool {
+        guard Self.isWildcard(pattern) else {
+            return name == pattern
+        }
+        return Self.matches(ArraySlice(name), ArraySlice(pattern))
     }
 
     /// True when `pattern` matches all of `characters`.
