@@ -61,6 +61,7 @@ extension Selection {
         }
         let header = [
             summary,
+            self.testDeclarationsLine,
             Self.line("Changed modules", listing: self.changedModules),
             Self.line("Affected through dependencies", listing: dependents),
         ]
@@ -80,6 +81,24 @@ extension Selection {
         }
         let list = items.joined(separator: ", ")
         return "\(label): \(list)"
+    }
+
+    /// "Test declarations selected: 739 of 1,013", or nil when they weren't
+    /// counted.
+    var testDeclarationsLine: String? {
+        self.testDeclarations.map { count in
+            "Test declarations selected: \(Self.grouped(count.selected)) of \(Self.grouped(count.total))"
+        }
+    }
+
+    /// `number` with its digits grouped in threes by commas, as in `1,013`,
+    /// in every locale.
+    static func grouped(_ number: Int) -> String {
+        let digits = Array(String(number))
+        let groups = stride(from: digits.count, to: 0, by: -3).map { end in
+            String(digits[max(0, end - 3)..<end])
+        }
+        return groups.reversed().joined(separator: ",")
     }
 
     /// The line that lists the ignored files, up to ten of them, or nil when

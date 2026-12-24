@@ -87,7 +87,11 @@ public enum Command {
     ) -> Selection {
         let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned, testMap: testMap)
         let selector = Selector(model: model, options: selectorOptions, scanner: scanner)
-        return selector.select(changedFiles: changedFiles)
+        let selection = selector.select(changedFiles: changedFiles)
+        // Only the outputs that show the count pay for reading every test
+        // file (row 63).
+        let counts = options.explain || ["explain", "json"].contains(options.format)
+        return counts ? selector.counting(selection) : selection
     }
 
     /// The changed files: from `--changed-files` when given, otherwise from

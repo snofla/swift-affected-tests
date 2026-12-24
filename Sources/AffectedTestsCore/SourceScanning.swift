@@ -47,7 +47,8 @@ extension SourceScanning {
             topLevelTypes: declarations.topLevelTypes,
             freeTestFunctions: declarations.freeTestFunctions,
             declaresTests: declarations.declaresTests,
-            declaresHelpers: declarations.declaresHelpers
+            declaresHelpers: declarations.declaresHelpers,
+            testCounts: declarations.testCounts
         )
     }
 
@@ -70,12 +71,14 @@ public struct TestDeclarations: Equatable, Sendable {
         topLevelTypes: [String],
         freeTestFunctions: [String],
         declaresTests: Bool,
-        declaresHelpers: Bool = false
+        declaresHelpers: Bool = false,
+        testCounts: [String: Int] = [:]
     ) {
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
         self.declaresTests = declaresTests
         self.declaresHelpers = declaresHelpers
+        self.testCounts = testCounts
     }
 
     /// Names of top-level types declared or extended in the file
@@ -91,6 +94,11 @@ public struct TestDeclarations: Equatable, Sendable {
     /// An extension of a type that holds tests in the same file doesn't
     /// count. Row 60 of TODOs-Archive.md.
     public let declaresHelpers: Bool
+    /// How many tests each top-level type that holds some declares in the
+    /// file, nested types' included: functions marked `@Test`, and XCTest's
+    /// `func test…()` with no parameters. A parameterized test counts once.
+    /// Row 63 of TODOs-Archive.md.
+    public let testCounts: [String: Int]
 }
 
 
@@ -101,13 +109,15 @@ public struct SourceFacts: Equatable, Sendable {
         topLevelTypes: [String],
         freeTestFunctions: [String],
         declaresTests: Bool,
-        declaresHelpers: Bool = false
+        declaresHelpers: Bool = false,
+        testCounts: [String: Int] = [:]
     ) {
         self.imports = imports
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
         self.declaresTests = declaresTests
         self.declaresHelpers = declaresHelpers
+        self.testCounts = testCounts
     }
 
     /// Modules named in `import` statements (including `@testable import`).
@@ -123,10 +133,18 @@ public struct SourceFacts: Equatable, Sendable {
     /// file can use that is no test, as `TestDeclarations.declaresHelpers`
     /// says.
     public let declaresHelpers: Bool
+    /// How many tests each top-level type declares in the file, as
+    /// `TestDeclarations.testCounts` says.
+    public let testCounts: [String: Int]
 
     /// True when a change to the file may change tests in other files of its
     /// target: it declares no tests, or it declares helpers beside them.
     public var isHelper: Bool {
         !self.declaresTests || self.declaresHelpers
+    }
+
+    /// How many tests the file declares: in its types, and as free functions.
+    public var testCount: Int {
+        self.testCounts.values.reduce(self.freeTestFunctions.count, +)
     }
 }

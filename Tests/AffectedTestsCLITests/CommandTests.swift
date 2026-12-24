@@ -190,6 +190,7 @@ import Testing
         let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
         #expect(object?["changedModules"] as? [String] == ["Core"])
         #expect(object?["filter"] as? String == #"^CoreTests\.(?:CoreTests)/"#)
+        #expect(object?["testDeclarations"] as? [String: Int] == ["selected": 1, "total": 1])
     }
 
     @Test func explainWritesTheExplanation() throws {
@@ -198,7 +199,7 @@ import Testing
             package.remove()
         }
         let run = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "explain"])
-        #expect(run.output.first?.hasPrefix("Changed modules: Core") == true)
+        #expect(run.output.prefix(2) == ["Test declarations selected: 1 of 1", "Changed modules: Core"])
         #expect(run.errors.isEmpty)
     }
 
@@ -209,7 +210,7 @@ import Testing
         }
         let run = try Self.run(package, changing: "Sources/Core/Core.swift", ["--explain"])
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
-        #expect(run.errors.first?.hasPrefix("Changed modules: Core") == true)
+        #expect(run.errors.prefix(2) == ["Test declarations selected: 1 of 1", "Changed modules: Core"])
     }
 
     @Test func changedFilesCanComeFromStandardInput() throws {
@@ -433,7 +434,7 @@ import Testing
             subdirectory + "/"
         } ?? ""
         let core = try package.write("public let core = 1\n", to: prefix + "Sources/Core/Core.swift")
-        let test = try package.write("import Testing\nimport Core\n@Suite struct CoreTests {}\n", to: prefix + "Tests/CoreTests/CoreTests.swift")
+        let test = try package.write("import Testing\nimport Core\n@Suite struct CoreTests {\n    @Test func core() {}\n}\n", to: prefix + "Tests/CoreTests/CoreTests.swift")
         let root = subdirectory.map(package.path(of:)) ?? package.path
         let model = PackageModel(
             root: root,

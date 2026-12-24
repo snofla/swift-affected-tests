@@ -27,8 +27,37 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             topLevelTypes: Self.removingRepeats(topLevelTypes),
             freeTestFunctions: Self.removingRepeats(freeTestFunctions),
             declaresTests: Self.declaresTests(Syntax(source)),
-            declaresHelpers: Self.declaresHelpers(declarations)
+            declaresHelpers: Self.declaresHelpers(declarations),
+            testCounts: Self.testCounts(in: declarations)
         )
+    }
+
+    // MARK: Counting tests
+
+    /// How many tests each top-level type declares, for the types that
+    /// declare some (row 63).
+    static func testCounts(in declarations: [DeclSyntax]) -> [String: Int] {
+        let counts = declarations.compactMap { declaration -> (String, Int)? in
+            guard let type = Self.typeName(declaredBy: declaration) else {
+                return nil
+            }
+            let count = Self.testCount(in: Syntax(declaration))
+            return count > 0 ? (type, count) : nil
+        }
+        return Dictionary(counts, uniquingKeysWith: +)
+    }
+
+    /// How many test functions the node holds: functions marked `@Test`,
+    /// and functions named `test…` with no parameters, as XCTest's are.
+    /// A function inside a test function's body is not counted.
+    static func testCount(in node: Syntax) -> Int {
+        guard let function = node.as(FunctionDeclSyntax.self) else {
+            let counts = node.children(viewMode: .sourceAccurate).map(Self.testCount(in:))
+            return counts.reduce(0, +)
+        }
+        let named = Self.name(function.name)?.hasPrefix("test") ?? false
+        let xcTest = named && function.signature.parameterClause.parameters.isEmpty
+        return Self.isTest(function.attributes) || xcTest ? 1 : 0
     }
 
     // MARK: Declarations
