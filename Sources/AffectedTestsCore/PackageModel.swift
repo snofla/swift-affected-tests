@@ -124,6 +124,22 @@ extension PackageModel {
 
 
 extension PackageModel {
+    /// The model in a file that `--model` names: the tool's own model, as the
+    /// plugin writes it, or the output of `swift package describe --type
+    /// json`. Nil when it is neither (row 59).
+    public init?(modelFile data: Data) {
+        if let model = try? JSONDecoder().decode(Self.self, from: data) {
+            self = model
+        } else if let model = try? Self(describeJSON: Self.json(inDescribeOutput: String(decoding: data, as: UTF8.self))) {
+            self = model
+        } else {
+            return nil
+        }
+    }
+}
+
+
+extension PackageModel {
     private struct Describe: Decodable {
         struct Target: Decodable {
             let name: String

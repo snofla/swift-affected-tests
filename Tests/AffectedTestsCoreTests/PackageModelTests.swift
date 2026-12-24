@@ -19,6 +19,19 @@ import Testing
         #expect(library == expected)
     }
 
+    @Test func aModelFileHoldsTheToolsOwnModelOrDescribesOutput() throws {
+        let described = try PackageModel(describeJSON: Self.describeData)
+        let own = try JSONEncoder().encode(described)
+        #expect(PackageModel(modelFile: own) == described)
+        #expect(PackageModel(modelFile: Self.describeData) == described)
+        #expect(PackageModel(modelFile: Data(("warning: x\n" + Self.describeJSON).utf8)) == described)
+    }
+
+    @Test(arguments: ["not json", "{}", #"{"name": "Sample", "path": "/pkg"}"#])
+    func aModelFileOfNeitherKindHoldsNoModel(text: String) {
+        #expect(PackageModel(modelFile: Data(text.utf8)) == nil)
+    }
+
     @Test func describeJSONDerivesAMissingModuleName() throws {
         let model = try PackageModel(describeJSON: Self.describeData)
         let core = try #require(model.target(named: "Core-Kit"))
