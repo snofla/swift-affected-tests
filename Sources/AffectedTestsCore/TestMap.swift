@@ -528,8 +528,8 @@ extension PathPattern {
 
     /// True when `pattern`, one name of a pattern, matches all of `name`. A
     /// name without a wildcard, as most of a path's are, is compared as it
-    /// is, which took the check of three paths against 60,000 files from
-    /// 1.8 s to 0.8 s (row 77).
+    /// is, which with splitting each file once took the check of four paths
+    /// against 60,000 files from 1.8 s to 0.6 s (row 77).
     static func matches(name: String, _ pattern: String) -> Bool {
         guard Self.isWildcard(pattern) else {
             return name == pattern
