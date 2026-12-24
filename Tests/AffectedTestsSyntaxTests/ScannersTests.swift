@@ -238,6 +238,79 @@ import Testing
         }
     }
 
+    /// A Swift Testing test is marked `@Test`, whatever its name: a `test…`
+    /// with parameters, `static`, free, or in a struct is a test all the
+    /// same, and counts once (row 70).
+    @Test(arguments: Scanner.allCases)
+    func aTestMarkedTestIsATestWhateverItsName(scanner: Scanner) {
+        let facts = scanner.scan("""
+            import Testing
+            struct AddTests {
+                @Test func testAdds() {}
+                @Test(arguments: [1, 2]) func testAddsMany(x: Int) {}
+                @Test static func testStatic() {}
+            }
+            enum Namespace { @Test func testInEnum() {} }
+            @Test func testFree() {}
+            """)
+        #expect(facts.declaresTests)
+        #expect(!facts.isHelper)
+        #expect(facts.topLevelTypes == ["AddTests", "Namespace"])
+        #expect(facts.freeTestFunctions == ["testFree"])
+        #expect(facts.testCounts == ["AddTests": 3, "Namespace": 1])
+        #expect(facts.testCount == 5)
+    }
+
+    /// `@Test` on a line of its own, its arguments over several lines, or
+    /// beside other attributes, marks the function after it, as an
+    /// `override` on a line of its own leaves an XCTest method one.
+    @Test(arguments: Scanner.allCases)
+    func aTestAttributeOnItsOwnLineMarksTheFunctionAfterIt(scanner: Scanner) {
+        let facts = scanner.scan("""
+            import Testing
+            struct LayoutTests {
+                @Test
+                func testOnItsOwnLine() {}
+
+                @Test(
+                    "named over lines",
+                    arguments: [1, 2]
+                )
+                func testArguments(x: Int) {}
+
+                @Test
+                @MainActor
+                func testBeforeAnotherAttribute() async {}
+
+                @MainActor
+                @Test("after another attribute")
+                static func testAfterAnotherAttribute() {}
+
+                @available(macOS 13, *)
+                @Test func testAvailable() {}
+            }
+
+            @Test
+            func freeOnItsOwnLine() {}
+
+            @Test(
+                arguments: ["a"]
+            )
+            func freeWithArguments(value: String) {}
+
+            final class LegacyTests: XCTestCase {
+                override
+                func testSplit() {}
+            }
+            """)
+        #expect(facts.declaresTests)
+        #expect(!facts.isHelper)
+        #expect(facts.topLevelTypes == ["LayoutTests", "LegacyTests"])
+        #expect(facts.freeTestFunctions == ["freeOnItsOwnLine", "freeWithArguments"])
+        #expect(facts.testCounts == ["LayoutTests": 5, "LegacyTests": 1])
+        #expect(facts.testCount == 8)
+    }
+
     /// A function named `test…` that XCTest doesn't run is a helper's, such
     /// as `LineScanner.testDeclarations(in:)`, whose file a change ran no
     /// tests for (row 70).

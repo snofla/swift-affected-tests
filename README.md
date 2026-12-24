@@ -430,8 +430,8 @@ measured through the plugin with Swift 6.2.4 on Linux, where `--skip .*` ran no 
 ## Development
 
 ```sh
-swift test             # 211 Swift Testing tests
-swift test --disable-default-traits    # 212: the tool without SyntaxScanner
+swift test             # 213 Swift Testing tests
+swift test --disable-default-traits    # 214: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
