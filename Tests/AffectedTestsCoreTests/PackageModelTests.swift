@@ -22,14 +22,43 @@ import Testing
     @Test func aModelFileHoldsTheToolsOwnModelOrDescribesOutput() throws {
         let described = try PackageModel(describeJSON: Self.describeData)
         let own = try JSONEncoder().encode(described)
-        #expect(PackageModel(modelFile: own) == described)
-        #expect(PackageModel(modelFile: Self.describeData) == described)
-        #expect(PackageModel(modelFile: Data(("warning: x\n" + Self.describeJSON).utf8)) == described)
+        #expect(try PackageModel(modelFile: own) == described)
+        #expect(try PackageModel(modelFile: Self.describeData) == described)
+        #expect(try PackageModel(modelFile: Data(("warning: x\n" + Self.describeJSON).utf8)) == described)
     }
 
-    @Test(arguments: ["not json", "{}", #"{"name": "Sample", "path": "/pkg"}"#])
-    func aModelFileOfNeitherKindHoldsNoModel(text: String) {
-        #expect(PackageModel(modelFile: Data(text.utf8)) == nil)
+    @Test(arguments: [
+        ("not json", "not JSON", "not JSON"),
+        ("{}", #"no "root""#, #"no "path""#),
+        (#"{"root": "/pkg", "targets": [{}]}"#, #"no "name" at targets[0]"#, #"no "path""#),
+    ])
+    func aModelFileOfNeitherKindSaysWhatEachFormatFoundWrong(text: String, asModel: String, asDescribe: String) {
+        #expect(throws: ModelFileError(asModel: asModel, asDescribe: asDescribe)) {
+            try PackageModel(modelFile: Data(text.utf8))
+        }
+    }
+
+    /// The decoder's own words differ between Foundation's on Linux and on
+    /// macOS, so only the place they are about is checked.
+    @Test(arguments: [
+        (#"{"root": 1, "path": 1}"#, "root: ", "path: "),
+        (#"{"root": null, "path": null}"#, "root: ", "path: "),
+        (#"{"root": "/pkg", "targets": [{"name": "A", "moduleName": "A", "kind": "weird", "directory": "/pkg", "sources": [], "dependencies": []}]}"#, "targets[0].kind: ", #"no "path""#),
+    ])
+    func aWrongValueIsNamedByItsPlace(text: String, asModel: String, asDescribe: String) {
+        let error = #expect(throws: ModelFileError.self) {
+            try PackageModel(modelFile: Data(text.utf8))
+        }
+        #expect(error?.asModel.hasPrefix(asModel) == true, "\(error?.asModel ?? "")")
+        #expect(error?.asDescribe.hasPrefix(asDescribe) == true, "\(error?.asDescribe ?? "")")
+    }
+
+    @Test func aFileThatIsNoObjectGetsTheDecodersWordsAlone() {
+        let error = #expect(throws: ModelFileError.self) {
+            try PackageModel(modelFile: Data("[]".utf8))
+        }
+        #expect(error?.asModel.isEmpty == false)
+        #expect(error?.asModel.contains(":") == false, "\(error?.asModel ?? "")")
     }
 
     @Test func describeJSONDerivesAMissingModuleName() throws {

@@ -126,16 +126,78 @@ extension PackageModel {
 extension PackageModel {
     /// The model in a file that `--model` names: the tool's own model, as the
     /// plugin writes it, or the output of `swift package describe --type
-    /// json`. Nil when it is neither (row 59).
-    public init?(modelFile data: Data) {
-        if let model = try? JSONDecoder().decode(Self.self, from: data) {
-            self = model
-        } else if let model = try? Self(describeJSON: Self.json(inDescribeOutput: String(decoding: data, as: UTF8.self))) {
-            self = model
-        } else {
-            return nil
+    /// json` (row 59).
+    /// - Throws: `ModelFileError`, which says what each format found wrong,
+    ///   when the file is neither.
+    public init(modelFile data: Data) throws {
+        let asModel: DecodingError
+        do {
+            self = try JSONDecoder().decode(Self.self, from: data)
+            return
+        } catch let error as DecodingError {
+            asModel = error
+        }
+        do {
+            self = try Self(describeJSON: Self.json(inDescribeOutput: String(decoding: data, as: UTF8.self)))
+        } catch let error as DecodingError {
+            throw ModelFileError(asModel: Self.reason(asModel), asDescribe: Self.reason(error))
         }
     }
+
+    /// What a decoding error found wrong, and where: `no "root"`,
+    /// `no "name" at targets[0]`, `root: ` and the decoder's words, or
+    /// `not JSON`.
+    static func reason(_ error: DecodingError) -> String {
+        if case .keyNotFound(let key, let context) = error {
+            let path = Self.path(context.codingPath)
+            return "no \"\(key.stringValue)\"" + (path.isEmpty ? "" : " at \(path)")
+        }
+        if case .typeMismatch(_, let context) = error {
+            return Self.located(context)
+        }
+        if case .valueNotFound(_, let context) = error {
+            return Self.located(context)
+        }
+        if case .dataCorrupted(let context) = error, !context.codingPath.isEmpty {
+            return Self.located(context)
+        }
+        // Data that isn't JSON is corrupted at no path.
+        return "not JSON"
+    }
+
+    /// The decoder's words, without their full stop, after the place they are
+    /// about when there is one.
+    static func located(_ context: DecodingError.Context) -> String {
+        let path = Self.path(context.codingPath)
+        let words = context.debugDescription.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return path.isEmpty ? words : "\(path): \(words)"
+    }
+
+    /// `targets[0].kind` for a coding path, or nothing for none.
+    static func path(_ keys: [any CodingKey]) -> String {
+        let components = keys.map { key in
+            key.intValue.map { index in
+                "[\(index)]"
+            } ?? "." + key.stringValue
+        }
+        return String(components.joined().drop { character in
+            character == "."
+        })
+    }
+}
+
+
+/// A file that `--model` names holds neither format it reads.
+public struct ModelFileError: Error, Equatable, Sendable {
+    public init(asModel: String, asDescribe: String) {
+        self.asModel = asModel
+        self.asDescribe = asDescribe
+    }
+
+    /// What is wrong with the file as the tool's own model.
+    public let asModel: String
+    /// What is wrong with it as the output of `swift package describe`.
+    public let asDescribe: String
 }
 
 
