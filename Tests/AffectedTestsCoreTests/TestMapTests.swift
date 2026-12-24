@@ -120,6 +120,27 @@ import Testing
         #endif
     }
 
+    /// An entry is numbered from 1 by its index in the coding path, and a
+    /// path that holds none, which no decoder gives, names the first (row 81).
+    @Test func anEntryIsNumberedByItsIndexInThePath() {
+        struct Key: CodingKey {
+            init(stringValue: String) {
+                self.stringValue = stringValue
+                self.intValue = nil
+            }
+
+            init(intValue: Int) {
+                self.stringValue = "Index \(intValue)"
+                self.intValue = intValue
+            }
+
+            let stringValue: String
+            let intValue: Int?
+        }
+        #expect(TestMap.entryNumber([Key(stringValue: "entries"), Key(intValue: 2)]) == 3)
+        #expect(TestMap.entryNumber([Key(stringValue: "entries")]) == 1)
+    }
+
     /// The position comes from the decoder's underlying error, where there
     /// is one (row 81).
     @Test func thePositionOfInvalidJSONIsTheUnderlyingErrorsDescription() {

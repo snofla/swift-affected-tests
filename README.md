@@ -246,8 +246,8 @@ themselves:
   matched. In a git repository, `--explain` and `--format json` report one that matches no file git
   tracks and no changed file, since its entry then never applies:
   `Warning: in .affected-tests.json, the path "../dta/**" matches no file`. One `git ls-files`
-  lists the files: in a repository of 60,000 files the check added 0.1 to 0.5 s for each path, by
-  its wildcards, where walking the files on disk alone took 2.8 s.
+  lists the files; [KNOWN-ISSUES.md](KNOWN-ISSUES.md#checking-the-maps-paths) says what the check
+  costs.
 - **A change to the map itself runs everything**, as one to `Package.swift` does, and so does
   deleting it: a change that narrows the map would otherwise run nothing.
 - **A file that can't be read** is an error (exit 1), not an empty map: one that isn't JSON, an entry
@@ -431,6 +431,9 @@ Add `--disable-default-traits` to the build for a tool without swift-syntax, and
 - **Hard cases**, where a file says too little and the tool runs more tests than it needs, such as
   an XCTest base class in another file: `affected-tests --help cases` lists each, with how to
   resolve and check it, and [Documentation/cases.md](Documentation/cases.md) holds the same text.
+
+[KNOWN-ISSUES.md](KNOWN-ISSUES.md) says what the tool does that costs more than it should, with what
+was measured.
 
 Ideas for the next version: local path-dependency packages, and Xcode projects
 (`xcodebuild -only-testing`).
