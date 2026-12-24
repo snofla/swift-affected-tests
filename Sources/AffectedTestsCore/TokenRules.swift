@@ -35,6 +35,20 @@ enum TokenRules {
         "protocol", "func", "var", "let", "typealias", "operator", "precedencegroup", "import",
     ])
 
+    /// The keywords of the types whose methods XCTest runs: a test case is a
+    /// class, and an extension may extend one (row 70).
+    static let xcTestTypeKeywords: Set<String> = ["class", "extension"]
+
+    /// The modifiers that may come before a method's `func`, which a scanner
+    /// reads back over to find `static` or `class`.
+    static let methodModifiers: Set<String> = Self.accessModifiers.union([
+        "open", "final", "override", "nonisolated", "dynamic", "static", "class",
+    ])
+
+    /// The modifiers that make a method the type's own, which XCTest doesn't
+    /// run.
+    static let typeMethodModifiers: Set<String> = ["static", "class"]
+
     /// The modifiers that keep a declaration in its file.
     static let privateModifiers: Set<String> = ["private", "fileprivate"]
 

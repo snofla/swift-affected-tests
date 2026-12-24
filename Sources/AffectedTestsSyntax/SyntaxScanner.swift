@@ -48,16 +48,43 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     }
 
     /// How many test functions the node holds: functions marked `@Test`,
-    /// and functions named `test…` with no parameters, as XCTest's are.
-    /// A function inside a test function's body is not counted.
+    /// and the methods XCTest runs, as `isXCTestMethod(_:)` says. A function
+    /// inside a function's body is not counted.
     static func testCount(in node: Syntax) -> Int {
         guard let function = node.as(FunctionDeclSyntax.self) else {
             let counts = node.children(viewMode: .sourceAccurate).map(Self.testCount(in:))
             return counts.reduce(0, +)
         }
+        return Self.isTest(function.attributes) || Self.isXCTestMethod(function) ? 1 : 0
+    }
+
+    /// True for a method that XCTest runs: `test…()`, a name that starts
+    /// with `test` and no parameters, neither `static` nor `class`, in a
+    /// class or an extension (row 70). A struct's, an enum's or a protocol's
+    /// `test…()` is a helper's, and so is a free or a local function's
+    /// without `@Test`.
+    static func isXCTestMethod(_ function: FunctionDeclSyntax) -> Bool {
         let named = Self.name(function.name)?.hasPrefix("test") ?? false
-        let xcTest = named && function.signature.parameterClause.parameters.isEmpty
-        return Self.isTest(function.attributes) || xcTest ? 1 : 0
+        let typeMethod = function.modifiers.contains { modifier in
+            ["static", "class"].contains(modifier.name.text)
+        }
+        let noParameters = function.signature.parameterClause.parameters.isEmpty
+        return named && noParameters && !typeMethod && Self.isInTestCase(Syntax(function))
+    }
+
+    /// True when the type whose member the node is, the nearest one around
+    /// it, is a class or an extension; false when a function's, a closure's
+    /// or an accessor's body comes first, or no type.
+    static func isInTestCase(_ node: Syntax) -> Bool {
+        guard let parent = node.parent else {
+            return false
+        }
+        if parent.is(ClassDeclSyntax.self) || parent.is(ExtensionDeclSyntax.self) {
+            return true
+        }
+        let boundary = parent.isProtocol(DeclGroupSyntax.self) || parent.is(CodeBlockSyntax.self)
+            || parent.is(ClosureExprSyntax.self) || parent.is(AccessorBlockSyntax.self)
+        return boundary ? false : Self.isInTestCase(parent)
     }
 
     // MARK: Declarations
@@ -118,7 +145,7 @@ public struct SyntaxScanner: SourceScanning, Sendable {
 
     /// True when the node, or any node inside it, declares a test: an `@Test`
     /// or `@Suite` attribute, a type that inherits from or extends
-    /// `XCTestCase`, or a function whose name starts with `test`.
+    /// `XCTestCase`, or a method that XCTest runs.
     static func declaresTests(_ node: Syntax) -> Bool {
         Self.isTestDeclaration(node) || node.children(viewMode: .sourceAccurate).contains(where: Self.declaresTests)
     }
@@ -134,7 +161,7 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         case .extensionDecl(let type):
             Self.lastName(of: type.extendedType) == "XCTestCase"
         case .functionDecl(let function):
-            Self.name(function.name)?.hasPrefix("test") ?? false
+            Self.isXCTestMethod(function)
         default:
             false
         }

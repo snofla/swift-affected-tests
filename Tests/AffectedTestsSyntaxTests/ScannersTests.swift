@@ -220,6 +220,122 @@ import Testing
         }
     }
 
+    /// A method XCTest runs: `test…()`, with no parameters, neither
+    /// `static` nor `class`, in a class or an extension (row 70).
+    @Test(arguments: Scanner.allCases)
+    func aMethodXCTestRunsDeclaresATest(scanner: Scanner) {
+        let sources = [
+            "class Checks: Base { func testIt() {} }",
+            "extension Checks { func testMore() {} }",
+            "final class Checks: Base { @MainActor override func testIt() async throws {} }",
+            "class Checks: Base { public final func testIt() {} }",
+            "class Checks: Base {\n#if DEBUG\nfunc testDebug() {}\n#endif\n}",
+        ]
+        for source in sources {
+            let facts = scanner.scan(source)
+            #expect(facts.declaresTests, "\(source)")
+            #expect(!facts.isHelper, "\(source)")
+        }
+    }
+
+    /// A Swift Testing test is marked `@Test`, whatever its name: a `test…`
+    /// with parameters, `static`, free, or in a struct is a test all the
+    /// same, and counts once (row 70).
+    @Test(arguments: Scanner.allCases)
+    func aTestMarkedTestIsATestWhateverItsName(scanner: Scanner) {
+        let facts = scanner.scan("""
+            import Testing
+            struct AddTests {
+                @Test func testAdds() {}
+                @Test(arguments: [1, 2]) func testAddsMany(x: Int) {}
+                @Test static func testStatic() {}
+            }
+            enum Namespace { @Test func testInEnum() {} }
+            @Test func testFree() {}
+            """)
+        #expect(facts.declaresTests)
+        #expect(!facts.isHelper)
+        #expect(facts.topLevelTypes == ["AddTests", "Namespace"])
+        #expect(facts.freeTestFunctions == ["testFree"])
+        #expect(facts.testCounts == ["AddTests": 3, "Namespace": 1])
+        #expect(facts.testCount == 5)
+    }
+
+    /// `@Test` on a line of its own, its arguments over several lines, or
+    /// beside other attributes, marks the function after it, as an
+    /// `override` on a line of its own leaves an XCTest method one.
+    @Test(arguments: Scanner.allCases)
+    func aTestAttributeOnItsOwnLineMarksTheFunctionAfterIt(scanner: Scanner) {
+        let facts = scanner.scan("""
+            import Testing
+            struct LayoutTests {
+                @Test
+                func testOnItsOwnLine() {}
+
+                @Test(
+                    "named over lines",
+                    arguments: [1, 2]
+                )
+                func testArguments(x: Int) {}
+
+                @Test
+                @MainActor
+                func testBeforeAnotherAttribute() async {}
+
+                @MainActor
+                @Test("after another attribute")
+                static func testAfterAnotherAttribute() {}
+
+                @available(macOS 13, *)
+                @Test func testAvailable() {}
+            }
+
+            @Test
+            func freeOnItsOwnLine() {}
+
+            @Test(
+                arguments: ["a"]
+            )
+            func freeWithArguments(value: String) {}
+
+            final class LegacyTests: XCTestCase {
+                override
+                func testSplit() {}
+            }
+            """)
+        #expect(facts.declaresTests)
+        #expect(!facts.isHelper)
+        #expect(facts.topLevelTypes == ["LayoutTests", "LegacyTests"])
+        #expect(facts.freeTestFunctions == ["freeOnItsOwnLine", "freeWithArguments"])
+        #expect(facts.testCounts == ["LayoutTests": 5, "LegacyTests": 1])
+        #expect(facts.testCount == 8)
+    }
+
+    /// A function named `test…` that XCTest doesn't run is a helper's, such
+    /// as `LineScanner.testDeclarations(in:)`, whose file a change ran no
+    /// tests for (row 70).
+    @Test(arguments: Scanner.allCases)
+    func aFunctionNamedTestThatXCTestDoesNotRunDeclaresNoTest(scanner: Scanner) {
+        let sources = [
+            "struct LineScanner { static func testDeclarations(in source: String) -> Int { 0 } }",
+            "struct Fixture { func testData() -> Int { 0 } }",
+            "enum Fixtures { static func testURL() -> String { \"\" } }",
+            "actor Server { func testConnection() {} }",
+            "protocol Checking { func testShape() }",
+            "class Base { static func testSetUp() {} }",
+            "class Base { class func testSetUp() {} }",
+            "final class Server { func testConnection(timeout: Int) {} }",
+            "func testLoose() {}",
+            "func outer() { func testLocal() {} }",
+        ]
+        for source in sources {
+            let facts = scanner.scan(source)
+            #expect(!facts.declaresTests, "\(source)")
+            #expect(facts.isHelper, "\(source)")
+            #expect(facts.testCount == 0, "\(source)")
+        }
+    }
+
     @Test(arguments: Scanner.allCases)
     func anXCTestCaseThatIsNoSuperclassDeclaresNoTests(scanner: Scanner) {
         let sources = [

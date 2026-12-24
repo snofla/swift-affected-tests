@@ -79,7 +79,7 @@ Ignored (no target): CHANGELOG.md
 ```
 
 The first line counts the selected test declarations against the package's: each function marked
-`@Test`, and each `func test…()` without parameters. A parameterized test counts once, and a test in
+`@Test`, and each `func test…()` that XCTest runs. A parameterized test counts once, and a test in
 a branch of `#if` counts whether or not that branch is compiled, so Swift Testing may run a
 different number.
 
@@ -178,7 +178,7 @@ Where an import says too little, the tool selects more:
 | Change | Result |
 |---|---|
 | `Package.swift`, `Package@swift-*.swift`, `Package.resolved` | run **everything** |
-| Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase` or `func test…`) | run the **whole test target** |
+| Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase`, or `func test…()` that XCTest runs: no parameters, not `static`, in a class or an extension) | run the **whole test target** |
 | Test file that also declares a helper: a top-level function, variable, type or extension that holds no tests and isn't `private` or `fileprivate` | run the **whole test target**, as another file's tests may call it |
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
 | Test helper file, or test file with a helper, that imports an affected module | run the **whole test target** |
@@ -430,8 +430,8 @@ measured through the plugin with Swift 6.2.4 on Linux, where `--skip .*` ran no 
 ## Development
 
 ```sh
-swift test             # 207 Swift Testing tests
-swift test --disable-default-traits    # 208: the tool without SyntaxScanner
+swift test             # 213 Swift Testing tests
+swift test --disable-default-traits    # 214: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
