@@ -12,6 +12,17 @@ import Testing
         #expect(run.errors.isEmpty)
     }
 
+    @Test func helpWithATopicWritesTheTopic() throws {
+        let run = try Self.run(["--help", "cases"])
+        #expect(run.status == 0)
+        #expect(run.output.first == "CASES THE FILES DON'T SETTLE")
+        #expect(run.errors.isEmpty)
+        let unknown = try Self.run(["--help", "json"])
+        #expect(unknown.status == 1)
+        #expect(unknown.output.isEmpty)
+        #expect(unknown.errors == [#"error: unknown help topic "json"; the topics are map, cases and model"#])
+    }
+
     @Test func aWrongArgumentIsReportedAsAnError() throws {
         let run = try Self.run(["--base"])
         #expect(run.status == 1)

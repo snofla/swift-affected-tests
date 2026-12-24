@@ -1,0 +1,70 @@
+# The map: `.affected-tests.json`
+
+`affected-tests --help map` prints this: what `.affected-tests.json` declares: the tests a path affects, and the XCTest test cases the files don't show. Through the plugin, `swift package affected-tests --help map` prints the same. A test keeps this copy equal to what the tool prints.
+
+```text
+THE MAP: .affected-tests.json
+
+A package declares in .affected-tests.json, at its root, what its targets don't show: which
+tests a path affects, and which classes are XCTest test cases. The tool and the plugin read it
+by themselves.
+
+{
+  "entries": [
+    { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
+    { "paths": ["Sources/analyze", "../samples"], "testTargets": ["Analyze*Tests"] }
+  ],
+  "xcTestCases": ["BaseTestCase", "*Tests"]
+}
+
+Both keys may be left out. Any other key is an error, so that a misspelt one can't leave the
+map empty unnoticed; so is a file that isn't JSON, and every error below. An error exits 1.
+
+ENTRIES
+  A change to one of an entry's paths runs the tests it names, besides what the changed file's
+  own target selects. An entry needs paths, and testTargets or testFiles, or both.
+
+  paths         Paths relative to the package root, written as in .gitignore: * matches
+                within one name, ? one character, ** any number of names. A path matches what
+                it names and everything inside it. It may leave the package with .., but never
+                the git repository that holds the package, or the package when it is in
+                none: the part before the first wildcard is resolved, symlinks included, and
+                must stay inside. . and .. after a wildcard are refused, since where they lead
+                isn't known.
+  testTargets   Names of test targets, with * and ?: "*IntegrationTests". "*" runs every test
+                target.
+  testFiles     Paths relative to the package root, inside the package, that match Swift files
+                of test targets: "Tests/KitTests/Output*Tests.swift", or "Tests/KitTests" for
+                all of them. A test file runs its suites and free tests; a helper file, its
+                whole target.
+
+  A name in testTargets or testFiles that matches nothing is an error, so that a typo can't
+  select nothing. A mapped file outside every target isn't unowned: --run-all-on-unowned
+  doesn't run everything for it.
+
+XCTESTCASES
+  Names of classes, with * and ?, that are XCTest test cases although the files don't show
+  it: a base class that another file declares, or the class that an extension in a file of
+  its own extends. affected-tests --help cases says when that is needed.
+
+  A class is a test case when it inherits XCTestCase, a test case of its own file, or a class
+  named here, or when a name here matches the class's own name; a class that inherits nothing
+  never is. An extension is one when it extends a test case of its own file, or a type whose
+  name a name here matches. Only a test case's test…() methods are tests: no parameters,
+  neither static nor class.
+
+  "BaseTestCase"   Every class that inherits BaseTestCase is a test case. An extension of one
+                   in a file of its own isn't: that file doesn't show what the class inherits.
+  "*Tests"         Every class whose name ends in Tests, and that inherits something, is one,
+                   and so is every extension of a type whose name ends in Tests.
+
+  A name is the last part of a qualified one: BaseTestCase for Kit.BaseTestCase. It holds
+  letters, digits, _, * and ?; anything else is an error. --explain and --format json report
+  each name that matches no class, superclass or extension of the test targets, since it
+  narrows nothing.
+
+With --explain, each reason that the map gives names the pattern that matched:
+
+  Tests/KitTests/OutputTests.swift: ../golden/cases/hard.stdout changed, which
+  .affected-tests.json maps with "../golden/**/*.stdout" to it
+```

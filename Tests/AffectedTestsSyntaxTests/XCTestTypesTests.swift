@@ -97,6 +97,15 @@ import Testing
         #expect(facts.xcTestTypes == [XCTestType(name: "OutputTests", superclass: "BaseCase", testMethods: 2, isTestCase: false)])
     }
 
+    /// A class declared twice, as in the two branches of an `#if`, takes
+    /// the first superclass.
+    @Test(arguments: Scanner.allCases)
+    func aClassDeclaredTwiceTakesItsFirstSuperclass(scanner: Scanner) {
+        let facts = scanner.scan("class A: XCTestCase { func testA() {} }\nclass A: Base { func testB() {} }")
+        #expect(facts.declaresTests)
+        #expect(facts.xcTestTypes == [XCTestType(name: "A", superclass: "XCTestCase", testMethods: 2, isTestCase: true)])
+    }
+
     @Test(arguments: Scanner.allCases)
     func classesThatInheritEachOtherAreNoTestCases(scanner: Scanner) {
         let facts = scanner.scan("class A: B { func testA() {} }\nclass B: A { func testB() {} }")

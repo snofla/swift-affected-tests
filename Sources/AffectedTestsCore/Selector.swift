@@ -312,7 +312,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         }
         let kind = facts.declaresTests ? "a test file with helpers" : "a helper"
         guard !facts.isHelper else {
-            return selection.runningAll(because: "\(reason) \(relative), \(kind); running the whole target")
+            return selection.runningAll(because: "\(reason) \(relative), \(kind)\(Self.xcTestHint(facts)); running the whole target")
         }
         return selection.including(facts, from: relative, reason: "\(reason) it")
     }

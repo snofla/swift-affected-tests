@@ -135,6 +135,8 @@ import Testing
         for source in helpers {
             #expect(!SyntaxScanner.scan(source).declaresTests, "\(source)")
         }
+        #expect(!SyntaxScanner.scan("enum Namespace { class Plain { func testIt() {} } }").declaresTests)
+        #expect(!SyntaxScanner.scan("extension [String] { func testIt() {} }", xcTestCases: XCTestCases(["*"])).declaresTests)
         let nested = SyntaxScanner.scan("enum Namespace { class Checks: XCTestCase { func testIt() {} } }")
         #expect(nested.declaresTests)
         #expect(nested.testCounts == ["Namespace": 1])

@@ -34,16 +34,19 @@ public struct XCTestCases: Equatable, Sendable {
     /// first type it inherits: following, within the file, a class's
     /// superclass to a test case.
     public func testCases(among classes: [String: String]) -> Set<String> {
-        var found: Set<String> = []
-        while true {
-            let more = classes.filter { name, superclass in
-                !found.contains(name) && self.isTestCase(named: name, inheriting: superclass, given: found)
-            }
-            guard !more.isEmpty else {
-                return found
-            }
-            found.formUnion(more.keys)
+        self.testCases(among: classes, given: [])
+    }
+
+    /// `found` and the classes that are test cases given them, until no
+    /// more are.
+    func testCases(among classes: [String: String], given found: Set<String>) -> Set<String> {
+        let more = classes.filter { name, superclass in
+            !found.contains(name) && self.isTestCase(named: name, inheriting: superclass, given: found)
         }
+        guard !more.isEmpty else {
+            return found
+        }
+        return self.testCases(among: classes, given: found.union(more.keys))
     }
 
     /// True when a class named `name`, which inherits `superclass` first,
