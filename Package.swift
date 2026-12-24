@@ -86,3 +86,4 @@ for target in package.targets where target.type != .plugin {
         .enableUpcomingFeature("InferIsolatedConformances"),
     ]
 }
+// Probe of row 72: a change to the manifest.
