@@ -257,7 +257,7 @@ a { color: var(--affected); }
   <text x="20" y="190" class="note">Paths may leave the package with "..", never the git repository that holds it.</text>
   <text x="20" y="207" class="note">A test target or file the map names that matches nothing is an error, so a typo there can't hide.</text>
 </svg>
-<figcaption>Figure 3. The second way. Without the map, both changes would be ignored, and the tool would warn that it ignored them when nothing else ran.</figcaption>
+<figcaption>Figure 3. The second way. Without the map, both changes would be ignored, and the tool would warn that it ignored them; since 0.3.0 it does so whenever it doesn't run everything.</figcaption>
 </figure>
 
 <h2 id="errors">4. Two kinds of error</h2>
@@ -342,7 +342,7 @@ a { color: var(--affected); }
 <p>What would make them complement each other better:</p>
 <ul>
   <li><strong>Close the loop with the safety net.</strong> When the full run on <code>main</code> fails, check whether the failing test was in the selection for that change. A failure outside the selection is a measured miss, and names the blind spot to fix. Today nobody compares the two.</li>
-  <li><strong>Point at map entries that are missing.</strong> The tool knows which changed files it ignored. It already warns when nothing else ran; a check could also list them when something did, as candidates for the map.</li>
+  <li><strong>Point at map entries that are missing.</strong> The tool knows which changed files it ignored. Since 0.3.0 it warns of them whenever it doesn't run everything, as candidates for the map, and the map's <code>unaffectedPaths</code> quiets the files that affect no tests (row 76).</li>
   <li><strong>Learn the map rather than write it.</strong> A full run traced for the files each test opens would show which data each test reads, and propose the map's entries. Kept current, the trace also finds entries that are missing.</li>
 </ul>
 
@@ -353,7 +353,7 @@ a { color: var(--affected); }
 <ol class="ranked">
   <li><strong>Fix the helper rule</strong> <span class="kind">rows 70 and 71 · done in 0.2.0</span><br>One rule for what declares a test, in both scanners: a helper with a method named <code>test…</code> runs its target, and <code>xcTestCases</code> in the map names the XCTest test cases whose base class is in another file.</li>
   <li><strong>Audit misses against the full run on main</strong> <span class="kind">new · M</span><br>Replay each merge's selection against that merge's full run, and report failures outside it. It turns the safety net into a measure of reliability. Since row 72, this repository's Linux CI runs the selected tests before the full run on every pull request, so a miss shows there; the replay across merges is still to do.</li>
-  <li><strong>List ignored files whenever they occur</strong> <span class="kind">new · S</span><br>Today the warning only fires when nothing is selected. An option, or the JSON, could name every ignored file, so that CI can require each to be mapped or deliberately ignored.</li>
+  <li><strong>List ignored files whenever they occur</strong> <span class="kind">row 76 · done in 0.3.0</span><br>The warning names every ignored file whenever the tool doesn't run everything, and the JSON's <code>ignoredFiles</code> lists them, so that CI can require each to be mapped, or named in <code>unaffectedPaths</code>.</li>
   <li><strong>Follow local path dependencies</strong> <span class="kind">known limit · M</span><br>Another package in the same repository is ignored today. SwiftPM's description of the package names it, so the tool can follow it as it follows targets.</li>
   <li><strong>Learn map entries from a traced run</strong> <span class="kind">new · L</span><br>Record which files each test opens in a full run, and propose the entries, so that the map needs less knowledge and less upkeep. Tracing differs between macOS and Linux, which makes this the largest item.</li>
 </ol>
