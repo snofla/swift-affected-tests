@@ -34,17 +34,20 @@ extension Selection {
         return alternatives.joined(separator: "|")
     }
 
-    /// A warning when the selection runs nothing and changed files were
-    /// ignored, which names them, or nil (row 61). Nothing selected may then
-    /// mean that the tool doesn't know these files rather than that no test
-    /// depends on them.
+    /// A warning that names the changed files the selection ignored, or nil
+    /// when there are none, or when every test runs anyway (rows 61 and 76).
+    /// A test that reads such a file isn't selected, whether or not other
+    /// changes select some tests; when they select none, the warning says
+    /// that too, since nothing selected may then mean that the tool doesn't
+    /// know these files rather than that no test depends on them.
     public var ignoredFilesWarning: String? {
-        guard self.runsNothing, !self.ignoredFiles.isEmpty else {
+        guard self.runAllReason == nil, !self.ignoredFiles.isEmpty else {
             return nil
         }
         let count = self.ignoredFiles.count
         let files = count == 1 ? "1 changed file belongs to no target and was" : "\(count) changed files belong to no target and were"
-        return "warning: no tests selected; \(files) ignored: \(self.ignoredFilesList)"
+        let nothing = self.runsNothing ? "no tests selected; " : ""
+        return "warning: \(nothing)\(files) ignored: \(self.ignoredFilesList)"
     }
 
     /// A human-readable explanation.

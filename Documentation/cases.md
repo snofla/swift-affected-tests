@@ -67,14 +67,15 @@ A TEST THAT RUNS A PROGRAM OF THE PACKAGE
   Check     A change to the program's sources selects ToolTests.
 
 A FILE THAT NO TARGET OWNS
-  Shows     warning: no tests selected; 1 changed file belongs to no target and was ignored:
+  Shows     warning: 1 changed file belongs to no target and was ignored:
             ../golden/hard.stdout
   Why       Expected output, samples and scripts belong to no target, so no import reaches
             them.
   Resolve   Map them to the tests that read them in an entry of .affected-tests.json:
             { "paths": ["../golden/**"], "testFiles": ["Tests/KitTests/OutputTests.swift"] }.
             For files inside the package's folder, --run-all-on-unowned runs everything
-            instead.
+            instead. When the file affects no tests, as a README doesn't, name it in
+            "unaffectedPaths" instead, which ends the warning.
   Check     A change to the file selects the tests the entry names.
 
 A FILE WHERE NO TEST NAMES COULD BE FOUND

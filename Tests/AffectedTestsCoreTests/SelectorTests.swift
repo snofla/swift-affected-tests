@@ -58,6 +58,30 @@ import Testing
         #expect(s.explanation.hasPrefix("Run all tests: .affected-tests.json changed."))
     }
 
+    /// A file the map declares to affect no tests is left out, without a
+    /// warning, and doesn't run everything with `--run-all-on-unowned`;
+    /// another unowned file still does (row 76).
+    @Test func aFileTheMapDeclaresUnaffectedIsLeftOut() throws {
+        let map = try Self.map(#"{"unaffectedPaths": ["*.md"]}"#)
+        let quiet = self.select(["/pkg/README.md", "/pkg/Sources/Other/Other.swift"], options: SelectorOptions(testMap: map))
+        #expect(quiet.ignoredFiles.isEmpty)
+        #expect(quiet.ignoredFilesWarning == nil)
+        #expect(quiet.filterRegex == #"^FeatureTests\.(?:OtherTests)/"#)
+        let unowned = SelectorOptions(runAllOnUnownedFiles: true, testMap: map)
+        #expect(self.select(["/pkg/README.md"], options: unowned).runsNothing)
+        #expect(self.select(["/pkg/README.md", "/pkg/notes.txt"], options: unowned).runAllReason == "notes.txt belongs to no target")
+    }
+
+    /// An entry's mapping, and a target's ownership, count before
+    /// `unaffectedPaths` (row 76).
+    @Test func aMappedOrOwnedFileIsNotLeftOutByUnaffectedPaths() throws {
+        let map = try Self.map(#"{"entries": [{"paths": ["docs/tested.md"], "testTargets": ["CoreTests"]}], "unaffectedPaths": ["**/*.md", "Tests"]}"#)
+        let mapped = self.select(["/pkg/docs/tested.md"], options: SelectorOptions(testMap: map))
+        #expect(mapped.testTargets.map(\.target) == ["CoreTests"])
+        let owned = self.select(["/pkg/Tests/FeatureTests/Fixtures.swift"], options: SelectorOptions(testMap: map))
+        #expect(owned.testTargets.map(\.target) == ["FeatureTests"])
+    }
+
     /// Only the package's own map runs everything: a file of the same name
     /// elsewhere is any other file (row 78).
     @Test func aMapOutsideThePackageRootIsAnyOtherFile() {

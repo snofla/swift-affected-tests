@@ -20,7 +20,10 @@ import Foundation
 ///
 /// `xcTestCases`, beside `entries`, names the classes that are XCTest test
 /// cases beyond what a file shows, as `XCTestCases` reads them (row 71):
-/// `"xcTestCases": ["BaseTestCase", "*Tests"]`.
+/// `"xcTestCases": ["BaseTestCase", "*Tests"]`. `unaffectedPaths` names
+/// files that no target owns and that affect no tests, such as a README,
+/// in paths as an entry writes them (row 76): `"unaffectedPaths":
+/// ["*.md", ".github"]`.
 public struct TestMap: Equatable, Sendable {
     /// One entry of the map: the paths it covers, and the tests a change to
     /// one of them selects.
@@ -71,9 +74,10 @@ public struct TestMap: Equatable, Sendable {
         public let file: String?
     }
 
-    public init(entries: [Entry], xcTestCases: XCTestCases = .none) {
+    public init(entries: [Entry], xcTestCases: XCTestCases = .none, unaffectedPaths: [PathPattern] = []) {
         self.entries = entries
         self.xcTestCases = xcTestCases
+        self.unaffectedPaths = unaffectedPaths
     }
 
     /// The map in `json`, its paths relative to `model`'s root.
@@ -100,10 +104,13 @@ public struct TestMap: Equatable, Sendable {
             throw TestMapError("xcTestCases: \"\(name)\" is no class name; use letters, digits, _, * and ?, and only the last part of a qualified name")
         }
         self.xcTestCases = XCTestCases(names)
+        self.unaffectedPaths = try (file.unaffectedPaths ?? []).map { path in
+            try PathPattern(path, root: context.model.root, boundary: context.boundary)
+        }
     }
 
     /// The keys the map's file knows, at its top level and in an entry.
-    static let keys = ["entries", "xcTestCases"]
+    static let keys = ["entries", "unaffectedPaths", "xcTestCases"]
     static let entryKeys = ["paths", "testTargets", "testFiles"]
 
     /// Throws at the first of `found` that `known` doesn't list: a misspelt
@@ -209,6 +216,14 @@ public struct TestMap: Equatable, Sendable {
         !self.matches(of: Paths.normalize(path)).isEmpty
     }
 
+    /// True when a pattern of `unaffectedPaths` matches `path`, an absolute,
+    /// normalized path (row 76).
+    public func isUnaffected(_ path: String) -> Bool {
+        self.unaffectedPaths.contains { pattern in
+            pattern.matches(path)
+        }
+    }
+
     /// The name of the file a package declares its map in.
     public static let fileName = ".affected-tests.json"
 
@@ -218,6 +233,9 @@ public struct TestMap: Equatable, Sendable {
     public let entries: [Entry]
     /// The classes the map names as XCTest test cases (row 71).
     public let xcTestCases: XCTestCases
+    /// The paths of files that no target owns and that affect no tests: a
+    /// change to one is left out, with no warning (row 76).
+    public let unaffectedPaths: [PathPattern]
 }
 
 
@@ -288,15 +306,18 @@ extension TestMap {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.entries = try container.decodeIfPresent([FileEntry].self, forKey: .entries)
             self.xcTestCases = try container.decodeIfPresent([String].self, forKey: .xcTestCases)
+            self.unaffectedPaths = try container.decodeIfPresent([String].self, forKey: .unaffectedPaths)
         }
 
         enum CodingKeys: String, CodingKey {
             case entries
             case xcTestCases
+            case unaffectedPaths
         }
 
         let entries: [FileEntry]?
         let xcTestCases: [String]?
+        let unaffectedPaths: [String]?
     }
 
     /// Any key a JSON object holds, to tell the keys the map doesn't know.

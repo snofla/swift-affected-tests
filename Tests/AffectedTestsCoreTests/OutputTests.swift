@@ -62,11 +62,18 @@ import Testing
         #expect(selection.ignoredFilesWarning == "warning: no tests selected; 12 changed files belong to no target and were ignored: \(shown) and 2 more")
     }
 
-    @Test func aSelectionWarnsOfNothingWhenItRunsSomethingOrIgnoredNothing() {
+    /// A test that reads an ignored file isn't selected, whatever else is,
+    /// so the warning names the file when some tests run too (row 76).
+    @Test func aSelectionOfSomeTestsWarnsOfTheFilesItIgnored() {
         let target = Selection.TestTargetSelection(target: "CoreTests", moduleName: "CoreTests", all: true, types: [], functions: [], reasons: [])
-        let running = Selection(runAllReason: nil, changedModules: ["Core"], affectedModules: ["Core"], testTargets: [target], ignoredFiles: ["README.md"])
+        let one = Selection(runAllReason: nil, changedModules: ["Core"], affectedModules: ["Core"], testTargets: [target], ignoredFiles: ["../data/expected.txt"])
+        #expect(one.ignoredFilesWarning == "warning: 1 changed file belongs to no target and was ignored: ../data/expected.txt")
+        let two = Selection(runAllReason: nil, changedModules: ["Core"], affectedModules: ["Core"], testTargets: [target], ignoredFiles: ["a.txt", "b.txt"])
+        #expect(two.ignoredFilesWarning == "warning: 2 changed files belong to no target and were ignored: a.txt, b.txt")
+    }
+
+    @Test func aSelectionWarnsOfNothingWhenEverythingRunsOrItIgnoredNothing() {
         let everything = Selection(runAllReason: "Package.swift changed", changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: ["README.md"])
-        #expect(running.ignoredFilesWarning == nil)
         #expect(everything.ignoredFilesWarning == nil)
         #expect(Self.selection(ignoredFiles: []).ignoredFilesWarning == nil)
     }

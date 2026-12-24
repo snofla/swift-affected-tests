@@ -75,6 +75,11 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             // A file the package's map names belongs to the tests it maps
             // it to, whether or not a target owns it.
             return mapped
+        case (nil, nil) where self.options.testMap.isUnaffected(file):
+            // A file the map declares to affect no tests is left out, as
+            // build output is: no warning, and it doesn't run everything
+            // with --run-all-on-unowned (row 76).
+            return changes
         case (nil, nil) where self.options.runAllOnUnownedFiles && Paths.isInside(file, self.model.root):
             // Keeps the reason of an earlier file that runs everything.
             let reason = changes.runAllReason ?? "\(relative) belongs to no target"
@@ -498,7 +503,8 @@ public struct Selection: Codable, Equatable, Sendable {
     public let affectedModules: [String]
     /// Test targets with something to run, sorted by name.
     public let testTargets: [TestTargetSelection]
-    /// Changed files that belong to no target and were ignored.
+    /// Changed files that belong to no target and were ignored, but for
+    /// those the map's `unaffectedPaths` names, which are left out.
     public let ignoredFiles: [String]
     /// How many test declarations the selection runs, of the package's;
     /// nil until `Selector.counting(_:)` counts them.

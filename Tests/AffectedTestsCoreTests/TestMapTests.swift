@@ -88,7 +88,10 @@ import Testing
         (#"{"entries": [{"paths": ["data"], "testFiles": ["../pkg2/Tests/A.swift"]}]}"#, "the path \"../pkg2/Tests/A.swift\" leads out of /repo/pkg"),
         (#"{"entries": [{"paths": ["data"], "testFiles": ["Tests/FeatureTests/*.json"]}]}"#, "\"Tests/FeatureTests/*.json\" matches no Swift file of a test target"),
         (#"{"entries": [{"paths": ["data"], "testTargets": ["Tests/*"]}]}"#, "\"Tests/*\" matches no test target"),
-        (#"{"entrys": [{"paths": ["data"], "testTargets": ["CoreTests"]}]}"#, "the map holds the unknown key \"entrys\"; its keys are entries and xcTestCases"),
+        (#"{"entrys": [{"paths": ["data"], "testTargets": ["CoreTests"]}]}"#, "the map holds the unknown key \"entrys\"; its keys are entries, unaffectedPaths and xcTestCases"),
+        (#"{"unaffectedPaths": "*.md"}"#, "unaffectedPaths must be a list of strings"),
+        (#"{"unaffectedPaths": ["/etc"]}"#, "the path \"/etc\" isn't relative to the package"),
+        (#"{"unaffectedPaths": ["../../x"]}"#, "the path \"../../x\" leads out of /repo"),
         (#"{"entries": [{"paths": ["data"], "testTarget": ["CoreTests"]}]}"#, "an entry holds the unknown key \"testTarget\"; its keys are paths, testTargets and testFiles"),
         (#"{"xcTestCases": ["Kit.BaseCase"]}"#, "xcTestCases: \"Kit.BaseCase\" is no class name"),
         (#"{"xcTestCases": [""]}"#, "xcTestCases: \"\" is no class name"),
@@ -128,6 +131,22 @@ import Testing
         #expect(TestMap.invalidJSON(underlying) == "not valid JSON: Unexpected character '}' around line 1, column 13.")
         #expect(TestMap.invalidJSON(NSError(domain: NSCocoaErrorDomain, code: 3840)) == "not valid JSON")
         #expect(TestMap.invalidJSON(nil) == "not valid JSON")
+    }
+
+    /// `unaffectedPaths` names files that affect no tests, in paths as an
+    /// entry writes them (row 76).
+    @Test func aMapReadsThePathsThatAffectNoTests() throws {
+        let map = try self.map(#"{"unaffectedPaths": ["*.md", "../.github"]}"#)
+        #expect(map.entries.isEmpty)
+        #expect(map.unaffectedPaths == [
+            try PathPattern("*.md", root: "/repo/pkg", boundary: "/repo"),
+            try PathPattern("../.github", root: "/repo/pkg", boundary: "/repo"),
+        ])
+        #expect(map.isUnaffected("/repo/pkg/README.md"))
+        #expect(map.isUnaffected("/repo/.github/workflows/ci.yml"))
+        #expect(!map.isUnaffected("/repo/pkg/data/expected.txt"))
+        #expect(!TestMap.empty.isUnaffected("/repo/pkg/README.md"))
+        #expect(TestMap.empty.unaffectedPaths.isEmpty)
     }
 
     /// `xcTestCases` names XCTest test cases, beside the entries or alone

@@ -6,18 +6,19 @@
 THE MAP: .affected-tests.json
 
 A package declares in .affected-tests.json, at its root, what its targets don't show: which
-tests a path affects, and which classes are XCTest test cases. The tool and the plugin read it
-by themselves.
+tests a path affects, which paths affect no tests, and which classes are XCTest test cases. The
+tool and the plugin read it by themselves.
 
 {
   "entries": [
     { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
     { "paths": ["Sources/analyze", "../samples"], "testTargets": ["Analyze*Tests"] }
   ],
+  "unaffectedPaths": ["*.md", "../.github"],
   "xcTestCases": ["BaseTestCase", "*Tests"]
 }
 
-Both keys may be left out. Any other key is an error, so that a misspelt one can't leave the
+Every key may be left out. Any other key is an error, so that a misspelt one can't leave the
 map empty unnoticed; so is a file that isn't JSON, and every error below. An error exits 1.
 
 A change to .affected-tests.json itself runs every test, as one to Package.swift does, and so
@@ -46,6 +47,13 @@ ENTRIES
   A name in testTargets or testFiles that matches nothing is an error, so that a typo can't
   select nothing. A mapped file outside every target isn't unowned: --run-all-on-unowned
   doesn't run everything for it.
+
+UNAFFECTEDPATHS
+  Paths, written as an entry's paths are, of files that no target owns and that affect no
+  tests, such as a README or a CI configuration. The tool warns about every other changed file
+  that no target owns, since a test that reads it isn't selected; a change to one of these is
+  left out without a word, and --run-all-on-unowned doesn't run everything for it. A file that
+  a target owns, or that an entry maps, counts as such, whatever unaffectedPaths says.
 
 XCTESTCASES
   Names of classes, with * and ?, that are XCTest test cases although the files don't show

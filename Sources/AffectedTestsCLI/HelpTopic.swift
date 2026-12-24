@@ -31,18 +31,19 @@ enum HelpTopic: String, CaseIterable, Equatable {
     THE MAP: .affected-tests.json
 
     A package declares in .affected-tests.json, at its root, what its targets don't show: which
-    tests a path affects, and which classes are XCTest test cases. The tool and the plugin read it
-    by themselves.
+    tests a path affects, which paths affect no tests, and which classes are XCTest test cases. The
+    tool and the plugin read it by themselves.
 
     {
       "entries": [
         { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
         { "paths": ["Sources/analyze", "../samples"], "testTargets": ["Analyze*Tests"] }
       ],
+      "unaffectedPaths": ["*.md", "../.github"],
       "xcTestCases": ["BaseTestCase", "*Tests"]
     }
 
-    Both keys may be left out. Any other key is an error, so that a misspelt one can't leave the
+    Every key may be left out. Any other key is an error, so that a misspelt one can't leave the
     map empty unnoticed; so is a file that isn't JSON, and every error below. An error exits 1.
 
     A change to .affected-tests.json itself runs every test, as one to Package.swift does, and so
@@ -71,6 +72,13 @@ enum HelpTopic: String, CaseIterable, Equatable {
       A name in testTargets or testFiles that matches nothing is an error, so that a typo can't
       select nothing. A mapped file outside every target isn't unowned: --run-all-on-unowned
       doesn't run everything for it.
+
+    UNAFFECTEDPATHS
+      Paths, written as an entry's paths are, of files that no target owns and that affect no
+      tests, such as a README or a CI configuration. The tool warns about every other changed file
+      that no target owns, since a test that reads it isn't selected; a change to one of these is
+      left out without a word, and --run-all-on-unowned doesn't run everything for it. A file that
+      a target owns, or that an entry maps, counts as such, whatever unaffectedPaths says.
 
     XCTESTCASES
       Names of classes, with * and ?, that are XCTest test cases although the files don't show
@@ -164,14 +172,15 @@ enum HelpTopic: String, CaseIterable, Equatable {
       Check     A change to the program's sources selects ToolTests.
 
     A FILE THAT NO TARGET OWNS
-      Shows     warning: no tests selected; 1 changed file belongs to no target and was ignored:
+      Shows     warning: 1 changed file belongs to no target and was ignored:
                 ../golden/hard.stdout
       Why       Expected output, samples and scripts belong to no target, so no import reaches
                 them.
       Resolve   Map them to the tests that read them in an entry of .affected-tests.json:
                 { "paths": ["../golden/**"], "testFiles": ["Tests/KitTests/OutputTests.swift"] }.
                 For files inside the package's folder, --run-all-on-unowned runs everything
-                instead.
+                instead. When the file affects no tests, as a README doesn't, name it in
+                "unaffectedPaths" instead, which ends the warning.
       Check     A change to the file selects the tests the entry names.
 
     A FILE WHERE NO TEST NAMES COULD BE FOUND

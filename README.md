@@ -131,7 +131,8 @@ In the JSON:
 - Otherwise `filter` is the regex, or `null` to run nothing.
 - `swiftTestArguments` holds what `--format args` prints.
 - `testDeclarations` is the count, as `{"selected": 739, "total": 1013}`.
-- `ignoredFiles` lists the changed files no target owns.
+- `ignoredFiles` lists the changed files no target owns, but for those the map's
+  [`unaffectedPaths`](#declaring-what-a-path-affects) names.
 - `unusedXCTestCases`, present only when there are any, lists the names in the map's `xcTestCases`
   that match no class, superclass or extension of the test targets.
 
@@ -146,16 +147,20 @@ all, some or no tests run, or run the tool directly.
 
 The tool warns on standard error, and keeps its output and exit status, in two cases.
 
-**Nothing is selected, and changed files were ignored because no target owns them.** It names them,
-up to ten, so that "no test depends on this" and "the tool doesn't know these files" read
-differently:
+**Changed files were ignored because no target owns them.** It names them, up to ten: a test that
+reads such a file isn't selected, whether or not other changes select some tests. When nothing is
+selected, it says so first, so that "no test depends on this" and "the tool doesn't know these
+files" read differently:
 
 ```
+warning: 1 changed file belongs to no target and was ignored: ../golden/hard.stdout
 warning: no tests selected; 2 changed files belong to no target and were ignored: ../golden/hard.stdout, docs/guide.md
 ```
 
-`--explain` and `--format explain` list the files on their *Ignored (no target)* line instead. If
-tests depend on such a file, name it in [`.affected-tests.json`](#declaring-what-a-path-affects).
+It gives none when every test runs anyway. `--explain` and `--format explain` list the files on
+their *Ignored (no target)* line instead. If tests depend on such a file, map it to them in
+[`.affected-tests.json`](#declaring-what-a-path-affects); if none do, as for a README, name it in
+the map's `unaffectedPaths`, and the tool leaves it out without a word.
 
 **A `--changed-files` list names no path inside the package.** The paths may be relative to another
 directory, or come from another checkout:
@@ -228,6 +233,10 @@ themselves:
   helper widens nothing, and tests in other files that reach the paths through it need an entry of
   their own. A file of helpers alone runs its whole target.
 - **`"testTargets": ["*"]` runs every test target** for the paths of its entry.
+- **`"unaffectedPaths": ["*.md", "../.github"]`**, beside `entries`, names files that no target
+  owns and that affect no tests, in paths written as an entry's are. A change to one gets no
+  warning, isn't listed in `ignoredFiles`, and doesn't run everything with `--run-all-on-unowned`.
+  A file that a target owns, or that an entry maps, counts as such whatever it says.
 - **A mapped file still counts where it is**: a source file in a target also selects that target's
   importers. A mapped file outside every target isn't unowned, so `--run-all-on-unowned` doesn't run
   everything for it.
