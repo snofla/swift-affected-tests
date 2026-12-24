@@ -205,6 +205,19 @@ expands `--skip .*` into the names of the hidden files in the directory, and
 `swift test` fails. Both measured through the plugin with Swift 6.2.4 on Linux,
 where `--skip .*` ran no tests and exited 0.
 
+When nothing is selected and changed files were ignored because no target owns them, the tool
+warns on standard error and names them, up to ten, so that "no test depends on this" and "the tool
+doesn't know these files" read differently:
+
+```
+warning: no tests selected; 2 changed files belong to no target and were ignored: /repo/golden/hard.stdout, docs/guide.md
+```
+
+The output and the exit status stay the same. `--explain` and `--format explain` list the files on
+their *Ignored (no target)* line instead, and a `--changed-files` list that misses the package gets
+only its own warning. A file a test depends on can be named in
+[`.affected-tests.json`](#declaring-what-a-path-affects).
+
 Other formats:
 
 - `--format regex`: just the regex; prints nothing and exits **3** when no tests are affected,
@@ -337,8 +350,8 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 182 Swift Testing tests
-swift test --disable-default-traits    # 183: the tool without SyntaxScanner
+swift test             # 188 Swift Testing tests
+swift test --disable-default-traits    # 189: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```

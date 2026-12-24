@@ -34,12 +34,16 @@ public enum Command {
         let model = try Self.loadModel(options, packagePath: packagePath)
         let testMap = try TestMap.load(for: model, boundary: Self.base(ofChangedFiles: model))
         let changed = try Self.changedFiles(options, packagePath: packagePath, model: model, console: console)
-        if let warning = Self.warning(options, changedFiles: changed, model: model, testMap: testMap) {
-            console.writeError(warning)
+        let listWarning = Self.warning(options, changedFiles: changed, model: model, testMap: testMap)
+        if let listWarning {
+            console.writeError(listWarning)
         }
         let selection = Self.selection(options, model: model, testMap: testMap, changedFiles: changed)
         if options.explain {
             console.writeError(selection.explanation)
+        }
+        if let ignoredWarning = Self.warning(options, about: selection, warned: listWarning != nil) {
+            console.writeError(ignoredWarning)
         }
         for line in try Self.output(of: selection, format: options.format) {
             console.write(line)
@@ -125,6 +129,16 @@ public enum Command {
         }
         let base = Self.base(ofChangedFiles: model)
         return "warning: no path in the --changed-files list (\(changedFiles.count) read) is inside the package at \(model.root); relative paths are read from \(base)"
+    }
+
+    /// The selection's warning about ignored files, unless the explanation
+    /// already lists them, with `--explain` or `--format explain`, or the
+    /// `--changed-files` list was `warned` about already.
+    static func warning(_ options: Options, about selection: Selection, warned: Bool) -> String? {
+        guard !warned, !options.explain, options.format != "explain" else {
+            return nil
+        }
+        return selection.ignoredFilesWarning
     }
 
     /// What relative paths in `--changed-files` are relative to: the top

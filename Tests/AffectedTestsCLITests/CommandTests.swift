@@ -114,6 +114,42 @@ import Testing
         })
     }
 
+    @Test func aChangeToIgnoredFilesAloneWarnsOfThem() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let run = try Self.run(package, changing: "README.md")
+        #expect(run.status == 0)
+        #expect(run.output == ["--skip", ".*"])
+        #expect(run.errors == ["warning: no tests selected; 1 changed file belongs to no target and was ignored: README.md"])
+    }
+
+    @Test(arguments: [["--explain"], ["--format", "explain"]])
+    func anExplanationListsTheIgnoredFilesInsteadOfAWarning(arguments: [String]) throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let run = try Self.run(package, changing: "README.md", arguments)
+        let lines = run.output + run.errors
+        #expect(!lines.contains { line in
+            line.hasPrefix("warning:")
+        })
+        #expect(lines.contains("Ignored (no target): README.md"))
+    }
+
+    @Test func aChangeThatSelectsSomethingWarnsOfNoIgnoredFile() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let changes = try package.write("README.md\nSources/Core/Core.swift\n", to: "changes.txt")
+        let run = try Self.run(["--model", package.path(of: "model.json"), "--changed-files", changes])
+        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+        #expect(run.errors.isEmpty)
+    }
+
     @Test func aManifestChangeRunsEverything() throws {
         let package = try Self.package()
         defer {

@@ -48,6 +48,29 @@ import Testing
         #expect(selection.explanation == "No tests affected.\nIgnored (no target): \(shown)")
     }
 
+    @Test func aSelectionOfNothingWarnsOfTheFileItIgnored() {
+        let selection = Self.selection(ignoredFiles: ["README.md"])
+        #expect(selection.ignoredFilesWarning == "warning: no tests selected; 1 changed file belongs to no target and was ignored: README.md")
+    }
+
+    @Test func aSelectionOfNothingWarnsOfTenIgnoredFilesAndCountsTheRest() {
+        let ignored = (1...12).map { number in
+            "doc\(number).md"
+        }
+        let selection = Self.selection(ignoredFiles: ignored)
+        let shown = ignored.prefix(10).joined(separator: ", ")
+        #expect(selection.ignoredFilesWarning == "warning: no tests selected; 12 changed files belong to no target and were ignored: \(shown) and 2 more")
+    }
+
+    @Test func aSelectionWarnsOfNothingWhenItRunsSomethingOrIgnoredNothing() {
+        let target = Selection.TestTargetSelection(target: "CoreTests", moduleName: "CoreTests", all: true, types: [], functions: [], reasons: [])
+        let running = Selection(runAllReason: nil, changedModules: ["Core"], affectedModules: ["Core"], testTargets: [target], ignoredFiles: ["README.md"])
+        let everything = Selection(runAllReason: "Package.swift changed", changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: ["README.md"])
+        #expect(running.ignoredFilesWarning == nil)
+        #expect(everything.ignoredFilesWarning == nil)
+        #expect(Self.selection(ignoredFiles: []).ignoredFilesWarning == nil)
+    }
+
     @Test func explanationListsTenIgnoredFilesAndCountsTheRest() {
         let ignored = (1...12).map { number in
             "file\(number).md"
