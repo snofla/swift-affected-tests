@@ -41,6 +41,11 @@ mapfile -t args < affected.txt   # bash 4+; for bash 3.2 and zsh, see below
 swift test "${args[@]}"
 ```
 
+`swift package affected-tests --help ci` says how to set up the job around these lines, with a
+GitHub Actions workflow: which runs select, the history the checkout needs, and how to get the
+reasons into the log. [Documentation/ci.md](Documentation/ci.md) holds the same text. This
+repository's own Linux CI runs it that way on every pull request.
+
 The plugin needs Swift 6.2 or later. The package that uses it may stay on an older tools version.
 
 ## Using it
@@ -254,7 +259,7 @@ The map also names XCTest test cases that a file doesn't show, in `"xcTestCases"
 | `--explain` | Also write the explanation on standard error. |
 | `--version` | Print the version. |
 | `-h`, `--help` | Print the usage. |
-| `--help map`, `--help cases`, `--help model` | Print a topic: [the map](Documentation/map.md), [the hard cases](Documentation/cases.md), [the `--model` formats](Documentation/model.md). |
+| `--help map`, `--help cases`, `--help model`, `--help ci` | Print a topic: [the map](Documentation/map.md), [the hard cases](Documentation/cases.md), [the `--model` formats](Documentation/model.md), [the tool in CI](Documentation/ci.md). |
 
 The exit status is 0 for success, 1 for an error, and 3 when `--format regex` has nothing to run.
 

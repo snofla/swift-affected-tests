@@ -195,7 +195,10 @@ runs yet, which is where a new test starts. `--help` says the rest.
   `swift build -Xswiftc -warnings-as-errors`, `Scripts/coverage.sh`, both
   again with `--disable-default-traits`, and
   `python3 Docs/check-rows.py --base origin/main` (a checkout has main only
-  as `origin/main`). `.github/workflows/macos.yml` runs on pull requests only,
+  as `origin/main`). On a pull request it first runs the tests that the
+  package's own plugin selects against the base branch, as `--help ci` says,
+  with the reasons in the run's summary; the coverage runs still run every
+  test (row 72). `.github/workflows/macos.yml` runs on pull requests only,
   with the newest Xcode whose Swift is 6.2, which `Scripts/select-xcode.sh`
   picks: the build and `Scripts/coverage.sh`, and the tool's build without
   the default traits. A pull request is ready when
