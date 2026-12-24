@@ -210,7 +210,7 @@ warns on standard error and names them, up to ten, so that "no test depends on t
 doesn't know these files" read differently:
 
 ```
-warning: no tests selected; 2 changed files belong to no target and were ignored: /repo/golden/hard.stdout, docs/guide.md
+warning: no tests selected; 2 changed files belong to no target and were ignored: ../golden/hard.stdout, docs/guide.md
 ```
 
 The output and the exit status stay the same. `--explain` and `--format explain` list the files on
@@ -235,9 +235,13 @@ Other formats:
 The count shows at a glance what selecting saved. It counts declarations, read from the test files:
 each function marked `@Test`, and each `func test…()` without parameters, as XCTest runs them. So a
 parameterized test counts once, however many arguments it runs with, and a test in a branch of `#if`
-counts whether or not that branch is compiled: on this package, 201 declarations, where Swift
-Testing runs 199 tests, or 200 without the default trait. Only these two formats count, since that
+counts whether or not that branch is compiled: on this package, Swift Testing runs two tests fewer
+than the count, or one fewer without the default trait. Only these two formats count, since that
 reads every test file; `args` and `regex` don't.
+
+Every output names a file relative to the package, with `../` for a file outside it: `README.md`,
+`../AR.md`. That holds for the JSON's `ignoredFiles`, the explanation's *Ignored (no target)* line
+and its reasons, and the warning above.
 
 ### Other inputs
 
@@ -294,10 +298,10 @@ plugin read by themselves:
 - **A file that can't be read** (not JSON, an entry with no paths or no tests, a pattern that
   matches no test target or no test file, a path out of the repository) is an error (exit 1), not an empty
   map. With `--explain`, each reason names the pattern that matched; a file outside the package is
-  named by its absolute path:
+  named relative to the package, as the pattern is:
 
   ```
-  Tests/KitTests/OutputTests.swift: /repo/golden/cases/hard.stdout changed, which .affected-tests.json maps with "../golden/**/*.stdout" to it
+  Tests/KitTests/OutputTests.swift: ../golden/cases/hard.stdout changed, which .affected-tests.json maps with "../golden/**/*.stdout" to it
   ```
 
 ### Scanners
@@ -359,8 +363,8 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 199 Swift Testing tests
-swift test --disable-default-traits    # 200: the tool without SyntaxScanner
+swift test             # 202 Swift Testing tests
+swift test --disable-default-traits    # 203: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```

@@ -55,6 +55,16 @@ import Testing
         #expect(s.swiftTestArguments == ["--skip", ".*"])
     }
 
+    /// One form for every ignored file, relative to the package, in the
+    /// JSON and in the explanation (row 58).
+    @Test func ignoredFilesInsideAndOutsideThePackageAreNamedRelativeToIt() throws {
+        let s = self.select(["/pkg/README.md", "/AR.md", "/docs/guide.md"])
+        #expect(s.ignoredFiles == ["README.md", "../AR.md", "../docs/guide.md"])
+        #expect(s.explanation.hasSuffix("Ignored (no target): README.md, ../AR.md, ../docs/guide.md"))
+        let object = try JSONSerialization.jsonObject(with: Data(s.json().utf8)) as? [String: Any]
+        #expect(object?["ignoredFiles"] as? [String] == ["README.md", "../AR.md", "../docs/guide.md"])
+    }
+
     @Test func unownedFilesCanRunEverything() {
         let options = SelectorOptions(runAllOnUnownedFiles: true)
         #expect(self.select(["/pkg/README.md"], options: options).runAllReason != nil)
@@ -214,7 +224,7 @@ import Testing
         #expect(s.testTargets.map(\.target) == ["CoreTests"])
         #expect(s.testTargets[0].types == ["AddTests"])
         #expect(s.testTargets[0].functions == ["freeAdd"])
-        #expect(s.testTargets[0].reasons == ["Tests/CoreTests/CoreTests.swift: /golden/cases/hard.stdout changed, which .affected-tests.json maps with \"../golden/**\" to it"])
+        #expect(s.testTargets[0].reasons == ["Tests/CoreTests/CoreTests.swift: ../golden/cases/hard.stdout changed, which .affected-tests.json maps with \"../golden/**\" to it"])
     }
 
     @Test func aFileTheMapNamesIsNotUnowned() throws {
@@ -277,7 +287,7 @@ import Testing
         #expect(s.ignoredFiles == ["README.md"])
         #expect(s.testTargets.map(\.target) == ["FeatureTests"])
         #expect(s.testTargets[0].all)
-        #expect(s.testTargets[0].reasons == ["/golden/a.txt changed, which .affected-tests.json maps with \"../golden\" to Tests/FeatureTests/Fixtures.swift, a helper; running the whole target"])
+        #expect(s.testTargets[0].reasons == ["../golden/a.txt changed, which .affected-tests.json maps with \"../golden\" to Tests/FeatureTests/Fixtures.swift, a helper; running the whole target"])
     }
 
     @Test func aChangedExecutableRunsTheTestTargetThatDependsOnIt() {

@@ -14,6 +14,20 @@ import Testing
     }
 
     @Test(arguments: [
+        ("/repo/swift/README.md", "/repo/swift", "README.md"),
+        ("/repo/swift/Sources/A.swift", "/repo/swift/", "Sources/A.swift"),
+        ("/repo/AR.md", "/repo/swift", "../AR.md"),
+        ("/repo/docs/guide.md", "/repo/swift", "../docs/guide.md"),
+        ("/other/x.md", "/repo/swift", "../../other/x.md"),
+        ("/repo/swift/../AR.md", "/repo/swift", "../AR.md"),
+        ("/repo/swift", "/repo/swift", "."),
+        ("/repo", "/repo/swift", ".."),
+    ])
+    func relativeNamesAPathFromADirectoryWithUpLevels(path: String, directory: String, expected: String) {
+        #expect(Paths.relative(path, to: directory) == expected)
+    }
+
+    @Test(arguments: [
         ("Sources/../Tests/./A.swift", "/pkg", "/pkg/Tests/A.swift"),
         ("/elsewhere/./A.swift", "/pkg", "/elsewhere/A.swift"),
     ])

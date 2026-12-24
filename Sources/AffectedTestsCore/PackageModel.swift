@@ -234,6 +234,20 @@ enum Paths {
         return resolved.path
     }
 
+    /// The absolute `path` relative to the absolute `directory`, with `..`
+    /// for each level of `directory` it lies outside: `README.md` inside it,
+    /// `../AR.md` beside it, and `.` for `directory` itself (row 58).
+    static func relative(_ path: String, to directory: String) -> String {
+        let pathComponents = URL(fileURLWithPath: path).standardizedFileURL.pathComponents
+        let directoryComponents = URL(fileURLWithPath: directory).standardizedFileURL.pathComponents
+        let pairs = zip(pathComponents, directoryComponents).prefix { pair in
+            pair.0 == pair.1
+        }
+        let up = Array(repeating: "..", count: directoryComponents.count - pairs.count)
+        let components = up + pathComponents.dropFirst(pairs.count)
+        return components.isEmpty ? "." : components.joined(separator: "/")
+    }
+
     /// True when `path` is `directory` or lies inside it.
     static func isInside(_ path: String, _ directory: String) -> Bool {
         let prefix = directory.hasSuffix("/") ? directory : directory + "/"
