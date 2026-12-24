@@ -79,7 +79,8 @@ public struct TestMap: Equatable, Sendable {
     /// The map in `json`, its paths relative to `model`'s root.
     /// - Parameter boundary: the directory no path may lead out of, such as
     ///   the git repository's top level.
-    /// - Throws: `TestMapError` when the JSON isn't a map, holds a key the
+    /// - Throws: `TestMapError` when the JSON isn't a map, holds a value of
+    ///   the wrong type or a key the
     ///   map doesn't know, a path leads out of `boundary`, a test pattern
     ///   matches no test target or test file, or a name in `xcTestCases`
     ///   is no class name.
@@ -87,10 +88,8 @@ public struct TestMap: Equatable, Sendable {
         let file: File
         do {
             file = try JSONDecoder().decode(File.self, from: json)
-        } catch let error as TestMapError {
-            throw error
-        } catch {
-            throw TestMapError("it isn't a map of paths to tests: \(error)")
+        } catch let error as DecodingError {
+            throw TestMapError(Self.reason(for: error))
         }
         let context = Context(model: model.normalized(), boundary: Paths.normalize(boundary))
         self.entries = try (file.entries ?? []).enumerated().map { index, entry in
@@ -116,6 +115,59 @@ public struct TestMap: Equatable, Sendable {
         if let unknown {
             throw TestMapError("\(place) holds the unknown key \"\(unknown)\"; its keys are \(Self.listed(known))")
         }
+    }
+
+    /// What a decoding error says about the map, in the map's own words
+    /// rather than the decoder's (row 81): that the file isn't JSON, or what
+    /// the map must hold where it holds something else.
+    static func reason(for error: DecodingError) -> String {
+        switch error {
+        case .dataCorrupted(let context) where context.codingPath.isEmpty:
+            Self.invalidJSON(context.underlyingError)
+        case .keyNotFound(_, let context):
+            // Only an entry's paths is required.
+            "entry \(Self.entryNumber(context.codingPath)) needs paths, and testTargets or testFiles"
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            Self.expectation(at: context.codingPath)
+        @unknown default:
+            "it isn't a map of paths to tests"
+        }
+    }
+
+    /// "not valid JSON", and where, when the platform's decoder says so in
+    /// its underlying error: Foundation does on macOS, as "Unexpected
+    /// character '}' around line 1, column 13.", and gives no underlying
+    /// error on Linux.
+    static func invalidJSON(_ underlying: (any Error)?) -> String {
+        let position = underlying.flatMap { error in
+            (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String
+        }
+        return position.map { "not valid JSON: \($0)" } ?? "not valid JSON"
+    }
+
+    /// What the map must hold at `path`, where it holds a value of another
+    /// type, or null.
+    static func expectation(at path: [any CodingKey]) -> String {
+        guard let key = path.first?.stringValue else {
+            return #"it must be a JSON object, such as {"entries": []}"#
+        }
+        guard key == File.CodingKeys.entries.rawValue else {
+            return "\(key) must be a list of strings"
+        }
+        guard path.count > 1 else {
+            return "entries must be a list of objects"
+        }
+        let entry = "entry \(Self.entryNumber(path))"
+        guard path.count > 2 else {
+            return "\(entry) must be an object"
+        }
+        return "\(entry): \(path[2].stringValue) must be a list of strings"
+    }
+
+    /// The number, from 1, of the entry that `path` leads into, as the map's
+    /// other messages count them: `entries`, then the entry's index.
+    static func entryNumber(_ path: [any CodingKey]) -> Int {
+        (path.dropFirst().first?.intValue ?? 0) + 1
     }
 
     /// `names` as a sentence lists them: `a, b and c`.

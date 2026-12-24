@@ -69,7 +69,16 @@ import Testing
     }
 
     @Test(arguments: [
-        ("not json", "it isn't a map of paths to tests"),
+        ("not json", "not valid JSON"),
+        ("", "not valid JSON"),
+        ("[]", #"it must be a JSON object, such as {"entries": []}"#),
+        (#"{"entries": 5}"#, "entries must be a list of objects"),
+        (#"{"entries": [5]}"#, "entry 1 must be an object"),
+        (#"{"entries": [{"paths": "data", "testTargets": ["CoreTests"]}]}"#, "entry 1: paths must be a list of strings"),
+        (#"{"entries": [{"paths": ["data", 3], "testTargets": ["CoreTests"]}]}"#, "entry 1: paths must be a list of strings"),
+        (#"{"entries": [{"paths": null, "testTargets": ["CoreTests"]}]}"#, "entry 1: paths must be a list of strings"),
+        (#"{"entries": [{"paths": ["data"], "testFiles": "Tests"}]}"#, "entry 1: testFiles must be a list of strings"),
+        (#"{"entries": [{"paths": ["data"], "testTargets": ["CoreTests"]}, {"testTargets": ["CoreTests"]}]}"#, "entry 2 needs paths, and testTargets or testFiles"),
         (#"{"entries": [{"paths": [], "testTargets": ["CoreTests"]}]}"#, "entry 1 needs paths, and testTargets or testFiles"),
         (#"{"entries": [{"paths": ["data"], "testTargets": []}]}"#, "entry 1 needs paths, and testTargets or testFiles"),
         (#"{"entries": [{"paths": ["data"], "testTargets": ["Core"]}]}"#, "\"Core\" matches no test target"),
@@ -83,7 +92,8 @@ import Testing
         (#"{"entries": [{"paths": ["data"], "testTarget": ["CoreTests"]}]}"#, "an entry holds the unknown key \"testTarget\"; its keys are paths, testTargets and testFiles"),
         (#"{"xcTestCases": ["Kit.BaseCase"]}"#, "xcTestCases: \"Kit.BaseCase\" is no class name"),
         (#"{"xcTestCases": [""]}"#, "xcTestCases: \"\" is no class name"),
-        (#"{"xcTestCases": "BaseCase"}"#, "it isn't a map of paths to tests"),
+        (#"{"xcTestCases": "BaseCase"}"#, "xcTestCases must be a list of strings"),
+        (#"{"xcTestCases": [null]}"#, "xcTestCases must be a list of strings"),
     ])
     func aMapThatCannotBeReadSaysWhy(json: String, reason: String) {
         #expect {
@@ -91,6 +101,33 @@ import Testing
         } throws: { error in
             (error as? TestMapError)?.description.hasPrefix(".affected-tests.json: \(reason)") == true
         }
+    }
+
+    /// A file that isn't JSON says so, and no more on Linux, whose decoder
+    /// gives no position; on macOS it says where, as the decoder does
+    /// (row 81).
+    @Test func aFileThatIsNotJSONSaysSoAndWhereThePlatformKnows() {
+        let error = #expect(throws: TestMapError.self) {
+            try self.map(#"{"entries":[}"#)
+        }
+        #if os(Linux)
+        #expect(error?.description == ".affected-tests.json: not valid JSON")
+        #else
+        #expect(error?.description.hasPrefix(".affected-tests.json: not valid JSON: ") == true)
+        #endif
+    }
+
+    /// The position comes from the decoder's underlying error, where there
+    /// is one (row 81).
+    @Test func thePositionOfInvalidJSONIsTheUnderlyingErrorsDescription() {
+        let underlying = NSError(
+            domain: NSCocoaErrorDomain,
+            code: 3840,
+            userInfo: [NSDebugDescriptionErrorKey: "Unexpected character '}' around line 1, column 13."]
+        )
+        #expect(TestMap.invalidJSON(underlying) == "not valid JSON: Unexpected character '}' around line 1, column 13.")
+        #expect(TestMap.invalidJSON(NSError(domain: NSCocoaErrorDomain, code: 3840)) == "not valid JSON")
+        #expect(TestMap.invalidJSON(nil) == "not valid JSON")
     }
 
     /// `xcTestCases` names XCTest test cases, beside the entries or alone
