@@ -260,7 +260,16 @@ and its reasons, and the warning above.
 
   The output and the exit status stay the same. The files git reports get no such warning: git names
   them from its own top level, so they can't miss the package by being relative to another directory.
-- `--model <file>`: supply the package model as JSON (this is how the plugin passes it in).
+- `--model <file>`: read the package from a file instead of running `swift package describe`:
+  either that command's output, `swift package describe --type json > package.json`, or the tool's
+  own model, which is how the plugin passes the package in. Its paths are absolute, so make the file
+  from the checkout the tool runs on, at the same path, and again when `Package.swift` changes: a
+  file from another commit or another directory selects against targets that aren't there. A file
+  that is neither format is an error (exit 1) that says what each format found wrong:
+
+  ```
+  error: package.json is no package model: as the model the plugin writes, no "root"; as the output of `swift package describe --type json`, no "path"
+  ```
 
 ### Declaring what a path affects
 
@@ -363,8 +372,8 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 202 Swift Testing tests
-swift test --disable-default-traits    # 203: the tool without SyntaxScanner
+swift test             # 207 Swift Testing tests
+swift test --disable-default-traits    # 208: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```

@@ -376,7 +376,25 @@ import Testing
         let model = try directory.write("not json", to: "model.json")
         let run = try Self.run(["--model", model, "--changed-files", "-"])
         #expect(run.status == 1)
-        #expect(run.errors.first?.hasPrefix("error: ") == true)
+        #expect(run.errors == ["error: \(model) is no package model: as the model the plugin writes, not JSON; as the output of `swift package describe --type json`, not JSON"])
+    }
+
+    @Test func aModelFileMayHoldWhatSwiftPackageDescribePrints() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let describe = """
+            {"name": "Sample", "path": "\(package.path)", "targets": [
+              {"name": "Core", "type": "library", "path": "Sources/Core", "sources": ["Core.swift"]},
+              {"name": "CoreTests", "type": "test", "path": "Tests/CoreTests", "sources": ["CoreTests.swift"], "target_dependencies": ["Core"]}
+            ]}
+            """
+        let model = try package.write(describe, to: "describe.json")
+        let changes = try package.write("Sources/Core/Core.swift\n", to: "changes.txt")
+        let run = try Self.run(["--model", model, "--changed-files", changes])
+        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+        #expect(run.errors.isEmpty)
     }
 
     @Test func withoutAModelOrChangedFilesItAsksSwiftPMAndGit() throws {

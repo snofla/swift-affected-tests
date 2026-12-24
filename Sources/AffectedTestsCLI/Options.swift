@@ -150,7 +150,10 @@ struct Options: Equatable {
 
     PACKAGE
       --package-path <dir>      Package root (default: current directory).
-      --model <file>            Read the package model JSON instead of running `swift package describe`.
+      --model <file>            Read the package from <file> instead of running `swift package describe`:
+                                the output of `swift package describe --type json`, or the tool's
+                                own model, which the plugin writes. Its paths are absolute: make
+                                it from this checkout, at this path.
 
     SELECTION
       --run-all-on-unowned      Run everything when a changed file in the package belongs to no target.

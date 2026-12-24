@@ -62,7 +62,14 @@ public enum Command {
         guard let data = FileManager.default.contents(atPath: modelPath) else {
             throw CommandError("cannot read \(modelPath)")
         }
-        return try JSONDecoder().decode(PackageModel.self, from: data)
+        do {
+            return try PackageModel(modelFile: data)
+        } catch let error as ModelFileError {
+            throw CommandError(
+                "\(modelPath) is no package model: as the model the plugin writes, \(error.asModel); "
+                    + "as the output of `swift package describe --type json`, \(error.asDescribe)"
+            )
+        }
     }
 
     /// The tests that `changedFiles` affect, as the scanner `--scanner` names
