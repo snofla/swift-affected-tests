@@ -4,6 +4,35 @@ What each release of affected-tests changes, newest first. A release is a tag
 on main, such as `0.1.0`, and its rows are in `TODOs-Archive.md`. AGENTS.md,
 *Releases and versions*, says what a version covers and how a release is made.
 
+## 0.3.0
+
+What a change selects and what the tool warns of, from issues #89 to #94.
+A minor version, since a change selects differently: a change to
+`.affected-tests.json` runs every test, and a test file that the map names
+runs its own tests even when it declares a helper. The warnings on
+standard error change too. The JSON and the map gain a field each, and the
+libraries' API only gains.
+
+- A changed file that belongs to no target is warned of whenever the
+  selection doesn't run everything, not only when nothing runs:
+  `warning: 1 changed file belongs to no target and was ignored: X`. The
+  map's new `unaffectedPaths` names files that affect no tests, which are
+  then left out silently and are not in the JSON's `ignoredFiles`; a file
+  that a target owns, or that an entry maps, is never left out (row 76).
+- `--explain`, `--format explain` and `--format json` warn of a path of the
+  map that matches no file git tracks and no changed file, as
+  `unmatchedPaths` in the JSON; `KNOWN-ISSUES.md` says what the check costs
+  (row 77).
+- A change to the package's own `.affected-tests.json`, or deleting it,
+  runs every test, as a change to `Package.swift` does (row 78).
+- A test file that an entry's `testFiles` maps runs its own tests when it
+  declares any, helpers or not (row 79).
+- A map that doesn't decode says why in the map's own words, such as
+  `entry 1: testTargets must be a list of strings`, and gives the position
+  of invalid JSON where the platform's decoder does (row 81).
+- `KNOWN-ISSUES.md` holds what was measured of what the tool costs: the
+  path check, and the first runs and builds the README gave before.
+
 ## 0.2.0
 
 XCTest test cases that a file doesn't show, named in the map, and help on
