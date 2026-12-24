@@ -6,19 +6,24 @@
 THE MAP: .affected-tests.json
 
 A package declares in .affected-tests.json, at its root, what its targets don't show: which
-tests a path affects, and which classes are XCTest test cases. The tool and the plugin read it
-by themselves.
+tests a path affects, which paths affect no tests, and which classes are XCTest test cases. The
+tool and the plugin read it by themselves.
 
 {
   "entries": [
     { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
     { "paths": ["Sources/analyze", "../samples"], "testTargets": ["Analyze*Tests"] }
   ],
+  "unaffectedPaths": ["*.md", "../.github"],
   "xcTestCases": ["BaseTestCase", "*Tests"]
 }
 
-Both keys may be left out. Any other key is an error, so that a misspelt one can't leave the
+Every key may be left out. Any other key is an error, so that a misspelt one can't leave the
 map empty unnoticed; so is a file that isn't JSON, and every error below. An error exits 1.
+
+A change to .affected-tests.json itself runs every test, as one to Package.swift does, and so
+does deleting it: the map decides what a change selects, so a change that narrows it would
+otherwise run nothing.
 
 ENTRIES
   A change to one of an entry's paths runs the tests it names, besides what the changed file's
@@ -35,12 +40,27 @@ ENTRIES
                 target.
   testFiles     Paths relative to the package root, inside the package, that match Swift files
                 of test targets: "Tests/KitTests/Output*Tests.swift", or "Tests/KitTests" for
-                all of them. A test file runs its suites and free tests; a helper file, its
-                whole target.
+                all of them. A test file runs its suites and free tests, also when it declares
+                a helper; tests in other files that reach the paths through that helper need
+                an entry of their own. A file of helpers alone runs its whole target.
 
   A name in testTargets or testFiles that matches nothing is an error, so that a typo can't
   select nothing. A mapped file outside every target isn't unowned: --run-all-on-unowned
   doesn't run everything for it.
+
+  A path that matches nothing isn't an error, since a change may delete the last file it
+  matched; --explain and --format json report it, in a git repository, when it matches no file
+  that git tracks and no changed file, since its entry then never applies:
+
+  Warning: in .affected-tests.json, the path "../dta/**" matches no file
+
+UNAFFECTEDPATHS
+  Paths, written as an entry's paths are, of files that no target owns and that affect no
+  tests, such as a README or a CI configuration. The tool warns about every other changed file
+  that no target owns, since a test that reads it isn't selected; a change to one of these is
+  left out without a word, and --run-all-on-unowned doesn't run everything for it. A file that
+  a target owns, or that an entry maps, counts as such, whatever unaffectedPaths says. Its
+  paths are reported as an entry's are when they match no file.
 
 XCTESTCASES
   Names of classes, with * and ?, that are XCTest test cases although the files don't show

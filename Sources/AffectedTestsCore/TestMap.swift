@@ -20,7 +20,10 @@ import Foundation
 ///
 /// `xcTestCases`, beside `entries`, names the classes that are XCTest test
 /// cases beyond what a file shows, as `XCTestCases` reads them (row 71):
-/// `"xcTestCases": ["BaseTestCase", "*Tests"]`.
+/// `"xcTestCases": ["BaseTestCase", "*Tests"]`. `unaffectedPaths` names
+/// files that no target owns and that affect no tests, such as a README,
+/// in paths as an entry writes them (row 76): `"unaffectedPaths":
+/// ["*.md", ".github"]`.
 public struct TestMap: Equatable, Sendable {
     /// One entry of the map: the paths it covers, and the tests a change to
     /// one of them selects.
@@ -71,15 +74,17 @@ public struct TestMap: Equatable, Sendable {
         public let file: String?
     }
 
-    public init(entries: [Entry], xcTestCases: XCTestCases = .none) {
+    public init(entries: [Entry], xcTestCases: XCTestCases = .none, unaffectedPaths: [PathPattern] = []) {
         self.entries = entries
         self.xcTestCases = xcTestCases
+        self.unaffectedPaths = unaffectedPaths
     }
 
     /// The map in `json`, its paths relative to `model`'s root.
     /// - Parameter boundary: the directory no path may lead out of, such as
     ///   the git repository's top level.
-    /// - Throws: `TestMapError` when the JSON isn't a map, holds a key the
+    /// - Throws: `TestMapError` when the JSON isn't a map, holds a value of
+    ///   the wrong type or a key the
     ///   map doesn't know, a path leads out of `boundary`, a test pattern
     ///   matches no test target or test file, or a name in `xcTestCases`
     ///   is no class name.
@@ -87,10 +92,8 @@ public struct TestMap: Equatable, Sendable {
         let file: File
         do {
             file = try JSONDecoder().decode(File.self, from: json)
-        } catch let error as TestMapError {
-            throw error
-        } catch {
-            throw TestMapError("it isn't a map of paths to tests: \(error)")
+        } catch let error as DecodingError {
+            throw TestMapError(Self.reason(for: error))
         }
         let context = Context(model: model.normalized(), boundary: Paths.normalize(boundary))
         self.entries = try (file.entries ?? []).enumerated().map { index, entry in
@@ -101,10 +104,13 @@ public struct TestMap: Equatable, Sendable {
             throw TestMapError("xcTestCases: \"\(name)\" is no class name; use letters, digits, _, * and ?, and only the last part of a qualified name")
         }
         self.xcTestCases = XCTestCases(names)
+        self.unaffectedPaths = try (file.unaffectedPaths ?? []).map { path in
+            try PathPattern(path, root: context.model.root, boundary: context.boundary)
+        }
     }
 
     /// The keys the map's file knows, at its top level and in an entry.
-    static let keys = ["entries", "xcTestCases"]
+    static let keys = ["entries", "unaffectedPaths", "xcTestCases"]
     static let entryKeys = ["paths", "testTargets", "testFiles"]
 
     /// Throws at the first of `found` that `known` doesn't list: a misspelt
@@ -116,6 +122,59 @@ public struct TestMap: Equatable, Sendable {
         if let unknown {
             throw TestMapError("\(place) holds the unknown key \"\(unknown)\"; its keys are \(Self.listed(known))")
         }
+    }
+
+    /// What a decoding error says about the map, in the map's own words
+    /// rather than the decoder's (row 81): that the file isn't JSON, or what
+    /// the map must hold where it holds something else.
+    static func reason(for error: DecodingError) -> String {
+        switch error {
+        case .dataCorrupted(let context) where context.codingPath.isEmpty:
+            Self.invalidJSON(context.underlyingError)
+        case .keyNotFound(_, let context):
+            // Only an entry's paths is required.
+            "entry \(Self.entryNumber(context.codingPath)) needs paths, and testTargets or testFiles"
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            Self.expectation(at: context.codingPath)
+        @unknown default:
+            "it isn't a map of paths to tests"
+        }
+    }
+
+    /// "not valid JSON", and where, when the platform's decoder says so in
+    /// its underlying error: Foundation does on macOS, as "Unexpected
+    /// character '}' around line 1, column 13.", and gives no underlying
+    /// error on Linux.
+    static func invalidJSON(_ underlying: (any Error)?) -> String {
+        let position = underlying.flatMap { error in
+            (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String
+        }
+        return position.map { "not valid JSON: \($0)" } ?? "not valid JSON"
+    }
+
+    /// What the map must hold at `path`, where it holds a value of another
+    /// type, or null.
+    static func expectation(at path: [any CodingKey]) -> String {
+        guard let key = path.first?.stringValue else {
+            return #"it must be a JSON object, such as {"entries": []}"#
+        }
+        guard key == File.CodingKeys.entries.rawValue else {
+            return "\(key) must be a list of strings"
+        }
+        guard path.count > 1 else {
+            return "entries must be a list of objects"
+        }
+        let entry = "entry \(Self.entryNumber(path))"
+        guard path.count > 2 else {
+            return "\(entry) must be an object"
+        }
+        return "\(entry): \(path[2].stringValue) must be a list of strings"
+    }
+
+    /// The number, from 1, of the entry that `path` leads into, as the map's
+    /// other messages count them: `entries`, then the entry's index.
+    static func entryNumber(_ path: [any CodingKey]) -> Int {
+        (path.dropFirst().first?.intValue ?? 0) + 1
     }
 
     /// `names` as a sentence lists them: `a, b and c`.
@@ -157,6 +216,38 @@ public struct TestMap: Equatable, Sendable {
         !self.matches(of: Paths.normalize(path)).isEmpty
     }
 
+    /// The paths of the entries and of `unaffectedPaths`, as the map writes
+    /// them, that match none of `files`, paths relative to the directory
+    /// `top` as git lists them; nil when every one matches one (row 77).
+    /// Such a path never applies, so a typo in it, or a folder renamed
+    /// later, would go unnoticed.
+    public func unmatchedPaths(among files: [String], relativeTo top: String) -> [String]? {
+        let topNames = PathPattern.names(of: Paths.normalize(top))
+        let patterns = self.entries.flatMap(\.patterns) + self.unaffectedPaths
+        let unmatched = patterns.filter { pattern in
+            !pattern.matchesAny(of: files, below: topNames)
+        }
+        let texts = unmatched.map(\.text).reduce(into: [String]()) { texts, text in
+            if !texts.contains(text) {
+                texts.append(text)
+            }
+        }
+        return texts.isEmpty ? nil : texts
+    }
+
+    /// True when the map has paths to check: an entry, or `unaffectedPaths`.
+    public var hasPaths: Bool {
+        !self.entries.isEmpty || !self.unaffectedPaths.isEmpty
+    }
+
+    /// True when a pattern of `unaffectedPaths` matches `path`, an absolute,
+    /// normalized path (row 76).
+    public func isUnaffected(_ path: String) -> Bool {
+        self.unaffectedPaths.contains { pattern in
+            pattern.matches(path)
+        }
+    }
+
     /// The name of the file a package declares its map in.
     public static let fileName = ".affected-tests.json"
 
@@ -166,6 +257,9 @@ public struct TestMap: Equatable, Sendable {
     public let entries: [Entry]
     /// The classes the map names as XCTest test cases (row 71).
     public let xcTestCases: XCTestCases
+    /// The paths of files that no target owns and that affect no tests: a
+    /// change to one is left out, with no warning (row 76).
+    public let unaffectedPaths: [PathPattern]
 }
 
 
@@ -206,6 +300,37 @@ public struct PathPattern: Equatable, Sendable {
         Self.matches(ArraySlice(self.names), ArraySlice(Self.names(of: path)))
     }
 
+    /// True when the pattern matches one of `files`, paths relative to the
+    /// directory whose names are `top`, as git lists them, or when it lies
+    /// outside `top`, where it can't tell (row 77). Splits only the files
+    /// below the pattern's names before its first wildcard, which a check of
+    /// 60,000 files needs.
+    func matchesAny(of files: [String], below top: [String]) -> Bool {
+        guard self.names.starts(with: top) else {
+            return true
+        }
+        let rest = self.names.dropFirst(top.count)
+        let literal = rest.prefix { name in
+            !Self.isWildcard(name)
+        }
+        let wildcards = rest.dropFirst(literal.count)
+        let prefix = literal.joined(separator: "/")
+        return files.contains { file in
+            let inside: Substring
+            if prefix.isEmpty {
+                inside = Substring(file)
+            } else if file == prefix {
+                inside = ""
+            } else if file.hasPrefix(prefix + "/") {
+                inside = file.dropFirst(prefix.count + 1)
+            } else {
+                return false
+            }
+            let names = inside.split(separator: "/").map(String.init)
+            return Self.matches(wildcards, ArraySlice(names))
+        }
+    }
+
     /// The pattern as written.
     public let text: String
     /// The names of the absolute pattern, its literal part normalized.
@@ -236,15 +361,18 @@ extension TestMap {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.entries = try container.decodeIfPresent([FileEntry].self, forKey: .entries)
             self.xcTestCases = try container.decodeIfPresent([String].self, forKey: .xcTestCases)
+            self.unaffectedPaths = try container.decodeIfPresent([String].self, forKey: .unaffectedPaths)
         }
 
         enum CodingKeys: String, CodingKey {
             case entries
             case xcTestCases
+            case unaffectedPaths
         }
 
         let entries: [FileEntry]?
         let xcTestCases: [String]?
+        let unaffectedPaths: [String]?
     }
 
     /// Any key a JSON object holds, to tell the keys the map doesn't know.
@@ -316,7 +444,7 @@ extension TestMap {
         /// matches any characters and `?` one.
         func testTargets(matching pattern: String) throws -> [Test] {
             let targets = self.model.targets.filter { target in
-                target.kind == .test && PathPattern.matches(name: target.name, ArraySlice(pattern))
+                target.kind == .test && PathPattern.matches(name: target.name, pattern)
             }
             guard !targets.isEmpty else {
                 throw TestMapError("\"\(pattern)\" matches no test target")
@@ -394,13 +522,19 @@ extension PathPattern {
         case (_?, nil):
             false
         case (let first?, let name?):
-            Self.matches(name: name, ArraySlice(first)) && Self.matches(pattern.dropFirst(), path.dropFirst())
+            Self.matches(name: name, first) && Self.matches(pattern.dropFirst(), path.dropFirst())
         }
     }
 
-    /// True when `pattern`, one name of a pattern, matches all of `name`.
-    static func matches(name: String, _ pattern: ArraySlice<Character>) -> Bool {
-        Self.matches(ArraySlice(name), pattern)
+    /// True when `pattern`, one name of a pattern, matches all of `name`. A
+    /// name without a wildcard, as most of a path's are, is compared as it
+    /// is, which with splitting each file once took the check of four paths
+    /// against 60,000 files from 1.8 s to 0.6 s (row 77).
+    static func matches(name: String, _ pattern: String) -> Bool {
+        guard Self.isWildcard(pattern) else {
+            return name == pattern
+        }
+        return Self.matches(ArraySlice(name), ArraySlice(pattern))
     }
 
     /// True when `pattern` matches all of `characters`.

@@ -48,6 +48,64 @@ import Testing
         #expect(s.swiftTestArguments.isEmpty)
     }
 
+    /// The map decides what a change selects, so a change to it, a deleted
+    /// map included, runs everything, as one to the manifest does (row 78).
+    @Test func aChangeToTheMapRunsEverything() {
+        let s = self.select(["/pkg/.affected-tests.json"])
+        #expect(s.runAllReason == ".affected-tests.json changed")
+        #expect(s.ignoredFiles.isEmpty)
+        #expect(s.swiftTestArguments.isEmpty)
+        #expect(s.explanation.hasPrefix("Run all tests: .affected-tests.json changed."))
+    }
+
+    /// A file the map declares to affect no tests is left out, without a
+    /// warning, and doesn't run everything with `--run-all-on-unowned`;
+    /// another unowned file still does (row 76).
+    @Test func aFileTheMapDeclaresUnaffectedIsLeftOut() throws {
+        let map = try Self.map(#"{"unaffectedPaths": ["*.md"]}"#)
+        let quiet = self.select(["/pkg/README.md", "/pkg/Sources/Other/Other.swift"], options: SelectorOptions(testMap: map))
+        #expect(quiet.ignoredFiles.isEmpty)
+        #expect(quiet.ignoredFilesWarning == nil)
+        #expect(quiet.filterRegex == #"^FeatureTests\.(?:OtherTests)/"#)
+        let unowned = SelectorOptions(runAllOnUnownedFiles: true, testMap: map)
+        #expect(self.select(["/pkg/README.md"], options: unowned).runsNothing)
+        #expect(self.select(["/pkg/README.md", "/pkg/notes.txt"], options: unowned).runAllReason == "notes.txt belongs to no target")
+    }
+
+    /// An entry's mapping, and a target's ownership, count before
+    /// `unaffectedPaths` (row 76).
+    @Test func aMappedOrOwnedFileIsNotLeftOutByUnaffectedPaths() throws {
+        let map = try Self.map(#"{"entries": [{"paths": ["docs/tested.md"], "testTargets": ["CoreTests"]}], "unaffectedPaths": ["**/*.md", "Tests"]}"#)
+        let mapped = self.select(["/pkg/docs/tested.md"], options: SelectorOptions(testMap: map))
+        #expect(mapped.testTargets.map(\.target) == ["CoreTests"])
+        let owned = self.select(["/pkg/Tests/FeatureTests/Fixtures.swift"], options: SelectorOptions(testMap: map))
+        #expect(owned.testTargets.map(\.target) == ["FeatureTests"])
+    }
+
+    /// The paths are checked against the files git tracks and the changed
+    /// ones, so a deleted file that a path matched still counts (row 77).
+    @Test func checkingPathsReportsThoseThatMatchNoFile() throws {
+        let map = try Self.map(#"{"entries": [{"paths": ["data", "../golden"], "testTargets": ["CoreTests"]}], "unaffectedPaths": ["*.md"]}"#)
+        let selector = Selector(model: Self.model, options: SelectorOptions(testMap: map)) { _ in nil }
+        let selection = selector.select(changedFiles: ["/golden/gone.txt"])
+        let checked = selector.checkingPaths(selection, trackedFiles: ["pkg/README.md"], in: "/", changedFiles: ["/golden/gone.txt"])
+        #expect(checked.unmatchedPaths == ["data"])
+        #expect(checked.testTargets == selection.testTargets)
+        let all = selector.checkingPaths(selection, trackedFiles: ["pkg/README.md", "pkg/data/a.txt"], in: "/", changedFiles: ["/golden/gone.txt"])
+        #expect(all.unmatchedPaths == nil)
+        // A changed file outside the working tree matches nothing of it.
+        let outside = selector.checkingPaths(selection, trackedFiles: ["README.md"], in: "/pkg", changedFiles: ["/golden/gone.txt"])
+        #expect(outside.unmatchedPaths == ["data"])
+    }
+
+    /// Only the package's own map runs everything: a file of the same name
+    /// elsewhere is any other file (row 78).
+    @Test func aMapOutsideThePackageRootIsAnyOtherFile() {
+        let s = self.select(["/pkg/Tests/.affected-tests.json", "/other/.affected-tests.json"])
+        #expect(s.runAllReason == nil)
+        #expect(s.ignoredFiles == ["Tests/.affected-tests.json", "../other/.affected-tests.json"])
+    }
+
     @Test func unownedFilesAreIgnoredByDefault() {
         let s = self.select(["/pkg/README.md"])
         #expect(s.runsNothing)
@@ -272,7 +330,9 @@ import Testing
         ])
     }
 
-    @Test func aTestFileWithAHelperThatTheMapNamesRunsTheWholeTarget() throws {
+    /// The map names the file for its tests, and the file didn't change, so
+    /// its helper doesn't widen what it runs (row 79).
+    @Test func aTestFileWithAHelperThatTheMapNamesRunsItsOwnTests() throws {
         let shared = "/pkg/Tests/FeatureTests/SharedTests.swift"
         let model = Self.model(addingSource: shared, toTarget: "FeatureTests")
         let files = Self.files.merging([shared: Self.sharedTests]) { _, new in
@@ -282,8 +342,9 @@ import Testing
         let map = try TestMap(json: Data(json.utf8), model: model, boundary: "/")
         let s = self.select(["/pkg/data/a.txt"], options: SelectorOptions(testMap: map), model: model, files: files)
         #expect(s.testTargets.map(\.target) == ["FeatureTests"])
-        #expect(s.testTargets[0].all)
-        #expect(s.testTargets[0].reasons == ["data/a.txt changed, which .affected-tests.json maps with \"data\" to Tests/FeatureTests/SharedTests.swift, a test file with helpers; running the whole target"])
+        #expect(!s.testTargets[0].all)
+        #expect(s.testTargets[0].types == ["SharedTests"])
+        #expect(s.testTargets[0].reasons == ["Tests/FeatureTests/SharedTests.swift: data/a.txt changed, which .affected-tests.json maps with \"data\" to it"])
     }
 
     @Test func aTestFileTheMapNamesThatCannotBeReadRunsTheWholeTarget() throws {
@@ -356,7 +417,7 @@ import Testing
     @Test func optionsDefaultToTheManifestsAndIgnoringUnownedFiles() {
         let options = SelectorOptions()
         #expect(!options.runAllOnUnownedFiles)
-        #expect(options.runAllFiles == ["Package.swift", "Package.resolved"])
+        #expect(options.runAllFiles == ["Package.swift", "Package.resolved", ".affected-tests.json"])
     }
 
     @Test func selectorReadsTestFilesFromDiskByDefault() throws {

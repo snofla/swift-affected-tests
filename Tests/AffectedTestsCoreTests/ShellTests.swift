@@ -54,6 +54,17 @@ import Testing
         #expect(changed.map(Paths.normalize) == [repository.path(of: "committed.txt")])
     }
 
+    /// The files git tracks, relative to its top level, which the map's paths
+    /// are checked against: not the untracked one (row 77).
+    @Test func trackedFilesListsWhatGitTracks() throws {
+        let repository = try Self.repository()
+        defer {
+            repository.remove()
+        }
+        let tracked = try Git.trackedFiles(inTopLevel: Git.topLevel(of: repository.path))
+        #expect(tracked.sorted() == ["committed.txt", "uncommitted.txt"])
+    }
+
     @Test func changedFilesCanAddUncommittedAndUntrackedFilesOnce() throws {
         let repository = try Self.repository()
         defer {

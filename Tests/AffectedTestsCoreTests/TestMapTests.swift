@@ -69,7 +69,16 @@ import Testing
     }
 
     @Test(arguments: [
-        ("not json", "it isn't a map of paths to tests"),
+        ("not json", "not valid JSON"),
+        ("", "not valid JSON"),
+        ("[]", #"it must be a JSON object, such as {"entries": []}"#),
+        (#"{"entries": 5}"#, "entries must be a list of objects"),
+        (#"{"entries": [5]}"#, "entry 1 must be an object"),
+        (#"{"entries": [{"paths": "data", "testTargets": ["CoreTests"]}]}"#, "entry 1: paths must be a list of strings"),
+        (#"{"entries": [{"paths": ["data", 3], "testTargets": ["CoreTests"]}]}"#, "entry 1: paths must be a list of strings"),
+        (#"{"entries": [{"paths": null, "testTargets": ["CoreTests"]}]}"#, "entry 1: paths must be a list of strings"),
+        (#"{"entries": [{"paths": ["data"], "testFiles": "Tests"}]}"#, "entry 1: testFiles must be a list of strings"),
+        (#"{"entries": [{"paths": ["data"], "testTargets": ["CoreTests"]}, {"testTargets": ["CoreTests"]}]}"#, "entry 2 needs paths, and testTargets or testFiles"),
         (#"{"entries": [{"paths": [], "testTargets": ["CoreTests"]}]}"#, "entry 1 needs paths, and testTargets or testFiles"),
         (#"{"entries": [{"paths": ["data"], "testTargets": []}]}"#, "entry 1 needs paths, and testTargets or testFiles"),
         (#"{"entries": [{"paths": ["data"], "testTargets": ["Core"]}]}"#, "\"Core\" matches no test target"),
@@ -79,11 +88,15 @@ import Testing
         (#"{"entries": [{"paths": ["data"], "testFiles": ["../pkg2/Tests/A.swift"]}]}"#, "the path \"../pkg2/Tests/A.swift\" leads out of /repo/pkg"),
         (#"{"entries": [{"paths": ["data"], "testFiles": ["Tests/FeatureTests/*.json"]}]}"#, "\"Tests/FeatureTests/*.json\" matches no Swift file of a test target"),
         (#"{"entries": [{"paths": ["data"], "testTargets": ["Tests/*"]}]}"#, "\"Tests/*\" matches no test target"),
-        (#"{"entrys": [{"paths": ["data"], "testTargets": ["CoreTests"]}]}"#, "the map holds the unknown key \"entrys\"; its keys are entries and xcTestCases"),
+        (#"{"entrys": [{"paths": ["data"], "testTargets": ["CoreTests"]}]}"#, "the map holds the unknown key \"entrys\"; its keys are entries, unaffectedPaths and xcTestCases"),
+        (#"{"unaffectedPaths": "*.md"}"#, "unaffectedPaths must be a list of strings"),
+        (#"{"unaffectedPaths": ["/etc"]}"#, "the path \"/etc\" isn't relative to the package"),
+        (#"{"unaffectedPaths": ["../../x"]}"#, "the path \"../../x\" leads out of /repo"),
         (#"{"entries": [{"paths": ["data"], "testTarget": ["CoreTests"]}]}"#, "an entry holds the unknown key \"testTarget\"; its keys are paths, testTargets and testFiles"),
         (#"{"xcTestCases": ["Kit.BaseCase"]}"#, "xcTestCases: \"Kit.BaseCase\" is no class name"),
         (#"{"xcTestCases": [""]}"#, "xcTestCases: \"\" is no class name"),
-        (#"{"xcTestCases": "BaseCase"}"#, "it isn't a map of paths to tests"),
+        (#"{"xcTestCases": "BaseCase"}"#, "xcTestCases must be a list of strings"),
+        (#"{"xcTestCases": [null]}"#, "xcTestCases must be a list of strings"),
     ])
     func aMapThatCannotBeReadSaysWhy(json: String, reason: String) {
         #expect {
@@ -91,6 +104,92 @@ import Testing
         } throws: { error in
             (error as? TestMapError)?.description.hasPrefix(".affected-tests.json: \(reason)") == true
         }
+    }
+
+    /// A file that isn't JSON says so, and no more on Linux, whose decoder
+    /// gives no position; on macOS it says where, as the decoder does
+    /// (row 81).
+    @Test func aFileThatIsNotJSONSaysSoAndWhereThePlatformKnows() {
+        let error = #expect(throws: TestMapError.self) {
+            try self.map(#"{"entries":[}"#)
+        }
+        #if os(Linux)
+        #expect(error?.description == ".affected-tests.json: not valid JSON")
+        #else
+        #expect(error?.description.hasPrefix(".affected-tests.json: not valid JSON: ") == true)
+        #endif
+    }
+
+    /// An entry is numbered from 1 by its index in the coding path, and a
+    /// path that holds none, which no decoder gives, names the first (row 81).
+    @Test func anEntryIsNumberedByItsIndexInThePath() {
+        struct Key: CodingKey {
+            init(stringValue: String) {
+                self.stringValue = stringValue
+                self.intValue = nil
+            }
+
+            init(intValue: Int) {
+                self.stringValue = "Index \(intValue)"
+                self.intValue = intValue
+            }
+
+            let stringValue: String
+            let intValue: Int?
+        }
+        #expect(TestMap.entryNumber([Key(stringValue: "entries"), Key(intValue: 2)]) == 3)
+        #expect(TestMap.entryNumber([Key(stringValue: "entries")]) == 1)
+    }
+
+    /// The position comes from the decoder's underlying error, where there
+    /// is one (row 81).
+    @Test func thePositionOfInvalidJSONIsTheUnderlyingErrorsDescription() {
+        let underlying = NSError(
+            domain: NSCocoaErrorDomain,
+            code: 3840,
+            userInfo: [NSDebugDescriptionErrorKey: "Unexpected character '}' around line 1, column 13."]
+        )
+        #expect(TestMap.invalidJSON(underlying) == "not valid JSON: Unexpected character '}' around line 1, column 13.")
+        #expect(TestMap.invalidJSON(NSError(domain: NSCocoaErrorDomain, code: 3840)) == "not valid JSON")
+        #expect(TestMap.invalidJSON(nil) == "not valid JSON")
+    }
+
+    /// A path of an entry or of `unaffectedPaths` that matches none of the
+    /// files is reported once, as the map writes it (row 77).
+    @Test func aMapReportsThePathsThatMatchNoFile() throws {
+        let map = try self.map("""
+            {"entries": [
+                {"paths": ["data", "../dta/**"], "testTargets": ["CoreTests"]},
+                {"paths": ["../dta/**", "../golden/*.txt"], "testTargets": ["CoreTests"]}
+            ], "unaffectedPaths": ["*.md", "docs"]}
+            """)
+        let files = ["pkg/data/a.txt", "golden/b.txt", "pkg/README.md"]
+        #expect(map.unmatchedPaths(among: files, relativeTo: "/repo") == ["../dta/**", "docs"])
+        #expect(map.unmatchedPaths(among: files + ["dta/x", "pkg/docs/guide.md"], relativeTo: "/repo") == nil)
+        #expect(map.unmatchedPaths(among: ["pkg/data"], relativeTo: "/repo")?.contains("data") == false)
+        // A path outside the directory the files are relative to can't be
+        // told, so it isn't reported.
+        #expect(map.unmatchedPaths(among: [], relativeTo: "/repo/pkg/data/sub") == nil)
+        #expect(map.hasPaths)
+        #expect(try self.map(#"{"unaffectedPaths": ["*.md"]}"#).hasPaths)
+        #expect(!(try self.map(#"{"xcTestCases": ["BaseCase"]}"#).hasPaths))
+        #expect(TestMap.empty.unmatchedPaths(among: [], relativeTo: "/repo") == nil)
+    }
+
+    /// `unaffectedPaths` names files that affect no tests, in paths as an
+    /// entry writes them (row 76).
+    @Test func aMapReadsThePathsThatAffectNoTests() throws {
+        let map = try self.map(#"{"unaffectedPaths": ["*.md", "../.github"]}"#)
+        #expect(map.entries.isEmpty)
+        #expect(map.unaffectedPaths == [
+            try PathPattern("*.md", root: "/repo/pkg", boundary: "/repo"),
+            try PathPattern("../.github", root: "/repo/pkg", boundary: "/repo"),
+        ])
+        #expect(map.isUnaffected("/repo/pkg/README.md"))
+        #expect(map.isUnaffected("/repo/.github/workflows/ci.yml"))
+        #expect(!map.isUnaffected("/repo/pkg/data/expected.txt"))
+        #expect(!TestMap.empty.isUnaffected("/repo/pkg/README.md"))
+        #expect(TestMap.empty.unaffectedPaths.isEmpty)
     }
 
     /// `xcTestCases` names XCTest test cases, beside the entries or alone

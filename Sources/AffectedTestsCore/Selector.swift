@@ -75,6 +75,11 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             // A file the package's map names belongs to the tests it maps
             // it to, whether or not a target owns it.
             return mapped
+        case (nil, nil) where self.options.testMap.isUnaffected(file):
+            // A file the map declares to affect no tests is left out, as
+            // build output is: no warning, and it doesn't run everything
+            // with --run-all-on-unowned (row 76).
+            return changes
         case (nil, nil) where self.options.runAllOnUnownedFiles && Paths.isInside(file, self.model.root):
             // Keeps the reason of an earlier file that runs everything.
             let reason = changes.runAllReason ?? "\(relative) belongs to no target"
@@ -243,6 +248,31 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         )
     }
 
+    /// `selection` with the paths of the map that match none of
+    /// `trackedFiles`, the files git tracks, relative to `top`, the top level
+    /// of its working tree, and none of `changedFiles`, absolute paths that
+    /// hold the change's untracked and deleted files (row 77). Lists files,
+    /// so only the outputs that show the report ask for it.
+    public func checkingPaths(_ selection: Selection, trackedFiles: [String], in top: String, changedFiles: [String]) -> Selection {
+        let base = Paths.normalize(top)
+        let changed = changedFiles.map { file in
+            Paths.relative(Paths.normalize(file), to: base)
+        }
+        let files = trackedFiles + changed.filter { file in
+            !file.hasPrefix("../")
+        }
+        return Selection(
+            runAllReason: selection.runAllReason,
+            changedModules: selection.changedModules,
+            affectedModules: selection.affectedModules,
+            testTargets: selection.testTargets,
+            ignoredFiles: selection.ignoredFiles,
+            testDeclarations: selection.testDeclarations,
+            unusedXCTestCases: selection.unusedXCTestCases,
+            unmatchedPaths: self.options.testMap.unmatchedPaths(among: files, relativeTo: base)
+        )
+    }
+
     /// The names in the map's `xcTestCases` that match no class, superclass
     /// or extension that `facts` hold, or nil when every one does.
     func unusedXCTestCases(in facts: [SourceFacts]) -> [String]? {
@@ -300,7 +330,11 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
 
     /// The selection with what the package's map gives a changed file: the
     /// whole target, or a test file's tests, or the whole target when that
-    /// file declares a helper or can't be read.
+    /// file declares no tests or can't be read. A test file that declares
+    /// helpers beside its tests runs its own tests, unlike a changed one:
+    /// the file didn't change, the map names it for its tests, and tests in
+    /// other files that reach the mapped paths through its helper need an
+    /// entry of their own (row 79).
     func including(_ mapping: Mapping, in selection: Selection.TestTargetSelection) -> Selection.TestTargetSelection {
         let reason = "\(mapping.changedFile) changed, which \(TestMap.fileName) maps with \"\(mapping.pattern)\" to"
         guard let file = mapping.test.file else {
@@ -310,9 +344,8 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         guard let facts = self.readFile(file) else {
             return selection.runningAll(because: "\(reason) \(relative), which can't be read; running the whole target")
         }
-        let kind = facts.declaresTests ? "a test file with helpers" : "a helper"
-        guard !facts.isHelper else {
-            return selection.runningAll(because: "\(reason) \(relative), \(kind)\(Self.xcTestHint(facts)); running the whole target")
+        guard facts.declaresTests else {
+            return selection.runningAll(because: "\(reason) \(relative), a helper\(Self.xcTestHint(facts)); running the whole target")
         }
         return selection.including(facts, from: relative, reason: "\(reason) it")
     }
@@ -405,7 +438,7 @@ extension Selector where Scanner == TokenScanner {
 public struct SelectorOptions: Sendable {
     public init(
         runAllOnUnownedFiles: Bool = false,
-        runAllFiles: [String] = ["Package.swift", "Package.resolved"],
+        runAllFiles: [String] = ["Package.swift", "Package.resolved", TestMap.fileName],
         testMap: TestMap = .empty
     ) {
         self.runAllOnUnownedFiles = runAllOnUnownedFiles
@@ -415,7 +448,9 @@ public struct SelectorOptions: Sendable {
 
     /// When true, a changed file that belongs to no target runs everything.
     public let runAllOnUnownedFiles: Bool
-    /// Files (relative to the package root) whose change always runs everything.
+    /// Files (relative to the package root) whose change always runs
+    /// everything: the manifest, the resolved versions and the package's
+    /// map, which decides what a change selects (row 78).
     public let runAllFiles: [String]
     /// The tests that paths affect beyond what the targets show, from the
     /// package's `.affected-tests.json`.
@@ -474,7 +509,8 @@ public struct Selection: Codable, Equatable, Sendable {
         testTargets: [TestTargetSelection],
         ignoredFiles: [String],
         testDeclarations: TestDeclarationCount? = nil,
-        unusedXCTestCases: [String]? = nil
+        unusedXCTestCases: [String]? = nil,
+        unmatchedPaths: [String]? = nil
     ) {
         self.runAllReason = runAllReason
         self.changedModules = changedModules
@@ -483,6 +519,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.ignoredFiles = ignoredFiles
         self.testDeclarations = testDeclarations
         self.unusedXCTestCases = unusedXCTestCases
+        self.unmatchedPaths = unmatchedPaths
     }
 
     /// Set when the whole test suite must run; the reason why.
@@ -493,7 +530,8 @@ public struct Selection: Codable, Equatable, Sendable {
     public let affectedModules: [String]
     /// Test targets with something to run, sorted by name.
     public let testTargets: [TestTargetSelection]
-    /// Changed files that belong to no target and were ignored.
+    /// Changed files that belong to no target and were ignored, but for
+    /// those the map's `unaffectedPaths` names, which are left out.
     public let ignoredFiles: [String]
     /// How many test declarations the selection runs, of the package's;
     /// nil until `Selector.counting(_:)` counts them.
@@ -502,6 +540,11 @@ public struct Selection: Codable, Equatable, Sendable {
     /// or extension of the test targets; nil when every one does, or until
     /// `Selector.counting(_:)` looks (row 71).
     public let unusedXCTestCases: [String]?
+    /// The paths of the map, as it writes them, that match no file git
+    /// tracks and no changed file; nil when every one does, or until
+    /// `Selector.checkingPaths(_:trackedFiles:in:changedFiles:)` looks
+    /// (row 77).
+    public let unmatchedPaths: [String]?
 
     public var runsNothing: Bool {
         self.runAllReason == nil && self.testTargets.isEmpty

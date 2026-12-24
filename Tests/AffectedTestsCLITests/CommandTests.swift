@@ -150,6 +150,46 @@ import Testing
         #expect(run.errors == ["warning: no tests selected; 1 changed file belongs to no target and was ignored: README.md"])
     }
 
+    /// In a git repository, --explain and --format json report a path of the
+    /// map that matches no file; outside one, and in the other formats,
+    /// nothing is listed (row 77).
+    @Test func aPathOfTheMapThatMatchesNoFileIsReported() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        try package.write(#"{"entries": [{"paths": ["dta/**", "Sources"], "testTargets": ["CoreTests"]}]}"#, to: ".affected-tests.json")
+        let warning = #"Warning: in .affected-tests.json, the path "dta/**" matches no file"#
+        let outside = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "explain"])
+        #expect(!outside.output.contains(warning))
+        _ = try Shell.run(["git", "init", "-q"], in: package.path)
+        _ = try Shell.run(["git", "add", "."], in: package.path)
+        let explained = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "explain"])
+        #expect(explained.output.last == warning)
+        let json = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "json"])
+        #expect(json.output.joined(separator: "\n").contains(#""unmatchedPaths" : ["#))
+        let args = try Self.run(package, changing: "Sources/Core/Core.swift")
+        #expect(args.errors.isEmpty)
+    }
+
+    /// The warning names an ignored file when other changes select some
+    /// tests too, and leaves out one the map declares to affect no tests
+    /// (row 76).
+    @Test func aChangeToIgnoredFilesBesideOthersWarnsOfThemUnlessTheMapDeclaresThem() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let changes = try package.write("README.md\nnotes.txt\nTests/CoreTests/CoreTests.swift\n", to: "changes.txt")
+        let arguments = ["--model", package.path(of: "model.json"), "--changed-files", changes]
+        let run = try Self.run(arguments)
+        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+        #expect(run.errors == ["warning: 2 changed files belong to no target and were ignored: README.md, notes.txt"])
+        try package.write(#"{"unaffectedPaths": ["*.md"]}"#, to: ".affected-tests.json")
+        let declared = try Self.run(arguments)
+        #expect(declared.errors == ["warning: 1 changed file belongs to no target and was ignored: notes.txt"])
+    }
+
     @Test(arguments: [["--explain"], ["--format", "explain"]])
     func anExplanationListsTheIgnoredFilesInsteadOfAWarning(arguments: [String]) throws {
         let package = try Self.package()
@@ -162,17 +202,6 @@ import Testing
             line.hasPrefix("warning:")
         })
         #expect(lines.contains("Ignored (no target): README.md"))
-    }
-
-    @Test func aChangeThatSelectsSomethingWarnsOfNoIgnoredFile() throws {
-        let package = try Self.package()
-        defer {
-            package.remove()
-        }
-        let changes = try package.write("README.md\nSources/Core/Core.swift\n", to: "changes.txt")
-        let run = try Self.run(["--model", package.path(of: "model.json"), "--changed-files", changes])
-        #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
-        #expect(run.errors.isEmpty)
     }
 
     @Test func aManifestChangeRunsEverything() throws {
@@ -344,7 +373,8 @@ import Testing
         let run = try Self.run(repository, changing: "README.md\ntools/affected/Sources/Core/Core.swift")
         #expect(run.status == 0)
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
-        #expect(run.errors.isEmpty)
+        // The ignored file's warning (row 76), not the list's.
+        #expect(run.errors == ["warning: 1 changed file belongs to no target and was ignored: ../../README.md"])
     }
 
     @Test func aChangedFilesListThatCannotBeReadIsAnError() throws {

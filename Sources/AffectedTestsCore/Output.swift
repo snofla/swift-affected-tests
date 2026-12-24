@@ -34,17 +34,20 @@ extension Selection {
         return alternatives.joined(separator: "|")
     }
 
-    /// A warning when the selection runs nothing and changed files were
-    /// ignored, which names them, or nil (row 61). Nothing selected may then
-    /// mean that the tool doesn't know these files rather than that no test
-    /// depends on them.
+    /// A warning that names the changed files the selection ignored, or nil
+    /// when there are none, or when every test runs anyway (rows 61 and 76).
+    /// A test that reads such a file isn't selected, whether or not other
+    /// changes select some tests; when they select none, the warning says
+    /// that too, since nothing selected may then mean that the tool doesn't
+    /// know these files rather than that no test depends on them.
     public var ignoredFilesWarning: String? {
-        guard self.runsNothing, !self.ignoredFiles.isEmpty else {
+        guard self.runAllReason == nil, !self.ignoredFiles.isEmpty else {
             return nil
         }
         let count = self.ignoredFiles.count
         let files = count == 1 ? "1 changed file belongs to no target and was" : "\(count) changed files belong to no target and were"
-        return "warning: no tests selected; \(files) ignored: \(self.ignoredFilesList)"
+        let nothing = self.runsNothing ? "no tests selected; " : ""
+        return "warning: \(nothing)\(files) ignored: \(self.ignoredFilesList)"
     }
 
     /// A human-readable explanation.
@@ -66,7 +69,7 @@ extension Selection {
             Self.line("Affected through dependencies", listing: dependents),
         ]
         let targets = self.testTargets.flatMap(\.explanation)
-        let footer = [self.ignoredFilesLine, self.unusedXCTestCasesLine]
+        let footer = [self.ignoredFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine]
         let lines = header.compactMap { $0 } + targets + footer.compactMap { $0 }
         return lines.joined(separator: "\n")
     }
@@ -108,6 +111,16 @@ extension Selection {
             return nil
         }
         return "Ignored (no target): \(self.ignoredFilesList)"
+    }
+
+    /// The warning that paths of the map match no file, or nil when every
+    /// one matches one (row 77).
+    var unmatchedPathsLine: String? {
+        self.unmatchedPaths.map { paths in
+            let quoted = paths.map { "\"\($0)\"" }.joined(separator: ", ")
+            let subject = paths.count == 1 ? "the path \(quoted) matches" : "the paths \(quoted) match"
+            return "Warning: in .affected-tests.json, \(subject) no file"
+        }
     }
 
     /// The warning that names in the map's `xcTestCases` match nothing, or
