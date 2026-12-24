@@ -20,7 +20,7 @@ import Testing
         let unknown = try Self.run(["--help", "json"])
         #expect(unknown.status == 1)
         #expect(unknown.output.isEmpty)
-        #expect(unknown.errors == [#"error: unknown help topic "json"; the topics are map, cases and model"#])
+        #expect(unknown.errors == [#"error: unknown help topic "json"; the topics are map, cases, model and ci"#])
     }
 
     @Test func aWrongArgumentIsReportedAsAnError() throws {

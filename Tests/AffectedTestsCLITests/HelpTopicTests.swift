@@ -23,7 +23,7 @@ import Testing
     }
 
     @Test func theTopicsAreListedInOrder() {
-        #expect(HelpTopic.names == "map, cases and model")
+        #expect(HelpTopic.names == "map, cases, model and ci")
     }
 
     /// The text of a file at the package's root.
