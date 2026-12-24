@@ -184,7 +184,7 @@ Where an import says too little, the tool selects more:
 
 | Change | Result |
 |---|---|
-| `Package.swift`, `Package@swift-*.swift`, `Package.resolved` | run **everything** |
+| `Package.swift`, `Package@swift-*.swift`, `Package.resolved`, [`.affected-tests.json`](#declaring-what-a-path-affects) | run **everything** |
 | Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase`, or `func test…()` that XCTest runs: no parameters, not `static`, in a test case or an extension of one) | run the **whole test target**; when a class inherits a base class from another file, or an extension is in a file of its own, name it in the map's [`xcTestCases`](#declaring-what-a-path-affects) |
 | Test file that also declares a helper: a top-level function, variable, type or extension that holds no tests and isn't `private` or `fileprivate` | run the **whole test target**, as another file's tests may call it |
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
@@ -229,6 +229,8 @@ themselves:
 - **A mapped file still counts where it is**: a source file in a target also selects that target's
   importers. A mapped file outside every target isn't unowned, so `--run-all-on-unowned` doesn't run
   everything for it.
+- **A change to the map itself runs everything**, as one to `Package.swift` does, and so does
+  deleting it: a change that narrows the map would otherwise run nothing.
 - **A file that can't be read** is an error (exit 1), not an empty map: one that isn't JSON, an entry
   with no paths or no tests, a pattern that matches no test target or no test file, a path out of the
   repository.

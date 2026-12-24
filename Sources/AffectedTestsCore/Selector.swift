@@ -405,7 +405,7 @@ extension Selector where Scanner == TokenScanner {
 public struct SelectorOptions: Sendable {
     public init(
         runAllOnUnownedFiles: Bool = false,
-        runAllFiles: [String] = ["Package.swift", "Package.resolved"],
+        runAllFiles: [String] = ["Package.swift", "Package.resolved", TestMap.fileName],
         testMap: TestMap = .empty
     ) {
         self.runAllOnUnownedFiles = runAllOnUnownedFiles
@@ -415,7 +415,9 @@ public struct SelectorOptions: Sendable {
 
     /// When true, a changed file that belongs to no target runs everything.
     public let runAllOnUnownedFiles: Bool
-    /// Files (relative to the package root) whose change always runs everything.
+    /// Files (relative to the package root) whose change always runs
+    /// everything: the manifest, the resolved versions and the package's
+    /// map, which decides what a change selects (row 78).
     public let runAllFiles: [String]
     /// The tests that paths affect beyond what the targets show, from the
     /// package's `.affected-tests.json`.

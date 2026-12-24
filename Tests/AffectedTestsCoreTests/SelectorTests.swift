@@ -48,6 +48,24 @@ import Testing
         #expect(s.swiftTestArguments.isEmpty)
     }
 
+    /// The map decides what a change selects, so a change to it, a deleted
+    /// map included, runs everything, as one to the manifest does (row 78).
+    @Test func aChangeToTheMapRunsEverything() {
+        let s = self.select(["/pkg/.affected-tests.json"])
+        #expect(s.runAllReason == ".affected-tests.json changed")
+        #expect(s.ignoredFiles.isEmpty)
+        #expect(s.swiftTestArguments.isEmpty)
+        #expect(s.explanation.hasPrefix("Run all tests: .affected-tests.json changed."))
+    }
+
+    /// Only the package's own map runs everything: a file of the same name
+    /// elsewhere is any other file (row 78).
+    @Test func aMapOutsideThePackageRootIsAnyOtherFile() {
+        let s = self.select(["/pkg/Tests/.affected-tests.json", "/other/.affected-tests.json"])
+        #expect(s.runAllReason == nil)
+        #expect(s.ignoredFiles == ["Tests/.affected-tests.json", "../other/.affected-tests.json"])
+    }
+
     @Test func unownedFilesAreIgnoredByDefault() {
         let s = self.select(["/pkg/README.md"])
         #expect(s.runsNothing)
@@ -356,7 +374,7 @@ import Testing
     @Test func optionsDefaultToTheManifestsAndIgnoringUnownedFiles() {
         let options = SelectorOptions()
         #expect(!options.runAllOnUnownedFiles)
-        #expect(options.runAllFiles == ["Package.swift", "Package.resolved"])
+        #expect(options.runAllFiles == ["Package.swift", "Package.resolved", ".affected-tests.json"])
     }
 
     @Test func selectorReadsTestFilesFromDiskByDefault() throws {

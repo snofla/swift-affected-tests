@@ -45,6 +45,10 @@ enum HelpTopic: String, CaseIterable, Equatable {
     Both keys may be left out. Any other key is an error, so that a misspelt one can't leave the
     map empty unnoticed; so is a file that isn't JSON, and every error below. An error exits 1.
 
+    A change to .affected-tests.json itself runs every test, as one to Package.swift does, and so
+    does deleting it: the map decides what a change selects, so a change that narrows it would
+    otherwise run nothing.
+
     ENTRIES
       A change to one of an entry's paths runs the tests it names, besides what the changed file's
       own target selects. An entry needs paths, and testTargets or testFiles, or both.
