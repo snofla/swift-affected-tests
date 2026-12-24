@@ -77,6 +77,20 @@ import Testing
         #expect(run.errors.isEmpty)
     }
 
+    /// Row 58's case: a package in `pkg/` of its repository, and a change to
+    /// a file in it and to one at the repository's top level.
+    @Test func ignoredFilesInAndBesideAPackageAreNamedRelativeToIt() throws {
+        let package = try Self.package(in: "pkg")
+        defer {
+            package.remove()
+        }
+        _ = try Shell.run(["git", "init", "-q"], in: package.path)
+        let changes = try package.write("pkg/README.md\nAR.md\n", to: "changes.txt")
+        let run = try Self.run(["--model", package.path(of: "model.json"), "--changed-files", changes])
+        #expect(run.output == ["--skip", ".*"])
+        #expect(run.errors == ["warning: no tests selected; 2 changed files belong to no target and were ignored: README.md, ../AR.md"])
+    }
+
     @Test func aPackagesMapThatLeadsOutOfItsRepositoryIsAnError() throws {
         let package = try Self.package(in: "pkg")
         defer {

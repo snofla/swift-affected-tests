@@ -338,11 +338,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     // MARK: Paths
 
     func relative(_ file: String) -> String {
-        guard Paths.isInside(file, self.model.root), file != self.model.root else {
-            return file
-        }
-        let start = self.model.root.count + 1
-        return String(file.dropFirst(start))
+        Paths.relative(file, to: self.model.root)
     }
 
     public let model: PackageModel
