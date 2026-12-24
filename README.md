@@ -22,7 +22,7 @@ Add the plugin to your package:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/snofla/swift-affected-tests-plugin.git", from: "0.1.1"),
+    .package(url: "https://github.com/snofla/swift-affected-tests-plugin.git", from: "0.2.0"),
 ],
 ```
 
