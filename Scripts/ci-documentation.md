@@ -37,6 +37,10 @@ rule.
 # every change anyway.
 ^Docs/
 
+# Documents for readers, such as Documentation/overview.html (row 69): no
+# target, test or script reads them.
+^Documentation/
+
 ## Not documentation
 # Scripts/coverage.sh reads Scripts/coverage-exclusions.md, and this file
 # decides what CI skips, so every file under Scripts/ is code.
