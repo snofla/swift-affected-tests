@@ -33,9 +33,10 @@ file, on the machine this runs on.
 
     Scripts/coverage.sh [options]
 
-Runs every test with coverage instrumentation (`swift test
---enable-code-coverage`) and prints a table from that run's profile, with the
-exclusions in Scripts/coverage-exclusions.md applied and their reasons shown.
+Runs every test with coverage instrumentation, one test at a time (`swift test
+--enable-code-coverage --no-parallel`), and prints a table from that run's
+profile, with the exclusions in Scripts/coverage-exclusions.md applied and
+their reasons shown.
 Lines, regions and functions must each reach the floor.
 
 Every Swift file under Sources/ and Plugins/ is accounted for: measured, or
@@ -170,7 +171,12 @@ LOG="$SCRATCH/test.log"
 mkdir -p "$SCRATCH"
 
 echo "Running every test with coverage instrumentation on ${LABEL}…"
-swift test --scratch-path "$SCRATCH" ${TRAITS[@]+"${TRAITS[@]}"} --enable-code-coverage > "$LOG" 2>&1 || {
+# One test at a time: tests that run the same code on several threads at
+# once update its counters without atomics, and a lost update can leave a
+# line that ran at 0. In parallel, 13 runs in 80 read 99.9% that way, on a
+# line every run covers; one at a time, none in 70 did, for about a second
+# more (row 67).
+swift test --scratch-path "$SCRATCH" ${TRAITS[@]+"${TRAITS[@]}"} --enable-code-coverage --no-parallel > "$LOG" 2>&1 || {
     # The log stays behind on the machine, which in CI is gone with the run:
     # show the lines that say what failed, and how the run ended.
     {
