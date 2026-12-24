@@ -30,6 +30,20 @@ public protocol ImportScanning: SourceParsing {
 /// Finds the tests a file declares, and the top-level types they are in.
 public protocol TestDeclarationScanning: SourceParsing {
     static func testDeclarations(in source: ParsedSource) -> TestDeclarations
+
+    /// The tests the file declares, where `xcTestCases` names the classes
+    /// that are XCTest test cases beyond what the file shows (row 71). A
+    /// scanner that doesn't read XCTest's tests needn't implement it.
+    static func testDeclarations(in source: ParsedSource, xcTestCases: XCTestCases) -> TestDeclarations
+}
+
+
+extension TestDeclarationScanning {
+    /// The tests the file declares, as `testDeclarations(in:)` finds them,
+    /// whatever `xcTestCases` names.
+    public static func testDeclarations(in source: ParsedSource, xcTestCases: XCTestCases) -> TestDeclarations {
+        Self.testDeclarations(in: source)
+    }
 }
 
 
@@ -40,26 +54,39 @@ public protocol SourceScanning: ImportScanning, TestDeclarationScanning {}
 extension SourceScanning {
     /// The facts of `source`, every kind found in the one parse of it.
     public static func scan(_ source: String) -> SourceFacts {
+        Self.scan(source, xcTestCases: .none)
+    }
+
+    /// The facts of `source`, where `xcTestCases` names the classes that are
+    /// XCTest test cases (row 71).
+    public static func scan(_ source: String, xcTestCases: XCTestCases) -> SourceFacts {
         let parsed = Self.parse(source)
-        let declarations = Self.testDeclarations(in: parsed)
+        let declarations = Self.testDeclarations(in: parsed, xcTestCases: xcTestCases)
         return SourceFacts(
             imports: Self.imports(in: parsed),
             topLevelTypes: declarations.topLevelTypes,
             freeTestFunctions: declarations.freeTestFunctions,
             declaresTests: declarations.declaresTests,
             declaresHelpers: declarations.declaresHelpers,
-            testCounts: declarations.testCounts
+            testCounts: declarations.testCounts,
+            xcTestTypes: declarations.xcTestTypes
         )
     }
 
     /// The facts of the file at `path`, or nil when it can't be read, as for
     /// a deleted file.
     public static func scan(fileAt path: String) -> SourceFacts? {
+        Self.scan(fileAt: path, xcTestCases: .none)
+    }
+
+    /// The facts of the file at `path`, where `xcTestCases` names the
+    /// classes that are XCTest test cases, or nil when it can't be read.
+    public static func scan(fileAt path: String, xcTestCases: XCTestCases) -> SourceFacts? {
         guard let data = FileManager.default.contents(atPath: path) else {
             return nil
         }
         let source = String(decoding: data, as: UTF8.self)
-        return Self.scan(source)
+        return Self.scan(source, xcTestCases: xcTestCases)
     }
 }
 
@@ -72,13 +99,15 @@ public struct TestDeclarations: Equatable, Sendable {
         freeTestFunctions: [String],
         declaresTests: Bool,
         declaresHelpers: Bool = false,
-        testCounts: [String: Int] = [:]
+        testCounts: [String: Int] = [:],
+        xcTestTypes: [XCTestType] = []
     ) {
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
         self.declaresTests = declaresTests
         self.declaresHelpers = declaresHelpers
         self.testCounts = testCounts
+        self.xcTestTypes = xcTestTypes
     }
 
     /// Names of top-level types declared or extended in the file
@@ -86,7 +115,8 @@ public struct TestDeclarations: Equatable, Sendable {
     public let topLevelTypes: [String]
     /// Names of top-level functions marked `@Test` (Swift Testing free functions).
     public let freeTestFunctions: [String]
-    /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
+    /// True when the file appears to declare tests: `@Test`, `@Suite`,
+    /// `XCTestCase`, a test case, or a method XCTest runs in one.
     public let declaresTests: Bool
     /// True when the file declares, at its top level, something another
     /// file can use that is no test: a function, a variable, a type or an
@@ -95,10 +125,13 @@ public struct TestDeclarations: Equatable, Sendable {
     /// count. Row 60 of TODOs-Archive.md.
     public let declaresHelpers: Bool
     /// How many tests each top-level type that holds some declares in the
-    /// file, nested types' included: functions marked `@Test`, and XCTest's
-    /// `func test…()` with no parameters. A parameterized test counts once.
+    /// file, nested types' included: functions marked `@Test`, and the
+    /// methods XCTest runs in a test case. A parameterized test counts once.
     /// Row 63 of TODOs-Archive.md.
     public let testCounts: [String: Int]
+    /// The top-level classes that inherit a type, and the top-level
+    /// extensions, with what `XCTestCases` decided about each (row 71).
+    public let xcTestTypes: [XCTestType]
 }
 
 
@@ -110,7 +143,8 @@ public struct SourceFacts: Equatable, Sendable {
         freeTestFunctions: [String],
         declaresTests: Bool,
         declaresHelpers: Bool = false,
-        testCounts: [String: Int] = [:]
+        testCounts: [String: Int] = [:],
+        xcTestTypes: [XCTestType] = []
     ) {
         self.imports = imports
         self.topLevelTypes = topLevelTypes
@@ -118,6 +152,7 @@ public struct SourceFacts: Equatable, Sendable {
         self.declaresTests = declaresTests
         self.declaresHelpers = declaresHelpers
         self.testCounts = testCounts
+        self.xcTestTypes = xcTestTypes
     }
 
     /// Modules named in `import` statements (including `@testable import`).
@@ -127,7 +162,7 @@ public struct SourceFacts: Equatable, Sendable {
     public let topLevelTypes: [String]
     /// Names of top-level functions marked `@Test` (Swift Testing free functions).
     public let freeTestFunctions: [String]
-    /// True when the file appears to declare tests (`@Test`, `@Suite`, `XCTestCase`, `func test…`).
+    /// True when the file appears to declare tests, as `TestDeclarations.declaresTests` says.
     public let declaresTests: Bool
     /// True when the file declares, at its top level, something another
     /// file can use that is no test, as `TestDeclarations.declaresHelpers`
@@ -136,6 +171,9 @@ public struct SourceFacts: Equatable, Sendable {
     /// How many tests each top-level type declares in the file, as
     /// `TestDeclarations.testCounts` says.
     public let testCounts: [String: Int]
+    /// The classes and extensions XCTest may run methods of, as
+    /// `TestDeclarations.xcTestTypes` says.
+    public let xcTestTypes: [XCTestType]
 
     /// True when a change to the file may change tests in other files of its
     /// target: it declares no tests, or it declares helpers beside them.

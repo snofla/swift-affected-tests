@@ -4,8 +4,8 @@ import Foundation
 struct Options: Equatable {
     /// What the arguments ask for.
     enum Request: Equatable {
-        /// Print the usage.
-        case help
+        /// Print the usage, or a topic's text when one is given.
+        case help(HelpTopic?)
         /// Print the version.
         case version
         /// Select tests with these options.
@@ -35,12 +35,16 @@ struct Options: Equatable {
     }
 
     /// What `arguments` ask for: the usage whenever `-h` or `--help` is among
-    /// them, whatever else they hold, then the version whenever `--version`
-    /// is, or else the options they give. Throws at the first argument that is
+    /// them, whatever else they hold, or the topic the word after it names,
+    /// then the version whenever `--version` is, or else the options they
+    /// give. Throws at an unknown topic, or at the first argument that is
     /// wrong.
     static func parse(_ arguments: [String]) throws -> Request {
-        guard !arguments.contains("-h"), !arguments.contains("--help") else {
-            return .help
+        let help = arguments.firstIndex { argument in
+            argument == "-h" || argument == "--help"
+        }
+        if let help {
+            return .help(try Self.topic(after: arguments[(help + 1)...]))
         }
         guard !arguments.contains("--version") else {
             return .version
@@ -127,6 +131,18 @@ struct Options: Equatable {
     let scanner: String
 
     /// The scanners the tool is built with.
+    /// The topic that the first of `arguments`, the words after `--help`,
+    /// names, or nil when there is none or it is an option.
+    static func topic(after arguments: ArraySlice<String>) throws -> HelpTopic? {
+        guard let word = arguments.first, !word.hasPrefix("-") else {
+            return nil
+        }
+        guard let topic = HelpTopic(rawValue: word) else {
+            throw CommandError("unknown help topic \"\(word)\"; the topics are \(HelpTopic.names)")
+        }
+        return topic
+    }
+
     #if SyntaxScanner
     static let builtInScanners = ["syntax", "token"]
     #else
@@ -172,7 +188,14 @@ struct Options: Equatable {
 
     OTHER
       --version                 Print the version.
-      -h, --help                Print this usage.
+      -h, --help [<topic>]      Print this usage, or a topic below.
+
+    HELP TOPICS
+      --help map                .affected-tests.json: the tests a path affects, and the XCTest test
+                                cases the files don't show.
+      --help cases              The cases the files don't settle, which run more tests than needed,
+                                and how to resolve each.
+      --help model              The formats of the file --model reads.
 
     EXIT CODES
       0 success, 1 error, 3 (only with --format regex) nothing to run.

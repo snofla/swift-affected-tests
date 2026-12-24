@@ -13,8 +13,8 @@ public enum Command {
     public static func run(_ arguments: [String], console: Console) -> Int32 {
         do {
             switch try Options.parse(arguments) {
-            case .help:
-                console.write(Options.usage)
+            case .help(let topic):
+                console.write(topic?.text ?? Options.usage)
                 return 0
             case .version:
                 console.write(Version.current)

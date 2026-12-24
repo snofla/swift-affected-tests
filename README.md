@@ -127,6 +127,8 @@ In the JSON:
 - `swiftTestArguments` holds what `--format args` prints.
 - `testDeclarations` is the count, as `{"selected": 739, "total": 1013}`.
 - `ignoredFiles` lists the changed files no target owns.
+- `unusedXCTestCases`, present only when there are any, lists the names in the map's `xcTestCases`
+  that match no class, superclass or extension of the test targets.
 
 Only `--format json`, `--format explain` and `--explain` count the test declarations, since that
 reads every test file.
@@ -178,7 +180,7 @@ Where an import says too little, the tool selects more:
 | Change | Result |
 |---|---|
 | `Package.swift`, `Package@swift-*.swift`, `Package.resolved` | run **everything** |
-| Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase`, or `func test…()` that XCTest runs: no parameters, not `static`, in a class or an extension) | run the **whole test target** |
+| Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase`, or `func test…()` that XCTest runs: no parameters, not `static`, in a test case or an extension of one) | run the **whole test target**; when a class inherits a base class from another file, or an extension is in a file of its own, name it in the map's [`xcTestCases`](#declaring-what-a-path-affects) |
 | Test file that also declares a helper: a top-level function, variable, type or extension that holds no tests and isn't `private` or `fileprivate` | run the **whole test target**, as another file's tests may call it |
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
 | Test helper file, or test file with a helper, that imports an affected module | run the **whole test target** |
@@ -232,6 +234,10 @@ With `--explain`, each reason names the pattern that matched:
 Tests/KitTests/OutputTests.swift: ../golden/cases/hard.stdout changed, which .affected-tests.json maps with "../golden/**/*.stdout" to it
 ```
 
+The map also names XCTest test cases that a file doesn't show, in `"xcTestCases": ["BaseTestCase"]`.
+`affected-tests --help map` describes the whole file, `xcTestCases` included, and
+[Documentation/map.md](Documentation/map.md) holds the same text.
+
 ## Options
 
 | Option | What it does |
@@ -248,6 +254,7 @@ Tests/KitTests/OutputTests.swift: ../golden/cases/hard.stdout changed, which .af
 | `--explain` | Also write the explanation on standard error. |
 | `--version` | Print the version. |
 | `-h`, `--help` | Print the usage. |
+| `--help map`, `--help cases`, `--help model` | Print a topic: [the map](Documentation/map.md), [the hard cases](Documentation/cases.md), [the `--model` formats](Documentation/model.md). |
 
 The exit status is 0 for success, 1 for an error, and 3 when `--format regex` has nothing to run.
 
@@ -395,6 +402,9 @@ Add `--disable-default-traits` to the build for a tool without swift-syntax, and
 - **SwiftPM only.** Xcode projects and workspaces are not supported in this version.
 - **Swift scanning is syntactic.** The scanner reads each file on its own, with no types resolved
   (see [Scanners](#scanners)). When it finds no test names, the tool runs the whole test target.
+- **Hard cases**, where a file says too little and the tool runs more tests than it needs, such as
+  an XCTest base class in another file: `affected-tests --help cases` lists each, with how to
+  resolve and check it, and [Documentation/cases.md](Documentation/cases.md) holds the same text.
 
 Ideas for the next version: local path-dependency packages, and Xcode projects
 (`xcodebuild -only-testing`).
@@ -430,8 +440,8 @@ measured through the plugin with Swift 6.2.4 on Linux, where `--skip .*` ran no 
 ## Development
 
 ```sh
-swift test             # 213 Swift Testing tests
-swift test --disable-default-traits    # 214: the tool without SyntaxScanner
+swift test             # 241 Swift Testing tests
+swift test --disable-default-traits    # 242: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```

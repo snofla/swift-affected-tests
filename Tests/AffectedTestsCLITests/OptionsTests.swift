@@ -70,7 +70,28 @@ import Testing
         ["--base", "--help"],
     ])
     func helpWinsOverEveryOtherArgument(arguments: [String]) throws {
-        #expect(try Options.parse(arguments) == .help)
+        #expect(try Options.parse(arguments) == .help(nil))
+    }
+
+    /// The word after `--help` names a topic, unless it is an option (row 71).
+    @Test(arguments: HelpTopic.allCases)
+    func theWordAfterHelpNamesATopic(topic: HelpTopic) throws {
+        #expect(try Options.parse(["--help", topic.rawValue]) == .help(topic))
+        #expect(try Options.parse(["--base", "main", "-h", topic.rawValue, "--unknown"]) == .help(topic))
+        #expect(try Options.parse([topic.rawValue, "--help"]) == .help(nil))
+    }
+
+    @Test func anUnknownHelpTopicIsAnError() {
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse(["--help", "json"])
+        }
+        #expect(error?.description == #"unknown help topic "json"; the topics are map, cases and model"#)
+    }
+
+    @Test func theUsageListsEveryHelpTopic() {
+        for topic in HelpTopic.allCases {
+            #expect(Options.usage.contains("  --help \(topic.rawValue)  "), "\(topic)")
+        }
     }
 
     @Test(arguments: [
@@ -81,7 +102,7 @@ import Testing
     ])
     func versionWinsOverEveryArgumentButHelp(arguments: [String]) throws {
         #expect(try Options.parse(arguments) == .version)
-        #expect(try Options.parse(arguments + ["--help"]) == .help)
+        #expect(try Options.parse(arguments + ["--help"]) == .help(nil))
     }
 
     @Test func anOptionWithoutItsValueIsAnError() {

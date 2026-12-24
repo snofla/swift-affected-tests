@@ -66,7 +66,7 @@ extension Selection {
             Self.line("Affected through dependencies", listing: dependents),
         ]
         let targets = self.testTargets.flatMap(\.explanation)
-        let footer = [self.ignoredFilesLine]
+        let footer = [self.ignoredFilesLine, self.unusedXCTestCasesLine]
         let lines = header.compactMap { $0 } + targets + footer.compactMap { $0 }
         return lines.joined(separator: "\n")
     }
@@ -108,6 +108,16 @@ extension Selection {
             return nil
         }
         return "Ignored (no target): \(self.ignoredFilesList)"
+    }
+
+    /// The warning that names in the map's `xcTestCases` match nothing, or
+    /// nil when every one matches (row 71).
+    var unusedXCTestCasesLine: String? {
+        self.unusedXCTestCases.map { names in
+            let quoted = names.map { "\"\($0)\"" }.joined(separator: ", ")
+            let verb = names.count == 1 ? "matches" : "match"
+            return "Warning: in .affected-tests.json's xcTestCases, \(quoted) \(verb) no class or extension in the test targets"
+        }
     }
 
     /// The ignored files, up to ten of them, and how many more there are.

@@ -1,0 +1,88 @@
+# Cases the files don't settle
+
+`affected-tests --help cases` prints this: the cases where the tool runs more tests than it needs, and how to resolve each. Through the plugin, `swift package affected-tests --help cases` prints the same. A test keeps this copy equal to what the tool prints.
+
+```text
+CASES THE FILES DON'T SETTLE
+
+The tool reads each Swift file on its own, with no types resolved. Where a file says too little,
+it selects more, never less: the case is safe, but runs more tests than it needs. Each case says
+what --explain shows, why, how to resolve it, and how to check that it is resolved.
+
+To check, give the tool the file that changed, as git names it, and read what it selects:
+
+  echo Tests/KitTests/OutputTests.swift | affected-tests --changed-files - --format explain
+
+A BASE CLASS IN ANOTHER FILE
+  Shows     Tests/KitTests/OutputTests.swift: helper file changed; its test…() methods in
+            OutputTests run as tests only if .affected-tests.json's xcTestCases names
+            OutputTests or its superclass, BaseTestCase
+  Why       class OutputTests: BaseTestCase is a test case if BaseTestCase inherits XCTestCase,
+            which another file declares, or a plain class whose methods are named test…. The
+            file is taken for a helper's, and its whole target runs.
+  Resolve   Name the base class in .affected-tests.json: "xcTestCases": ["BaseTestCase"]. Or
+            name the test cases, which also covers their extensions in files of their own:
+            "xcTestCases": ["*Tests"].
+  Check     A change to the file selects OutputTests, and a change to a module it imports
+            selects it with the module's other importers.
+
+AN EXTENSION IN A FILE OF ITS OWN
+  Shows     Tests/KitTests/OutputTests+Errors.swift: helper file changed; its test…() methods
+            in OutputTests run as tests only if .affected-tests.json's xcTestCases names
+            OutputTests
+  Why       extension OutputTests { func testError() {} } adds tests only if OutputTests is a
+            test case, which another file declares.
+  Resolve   Name the class in xcTestCases, or a pattern that matches it: "*Tests". Naming its
+            base class isn't enough, since the extension's file doesn't show it.
+  Check     A change to the file selects OutputTests.
+
+A HELPER IN A TEST FILE
+  Shows     Tests/KitTests/OutputTests.swift: test file with helpers changed
+  Why       A top-level function, variable, type or extension that holds no tests, and isn't
+            private or fileprivate, may be called by other files' tests, so the file's change
+            runs its whole target.
+  Resolve   Make it private or fileprivate when only its file uses it. Or move it to a file of
+            helpers: a change to that file still runs the whole target, but a change to the
+            test file then selects only its tests.
+  Check     A change to the test file selects its suites.
+
+A FUNCTION NAMED test… THAT ISN'T A TEST
+  Shows     …: helper file changed
+  Why       XCTest runs a test case's test…() methods by their names, so a test…() method in a
+            class that inherits something, or in an extension, may be a test. Swift Testing's
+            tests are marked @Test, whatever their names; a free func testParse() without
+            @Test is a helper.
+  Resolve   Mark Swift Testing's tests @Test. Name XCTest's test cases in xcTestCases.
+  Check     A change to the file selects its suites.
+
+A TEST THAT RUNS A PROGRAM OF THE PACKAGE
+  Shows     Nothing: a change to the program selects no test that runs it.
+  Why       A test that runs an executable, or loads a dynamic library from the build folder,
+            imports neither.
+  Resolve   Declare the target a dependency of the test target, which SwiftPM accepts and
+            which also builds it before the tests:
+            .testTarget(name: "ToolTests", dependencies: ["tool"]). A change that affects it
+            then runs the whole test target. Or map the program's sources in an entry of
+            .affected-tests.json.
+  Check     A change to the program's sources selects ToolTests.
+
+A FILE THAT NO TARGET OWNS
+  Shows     warning: no tests selected; 1 changed file belongs to no target and was ignored:
+            ../golden/hard.stdout
+  Why       Expected output, samples and scripts belong to no target, so no import reaches
+            them.
+  Resolve   Map them to the tests that read them in an entry of .affected-tests.json:
+            { "paths": ["../golden/**"], "testFiles": ["Tests/KitTests/OutputTests.swift"] }.
+            For files inside the package's folder, --run-all-on-unowned runs everything
+            instead.
+  Check     A change to the file selects the tests the entry names.
+
+A FILE WHERE NO TEST NAMES COULD BE FOUND
+  Shows     …: no test containers found, running the whole target
+  Why       The scanner found tests in the file, but no top-level type or free @Test
+            function that a filter can name them by.
+  Resolve   Declare the tests in a top-level suite, class or free @Test function.
+  Check     A change to the file selects its suites.
+
+affected-tests --help map describes .affected-tests.json in full.
+```

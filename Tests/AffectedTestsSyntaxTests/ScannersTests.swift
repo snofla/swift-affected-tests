@@ -221,15 +221,16 @@ import Testing
     }
 
     /// A method XCTest runs: `test…()`, with no parameters, neither
-    /// `static` nor `class`, in a class or an extension (row 70).
+    /// `static` nor `class`, in a test case or an extension of one (rows 70
+    /// and 71).
     @Test(arguments: Scanner.allCases)
     func aMethodXCTestRunsDeclaresATest(scanner: Scanner) {
         let sources = [
-            "class Checks: Base { func testIt() {} }",
-            "extension Checks { func testMore() {} }",
-            "final class Checks: Base { @MainActor override func testIt() async throws {} }",
-            "class Checks: Base { public final func testIt() {} }",
-            "class Checks: Base {\n#if DEBUG\nfunc testDebug() {}\n#endif\n}",
+            "class Checks: XCTestCase { func testIt() {} }",
+            "class Checks: XCTestCase {}\nextension Checks { func testMore() {} }",
+            "final class Checks: XCTestCase { @MainActor override func testIt() async throws {} }",
+            "class Checks: XCTestCase { public final func testIt() {} }",
+            "class Checks: XCTestCase {\n#if DEBUG\nfunc testDebug() {}\n#endif\n}",
         ]
         for source in sources {
             let facts = scanner.scan(source)
@@ -363,6 +364,16 @@ enum Scanner: String, CaseIterable, Sendable {
             TokenScanner.scan(source)
         case .syntax:
             SyntaxScanner.scan(source)
+        }
+    }
+
+    /// The facts of `source`, where `xcTestCases` names XCTest test cases.
+    func scan(_ source: String, xcTestCases: XCTestCases) -> SourceFacts {
+        switch self {
+        case .token:
+            TokenScanner.scan(source, xcTestCases: xcTestCases)
+        case .syntax:
+            SyntaxScanner.scan(source, xcTestCases: xcTestCases)
         }
     }
 

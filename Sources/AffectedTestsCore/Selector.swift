@@ -21,7 +21,10 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     ) {
         self.model = model.normalized()
         self.options = options
-        self.readFile = readFile ?? Scanner.scan(fileAt:)
+        let xcTestCases = options.testMap.xcTestCases
+        self.readFile = readFile ?? { path in
+            Scanner.scan(fileAt: path, xcTestCases: xcTestCases)
+        }
     }
 
     /// - Parameter changedFiles: absolute paths of changed (added, modified, deleted, renamed) files.
@@ -206,17 +209,24 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     // MARK: Counting tests
 
     /// `selection` with the count of the test declarations it runs, of all
-    /// the test targets' (row 63). Reads every Swift file of every test
-    /// target, so only the outputs that show the count ask for it.
+    /// the test targets' (row 63), and the names in the map's `xcTestCases`
+    /// that match no class or extension in them (row 71). Reads every Swift
+    /// file of every test target, so only the outputs that show the count
+    /// ask for it.
     public func counting(_ selection: Selection) -> Selection {
         let testTargets = self.model.targets.filter { target in
             target.kind == .test
         }
-        let counts = testTargets.map { target in
+        let facts = testTargets.map { target in
+            target.sources.filter { file in
+                file.hasSuffix(".swift")
+            }.compactMap(self.readFile)
+        }
+        let counts = zip(testTargets, facts).map { target, facts in
             let selected = selection.testTargets.first { selected in
                 selected.target == target.name
             }
-            return self.testDeclarations(in: target, runningAll: selection.runAllReason != nil, selected: selected)
+            return Self.testDeclarations(in: facts, runningAll: selection.runAllReason != nil, selected: selected)
         }
         let count = Selection.TestDeclarationCount(
             selected: counts.map(\.selected).reduce(0, +),
@@ -228,22 +238,35 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             affectedModules: selection.affectedModules,
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
-            testDeclarations: count
+            testDeclarations: count,
+            unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 })
         )
     }
 
-    /// How many tests `target` declares, and how many of them run: all
-    /// when everything runs, none when `selected` is nil, else those in its
-    /// types, in every file of the target, and its free functions.
-    func testDeclarations(
-        in target: PackageModel.Target,
+    /// The names in the map's `xcTestCases` that match no class, superclass
+    /// or extension that `facts` hold, or nil when every one does.
+    func unusedXCTestCases(in facts: [SourceFacts]) -> [String]? {
+        let types = facts.flatMap(\.xcTestTypes)
+        let names = types.flatMap { type in
+            [type.name] + (type.superclass.map { [$0] } ?? [])
+        }
+        let unused = self.options.testMap.xcTestCases.patterns.filter { pattern in
+            !names.contains { name in
+                XCTestCases([pattern]).pattern(matching: name) != nil
+            }
+        }
+        return unused.isEmpty ? nil : unused
+    }
+
+    /// How many tests a test target declares, in `facts`, those of its
+    /// Swift files, and how many of them run: all when everything runs, none
+    /// when `selected` is nil, else those in its types, in every file of the
+    /// target, and its free functions.
+    static func testDeclarations(
+        in facts: [SourceFacts],
         runningAll: Bool,
         selected: Selection.TestTargetSelection?
     ) -> Selection.TestDeclarationCount {
-        let files = target.sources.filter { file in
-            file.hasSuffix(".swift")
-        }
-        let facts = files.compactMap(self.readFile)
         let total = facts.map(\.testCount).reduce(0, +)
         guard !runningAll, !(selected?.all ?? false) else {
             return Selection.TestDeclarationCount(selected: total, total: total)
@@ -289,7 +312,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         }
         let kind = facts.declaresTests ? "a test file with helpers" : "a helper"
         guard !facts.isHelper else {
-            return selection.runningAll(because: "\(reason) \(relative), \(kind); running the whole target")
+            return selection.runningAll(because: "\(reason) \(relative), \(kind)\(Self.xcTestHint(facts)); running the whole target")
         }
         return selection.including(facts, from: relative, reason: "\(reason) it")
     }
@@ -309,7 +332,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         }
         let kind = facts.declaresTests ? "test file with helpers" : "helper file"
         guard !facts.isHelper else {
-            return selection.runningAll(because: "\(relative): \(kind) changed")
+            return selection.runningAll(because: "\(relative): \(kind) changed\(Self.xcTestHint(facts))")
         }
         return selection.including(facts, from: relative, reason: "test file changed")
     }
@@ -330,9 +353,27 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         guard !facts.isHelper else {
             // Runs the whole target.
             // - A helper importing an affected module may change any test.
-            return selection.runningAll(because: "\(relative): \(kind) imports \(modules)")
+            return selection.runningAll(because: "\(relative): \(kind) imports \(modules)\(Self.xcTestHint(facts))")
         }
         return selection.including(facts, from: relative, reason: "imports \(modules)")
+    }
+
+    /// What the map would need to take a helper's `test…()` methods for
+    /// tests, which narrows what it runs: "; XCTest runs the test…()
+    /// methods of `Type` only if .affected-tests.json's xcTestCases names
+    /// it or its superclass, `Base`", or "" when no class or extension of
+    /// the file has such methods (row 71).
+    static func xcTestHint(_ facts: SourceFacts) -> String {
+        let type = facts.xcTestTypes.first { type in
+            type.testMethods > 0 && !type.isTestCase
+        }
+        guard let type else {
+            return ""
+        }
+        let superclass = type.superclass.map { superclass in
+            " or its superclass, \(superclass)"
+        }
+        return "; its test…() methods in \(type.name) run as tests only if .affected-tests.json's xcTestCases names \(type.name)\(superclass ?? "")"
     }
 
     // MARK: Paths
@@ -432,7 +473,8 @@ public struct Selection: Codable, Equatable, Sendable {
         affectedModules: [String],
         testTargets: [TestTargetSelection],
         ignoredFiles: [String],
-        testDeclarations: TestDeclarationCount? = nil
+        testDeclarations: TestDeclarationCount? = nil,
+        unusedXCTestCases: [String]? = nil
     ) {
         self.runAllReason = runAllReason
         self.changedModules = changedModules
@@ -440,6 +482,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.testTargets = testTargets
         self.ignoredFiles = ignoredFiles
         self.testDeclarations = testDeclarations
+        self.unusedXCTestCases = unusedXCTestCases
     }
 
     /// Set when the whole test suite must run; the reason why.
@@ -455,6 +498,10 @@ public struct Selection: Codable, Equatable, Sendable {
     /// How many test declarations the selection runs, of the package's;
     /// nil until `Selector.counting(_:)` counts them.
     public let testDeclarations: TestDeclarationCount?
+    /// The names in the map's `xcTestCases` that match no class, superclass
+    /// or extension of the test targets; nil when every one does, or until
+    /// `Selector.counting(_:)` looks (row 71).
+    public let unusedXCTestCases: [String]?
 
     public var runsNothing: Bool {
         self.runAllReason == nil && self.testTargets.isEmpty
