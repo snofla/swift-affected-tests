@@ -227,8 +227,17 @@ Other formats:
 - `--format json`: the full selection, with reasons per test target. A `runAllReason`, which is left
   out otherwise, means run all tests; else a `filter` means run those, and `"filter": null`
   means run none.
-  `swiftTestArguments` holds what `--format args` prints.
+  `swiftTestArguments` holds what `--format args` prints. `testDeclarations` counts the tests the
+  selection runs, of all the package's, as `{"selected": 739, "total": 1013}`.
 - `--format explain` / `--explain`: a human-readable explanation (`--explain` writes it to stderr).
+  It starts with the same count, as `Test declarations selected: 739 of 1,013`.
+
+The count shows at a glance what selecting saved. It counts declarations, read from the test files:
+each function marked `@Test`, and each `func test…()` without parameters, as XCTest runs them. So a
+parameterized test counts once, however many arguments it runs with, and a test in a branch of `#if`
+counts whether or not that branch is compiled: on this package, 201 declarations, where Swift
+Testing runs 199 tests, or 200 without the default trait. Only these two formats count, since that
+reads every test file; `args` and `regex` don't.
 
 ### Other inputs
 
@@ -350,8 +359,8 @@ Keep a full test run on `main` (or nightly) as the safety net.
 ## Development
 
 ```sh
-swift test             # 188 Swift Testing tests
-swift test --disable-default-traits    # 189: the tool without SyntaxScanner
+swift test             # 199 Swift Testing tests
+swift test --disable-default-traits    # 200: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```

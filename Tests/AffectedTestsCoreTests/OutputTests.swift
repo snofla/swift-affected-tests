@@ -71,6 +71,23 @@ import Testing
         #expect(Self.selection(ignoredFiles: []).ignoredFilesWarning == nil)
     }
 
+    @Test func explanationCountsTheSelectedTestDeclarations() {
+        let selection = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [], testDeclarations: .init(selected: 739, total: 1_013))
+        #expect(selection.explanation == "No tests affected.\nTest declarations selected: 739 of 1,013")
+    }
+
+    @Test(arguments: [(0, "0"), (999, "999"), (1_000, "1,000"), (1_013, "1,013"), (1_234_567, "1,234,567")])
+    func numbersAreGroupedInThrees(number: Int, text: String) {
+        #expect(Selection.grouped(number) == text)
+    }
+
+    @Test func jsonHoldsTheCountOnlyOnceCounted() throws {
+        let counted = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [], testDeclarations: .init(selected: 2, total: 5))
+        let object = try JSONSerialization.jsonObject(with: Data(counted.json().utf8)) as? [String: Any]
+        #expect(object?["testDeclarations"] as? [String: Int] == ["selected": 2, "total": 5])
+        #expect(try !Self.selection(ignoredFiles: []).json().contains("testDeclarations"))
+    }
+
     @Test func explanationListsTenIgnoredFilesAndCountsTheRest() {
         let ignored = (1...12).map { number in
             "file\(number).md"

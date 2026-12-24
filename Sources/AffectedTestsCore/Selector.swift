@@ -203,6 +203,62 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         return selected.reported
     }
 
+    // MARK: Counting tests
+
+    /// `selection` with the count of the test declarations it runs, of all
+    /// the test targets' (row 63). Reads every Swift file of every test
+    /// target, so only the outputs that show the count ask for it.
+    public func counting(_ selection: Selection) -> Selection {
+        let testTargets = self.model.targets.filter { target in
+            target.kind == .test
+        }
+        let counts = testTargets.map { target in
+            let selected = selection.testTargets.first { selected in
+                selected.target == target.name
+            }
+            return self.testDeclarations(in: target, runningAll: selection.runAllReason != nil, selected: selected)
+        }
+        let count = Selection.TestDeclarationCount(
+            selected: counts.map(\.selected).reduce(0, +),
+            total: counts.map(\.total).reduce(0, +)
+        )
+        return Selection(
+            runAllReason: selection.runAllReason,
+            changedModules: selection.changedModules,
+            affectedModules: selection.affectedModules,
+            testTargets: selection.testTargets,
+            ignoredFiles: selection.ignoredFiles,
+            testDeclarations: count
+        )
+    }
+
+    /// How many tests `target` declares, and how many of them run: all
+    /// when everything runs, none when `selected` is nil, else those in its
+    /// types, in every file of the target, and its free functions.
+    func testDeclarations(
+        in target: PackageModel.Target,
+        runningAll: Bool,
+        selected: Selection.TestTargetSelection?
+    ) -> Selection.TestDeclarationCount {
+        let files = target.sources.filter { file in
+            file.hasSuffix(".swift")
+        }
+        let facts = files.compactMap(self.readFile)
+        let total = facts.map(\.testCount).reduce(0, +)
+        guard !runningAll, !(selected?.all ?? false) else {
+            return Selection.TestDeclarationCount(selected: total, total: total)
+        }
+        let types = selected?.types ?? []
+        let functions = selected?.functions ?? []
+        let inTypes = facts.flatMap { file in
+            types.compactMap { type in
+                file.testCounts[type]
+            }
+        }
+        let free = facts.flatMap(\.freeTestFunctions).filter(functions.contains)
+        return Selection.TestDeclarationCount(selected: inTypes.reduce(free.count, +), total: total)
+    }
+
     /// The affected targets among `target`'s dependencies that its tests can
     /// run as programs of their own, without importing them: a change to
     /// one of them reaches the tests through no import (row 54).
@@ -361,18 +417,33 @@ public struct Selection: Codable, Equatable, Sendable {
         public let reasons: [String]
     }
 
+    /// How many tests the test targets declare, and how many of them a
+    /// selection runs (row 63). Counted from the declarations: a
+    /// parameterized test counts once, however many arguments it runs with.
+    public struct TestDeclarationCount: Codable, Equatable, Sendable {
+        public init(selected: Int, total: Int) {
+            self.selected = selected
+            self.total = total
+        }
+
+        public let selected: Int
+        public let total: Int
+    }
+
     public init(
         runAllReason: String?,
         changedModules: [String],
         affectedModules: [String],
         testTargets: [TestTargetSelection],
-        ignoredFiles: [String]
+        ignoredFiles: [String],
+        testDeclarations: TestDeclarationCount? = nil
     ) {
         self.runAllReason = runAllReason
         self.changedModules = changedModules
         self.affectedModules = affectedModules
         self.testTargets = testTargets
         self.ignoredFiles = ignoredFiles
+        self.testDeclarations = testDeclarations
     }
 
     /// Set when the whole test suite must run; the reason why.
@@ -385,6 +456,9 @@ public struct Selection: Codable, Equatable, Sendable {
     public let testTargets: [TestTargetSelection]
     /// Changed files that belong to no target and were ignored.
     public let ignoredFiles: [String]
+    /// How many test declarations the selection runs, of the package's;
+    /// nil until `Selector.counting(_:)` counts them.
+    public let testDeclarations: TestDeclarationCount?
 
     public var runsNothing: Bool {
         self.runAllReason == nil && self.testTargets.isEmpty
