@@ -300,7 +300,11 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
 
     /// The selection with what the package's map gives a changed file: the
     /// whole target, or a test file's tests, or the whole target when that
-    /// file declares a helper or can't be read.
+    /// file declares no tests or can't be read. A test file that declares
+    /// helpers beside its tests runs its own tests, unlike a changed one:
+    /// the file didn't change, the map names it for its tests, and tests in
+    /// other files that reach the mapped paths through its helper need an
+    /// entry of their own (row 79).
     func including(_ mapping: Mapping, in selection: Selection.TestTargetSelection) -> Selection.TestTargetSelection {
         let reason = "\(mapping.changedFile) changed, which \(TestMap.fileName) maps with \"\(mapping.pattern)\" to"
         guard let file = mapping.test.file else {
@@ -310,9 +314,8 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         guard let facts = self.readFile(file) else {
             return selection.runningAll(because: "\(reason) \(relative), which can't be read; running the whole target")
         }
-        let kind = facts.declaresTests ? "a test file with helpers" : "a helper"
-        guard !facts.isHelper else {
-            return selection.runningAll(because: "\(reason) \(relative), \(kind)\(Self.xcTestHint(facts)); running the whole target")
+        guard facts.declaresTests else {
+            return selection.runningAll(because: "\(reason) \(relative), a helper\(Self.xcTestHint(facts)); running the whole target")
         }
         return selection.including(facts, from: relative, reason: "\(reason) it")
     }

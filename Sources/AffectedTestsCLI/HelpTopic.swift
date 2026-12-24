@@ -64,8 +64,9 @@ enum HelpTopic: String, CaseIterable, Equatable {
                     target.
       testFiles     Paths relative to the package root, inside the package, that match Swift files
                     of test targets: "Tests/KitTests/Output*Tests.swift", or "Tests/KitTests" for
-                    all of them. A test file runs its suites and free tests; a helper file, its
-                    whole target.
+                    all of them. A test file runs its suites and free tests, also when it declares
+                    a helper; tests in other files that reach the paths through that helper need
+                    an entry of their own. A file of helpers alone runs its whole target.
 
       A name in testTargets or testFiles that matches nothing is an error, so that a typo can't
       select nothing. A mapped file outside every target isn't unowned: --run-all-on-unowned

@@ -224,7 +224,9 @@ themselves:
   pattern relative to the package root that stays inside the package, and matches the Swift sources
   of test targets: `Tests/KitTests/Output*Tests.swift`, or `Tests/KitTests` for all of them. A
   pattern that matches nothing is an error, so a typo can't select nothing unnoticed. A test file
-  selects its suites and free tests; a helper file runs its whole target.
+  selects its suites and free tests, also when it declares a helper: the file didn't change, so the
+  helper widens nothing, and tests in other files that reach the paths through it need an entry of
+  their own. A file of helpers alone runs its whole target.
 - **`"testTargets": ["*"]` runs every test target** for the paths of its entry.
 - **A mapped file still counts where it is**: a source file in a target also selects that target's
   importers. A mapped file outside every target isn't unowned, so `--run-all-on-unowned` doesn't run

@@ -290,7 +290,9 @@ import Testing
         ])
     }
 
-    @Test func aTestFileWithAHelperThatTheMapNamesRunsTheWholeTarget() throws {
+    /// The map names the file for its tests, and the file didn't change, so
+    /// its helper doesn't widen what it runs (row 79).
+    @Test func aTestFileWithAHelperThatTheMapNamesRunsItsOwnTests() throws {
         let shared = "/pkg/Tests/FeatureTests/SharedTests.swift"
         let model = Self.model(addingSource: shared, toTarget: "FeatureTests")
         let files = Self.files.merging([shared: Self.sharedTests]) { _, new in
@@ -300,8 +302,9 @@ import Testing
         let map = try TestMap(json: Data(json.utf8), model: model, boundary: "/")
         let s = self.select(["/pkg/data/a.txt"], options: SelectorOptions(testMap: map), model: model, files: files)
         #expect(s.testTargets.map(\.target) == ["FeatureTests"])
-        #expect(s.testTargets[0].all)
-        #expect(s.testTargets[0].reasons == ["data/a.txt changed, which .affected-tests.json maps with \"data\" to Tests/FeatureTests/SharedTests.swift, a test file with helpers; running the whole target"])
+        #expect(!s.testTargets[0].all)
+        #expect(s.testTargets[0].types == ["SharedTests"])
+        #expect(s.testTargets[0].reasons == ["Tests/FeatureTests/SharedTests.swift: data/a.txt changed, which .affected-tests.json maps with \"data\" to it"])
     }
 
     @Test func aTestFileTheMapNamesThatCannotBeReadRunsTheWholeTarget() throws {
