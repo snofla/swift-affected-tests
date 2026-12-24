@@ -5,6 +5,17 @@ measured. The README's [Known limits](README.md#known-limits) say what the tool 
 
 ## Performance
 
+### A first run, and a build
+
+- swift-affected-tests-plugin, from a sample package's clean first `swift package affected-tests`, on
+  Linux with Swift 6.2.4: 8 s, of which 5.5 s is the 52.6 MB download. On GitHub's runners the
+  download took 2.5 s to 3.8 s, on macOS and on Linux. Its CI runs the plugin on macOS and on Linux,
+  x86_64 and arm64, after every change.
+- This package's plugin, from the same clean first run, which builds the tool for debugging, on Linux
+  with 4 cores: 63.7 s with the `SyntaxScanner` trait, 7.9 s without it.
+- The standalone tool, in a clean release build on Linux with 4 cores: 313.4 s with the trait and
+  9.2 s without it; the binary is 38.5 MB with it and 0.9 MB without.
+
 ### Checking the map's paths
 
 `--explain`, `--format explain` and `--format json` check each path of
