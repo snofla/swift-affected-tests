@@ -17,6 +17,10 @@ import Foundation
 /// or out of the package when it is in none. A test file is a pattern too,
 /// which stays inside the package, and a test target's name is one, with
 /// `*` and `?`.
+///
+/// `xcTestCases`, beside `entries`, names the classes that are XCTest test
+/// cases beyond what a file shows, as `XCTestCases` reads them (row 71):
+/// `"xcTestCases": ["BaseTestCase", "*Tests"]`.
 public struct TestMap: Equatable, Sendable {
     /// One entry of the map: the paths it covers, and the tests a change to
     /// one of them selects.
@@ -67,26 +71,65 @@ public struct TestMap: Equatable, Sendable {
         public let file: String?
     }
 
-    public init(entries: [Entry]) {
+    public init(entries: [Entry], xcTestCases: XCTestCases = .none) {
         self.entries = entries
+        self.xcTestCases = xcTestCases
     }
 
     /// The map in `json`, its paths relative to `model`'s root.
     /// - Parameter boundary: the directory no path may lead out of, such as
     ///   the git repository's top level.
-    /// - Throws: `TestMapError` when the JSON isn't a map, a path leads out
-    ///   of `boundary`, or a test pattern matches no test target or test file.
+    /// - Throws: `TestMapError` when the JSON isn't a map, holds a key the
+    ///   map doesn't know, a path leads out of `boundary`, a test pattern
+    ///   matches no test target or test file, or a name in `xcTestCases`
+    ///   is no class name.
     public init(json: Data, model: PackageModel, boundary: String) throws {
         let file: File
         do {
             file = try JSONDecoder().decode(File.self, from: json)
+        } catch let error as TestMapError {
+            throw error
         } catch {
             throw TestMapError("it isn't a map of paths to tests: \(error)")
         }
         let context = Context(model: model.normalized(), boundary: Paths.normalize(boundary))
-        self.entries = try file.entries.enumerated().map { index, entry in
+        self.entries = try (file.entries ?? []).enumerated().map { index, entry in
             try context.entry(entry, number: index + 1)
         }
+        let names = file.xcTestCases ?? []
+        for name in names where !Self.isClassNamePattern(name) {
+            throw TestMapError("xcTestCases: \"\(name)\" is no class name; use letters, digits, _, * and ?, and only the last part of a qualified name")
+        }
+        self.xcTestCases = XCTestCases(names)
+    }
+
+    /// The keys the map's file knows, at its top level and in an entry.
+    static let keys = ["entries", "xcTestCases"]
+    static let entryKeys = ["paths", "testTargets", "testFiles"]
+
+    /// Throws at the first of `found` that `known` doesn't list: a misspelt
+    /// `entries` would otherwise leave the map empty, unnoticed.
+    static func check(_ found: [AnyKey], known: [String], where place: String) throws {
+        let unknown = found.map(\.stringValue).sorted().first { key in
+            !known.contains(key)
+        }
+        if let unknown {
+            throw TestMapError("\(place) holds the unknown key \"\(unknown)\"; its keys are \(Self.listed(known))")
+        }
+    }
+
+    /// `names` as a sentence lists them: `a, b and c`.
+    static func listed(_ names: [String]) -> String {
+        names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    }
+
+    /// True for a pattern of a class's name: letters, digits, `_`, `*` and
+    /// `?`, at least one of them.
+    static func isClassNamePattern(_ name: String) -> Bool {
+        let allowed = name.unicodeScalars.allSatisfy { scalar in
+            "*?".unicodeScalars.contains(scalar) || TokenRules.isNameScalar(scalar)
+        }
+        return !name.isEmpty && allowed
     }
 
     /// The map in the package's `.affected-tests.json`, or an empty map when
@@ -121,6 +164,8 @@ public struct TestMap: Equatable, Sendable {
     public static let empty = TestMap(entries: [])
 
     public let entries: [Entry]
+    /// The classes the map names as XCTest test cases (row 71).
+    public let xcTestCases: XCTestCases
 }
 
 
@@ -186,11 +231,55 @@ public struct TestMapError: Error, Equatable, CustomStringConvertible {
 extension TestMap {
     /// The map as its file spells it.
     struct File: Decodable {
-        let entries: [FileEntry]
+        init(from decoder: any Decoder) throws {
+            try TestMap.check(decoder.container(keyedBy: AnyKey.self).allKeys, known: TestMap.keys, where: "the map")
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.entries = try container.decodeIfPresent([FileEntry].self, forKey: .entries)
+            self.xcTestCases = try container.decodeIfPresent([String].self, forKey: .xcTestCases)
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case entries
+            case xcTestCases
+        }
+
+        let entries: [FileEntry]?
+        let xcTestCases: [String]?
+    }
+
+    /// Any key a JSON object holds, to tell the keys the map doesn't know.
+    struct AnyKey: CodingKey {
+        init(stringValue: String) {
+            self.stringValue = stringValue
+        }
+
+        /// Nil: the map's objects have no integer keys.
+        init?(intValue: Int) {
+            nil
+        }
+
+        let stringValue: String
+        var intValue: Int? {
+            nil
+        }
     }
 
     /// An entry as the file spells it.
     struct FileEntry: Decodable {
+        init(from decoder: any Decoder) throws {
+            try TestMap.check(decoder.container(keyedBy: AnyKey.self).allKeys, known: TestMap.entryKeys, where: "an entry")
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.paths = try container.decode([String].self, forKey: .paths)
+            self.testTargets = try container.decodeIfPresent([String].self, forKey: .testTargets)
+            self.testFiles = try container.decodeIfPresent([String].self, forKey: .testFiles)
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case paths
+            case testTargets
+            case testFiles
+        }
+
         let paths: [String]
         let testTargets: [String]?
         let testFiles: [String]?

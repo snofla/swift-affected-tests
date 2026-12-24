@@ -38,7 +38,9 @@ import Testing
     }
 
     @Test func aTestInBracesBeforeAnyDeclarationBelongsToNone() {
-        let declarations = TokenScanner.topLevelDeclarations(inTokens: TokenScanner.tokenize("{ @Test func a() {} } func helper() {}"))
+        let tokens = TokenScanner.tokenize("{ @Test func a() {} } func helper() {}")
+        let file = TokenScanner.XCTestFile(tokens: tokens, xcTestCases: .none)
+        let declarations = TokenScanner.topLevelDeclarations(inTokens: tokens, file: file)
         let helper = TokenScanner.TopLevelDeclaration(keyword: "func", name: "helper", isPrivate: false, holdsTests: false)
         #expect(declarations == [helper])
     }

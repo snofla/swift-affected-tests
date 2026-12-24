@@ -20,15 +20,21 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     }
 
     public static func testDeclarations(in source: SourceFileSyntax) -> TestDeclarations {
+        Self.testDeclarations(in: source, xcTestCases: .none)
+    }
+
+    public static func testDeclarations(in source: SourceFileSyntax, xcTestCases: XCTestCases) -> TestDeclarations {
         let declarations = Self.topLevelDeclarations(in: source.statements)
+        let file = XCTestFile(declarations: declarations, xcTestCases: xcTestCases)
         let topLevelTypes = declarations.compactMap(Self.typeName(declaredBy:))
         let freeTestFunctions = declarations.compactMap(Self.freeTestFunctionName)
         return TestDeclarations(
             topLevelTypes: Self.removingRepeats(topLevelTypes),
             freeTestFunctions: Self.removingRepeats(freeTestFunctions),
-            declaresTests: Self.declaresTests(Syntax(source)),
-            declaresHelpers: Self.declaresHelpers(declarations),
-            testCounts: Self.testCounts(in: declarations)
+            declaresTests: Self.declaresTests(Syntax(source), in: file),
+            declaresHelpers: Self.declaresHelpers(declarations, in: file),
+            testCounts: Self.testCounts(in: declarations, of: file),
+            xcTestTypes: file.types(Self.xcTestMethodCount(in:))
         )
     }
 
@@ -36,55 +42,75 @@ public struct SyntaxScanner: SourceScanning, Sendable {
 
     /// How many tests each top-level type declares, for the types that
     /// declare some (row 63).
-    static func testCounts(in declarations: [DeclSyntax]) -> [String: Int] {
+    static func testCounts(in declarations: [DeclSyntax], of file: XCTestFile) -> [String: Int] {
         let counts = declarations.compactMap { declaration -> (String, Int)? in
             guard let type = Self.typeName(declaredBy: declaration) else {
                 return nil
             }
-            let count = Self.testCount(in: Syntax(declaration))
+            let count = Self.testCount(in: Syntax(declaration), of: file)
             return count > 0 ? (type, count) : nil
         }
         return Dictionary(counts, uniquingKeysWith: +)
     }
 
     /// How many test functions the node holds: functions marked `@Test`,
-    /// and the methods XCTest runs, as `isXCTestMethod(_:)` says. A function
+    /// and the methods XCTest runs in a test case of `file`. A function
     /// inside a function's body is not counted.
-    static func testCount(in node: Syntax) -> Int {
+    static func testCount(in node: Syntax, of file: XCTestFile) -> Int {
         guard let function = node.as(FunctionDeclSyntax.self) else {
-            let counts = node.children(viewMode: .sourceAccurate).map(Self.testCount(in:))
+            let counts = node.children(viewMode: .sourceAccurate).map { child in
+                Self.testCount(in: child, of: file)
+            }
             return counts.reduce(0, +)
         }
-        return Self.isTest(function.attributes) || Self.isXCTestMethod(function) ? 1 : 0
+        return Self.isTest(function.attributes) || Self.isXCTestMethod(function, in: file) ? 1 : 0
     }
 
-    /// True for a method that XCTest runs: `test…()`, a name that starts
-    /// with `test` and no parameters, neither `static` nor `class`, in a
-    /// class or an extension (row 70). A struct's, an enum's or a protocol's
-    /// `test…()` is a helper's, and so is a free or a local function's
-    /// without `@Test`.
+    /// How many methods the node holds that XCTest would run in a test
+    /// case, as `isXCTestMethod(_:)` says, whether or not it is one.
+    static func xcTestMethodCount(in node: Syntax) -> Int {
+        guard let function = node.as(FunctionDeclSyntax.self) else {
+            return node.children(viewMode: .sourceAccurate).map(Self.xcTestMethodCount(in:)).reduce(0, +)
+        }
+        return Self.isXCTestMethod(function) ? 1 : 0
+    }
+
+    /// True for a method that XCTest runs in a test case of `file`, as
+    /// `XCTestCases` decides (row 71).
+    static func isXCTestMethod(_ function: FunctionDeclSyntax, in file: XCTestFile) -> Bool {
+        guard Self.isXCTestMethod(function), let type = Self.nearestType(of: Syntax(function)) else {
+            return false
+        }
+        return file.isTestCase(type)
+    }
+
+    /// True for a method that XCTest would run in a test case: `test…()`, a
+    /// name that starts with `test` and no parameters, neither `static` nor
+    /// `class`, in a class or an extension (row 70). A struct's, an enum's
+    /// or a protocol's `test…()` is a helper's, and so is a free or a local
+    /// function's without `@Test`.
     static func isXCTestMethod(_ function: FunctionDeclSyntax) -> Bool {
         let named = Self.name(function.name)?.hasPrefix("test") ?? false
         let typeMethod = function.modifiers.contains { modifier in
             ["static", "class"].contains(modifier.name.text)
         }
         let noParameters = function.signature.parameterClause.parameters.isEmpty
-        return named && noParameters && !typeMethod && Self.isInTestCase(Syntax(function))
+        return named && noParameters && !typeMethod && Self.nearestType(of: Syntax(function)) != nil
     }
 
-    /// True when the type whose member the node is, the nearest one around
-    /// it, is a class or an extension; false when a function's, a closure's
-    /// or an accessor's body comes first, or no type.
-    static func isInTestCase(_ node: Syntax) -> Bool {
+    /// The class or extension whose member the node is, the nearest type
+    /// around it; nil when another type, a function's, a closure's or an
+    /// accessor's body comes first, or no type.
+    static func nearestType(of node: Syntax) -> Syntax? {
         guard let parent = node.parent else {
-            return false
+            return nil
         }
         if parent.is(ClassDeclSyntax.self) || parent.is(ExtensionDeclSyntax.self) {
-            return true
+            return parent
         }
         let boundary = parent.isProtocol(DeclGroupSyntax.self) || parent.is(CodeBlockSyntax.self)
             || parent.is(ClosureExprSyntax.self) || parent.is(AccessorBlockSyntax.self)
-        return boundary ? false : Self.isInTestCase(parent)
+        return boundary ? nil : Self.nearestType(of: parent)
     }
 
     // MARK: Declarations
@@ -145,23 +171,29 @@ public struct SyntaxScanner: SourceScanning, Sendable {
 
     /// True when the node, or any node inside it, declares a test: an `@Test`
     /// or `@Suite` attribute, a type that inherits from or extends
-    /// `XCTestCase`, or a method that XCTest runs.
-    static func declaresTests(_ node: Syntax) -> Bool {
-        Self.isTestDeclaration(node) || node.children(viewMode: .sourceAccurate).contains(where: Self.declaresTests)
+    /// `XCTestCase`, a test case of `file`, or a method that XCTest runs in
+    /// one.
+    static func declaresTests(_ node: Syntax, in file: XCTestFile) -> Bool {
+        let inside = node.children(viewMode: .sourceAccurate).contains { child in
+            Self.declaresTests(child, in: file)
+        }
+        return Self.isTestDeclaration(node, in: file) || inside
     }
 
-    /// True when the node itself declares a test, as `declaresTests(_:)`
-    /// lists.
-    static func isTestDeclaration(_ node: Syntax) -> Bool {
+    /// True when the node itself declares a test, as
+    /// `declaresTests(_:in:)` lists.
+    static func isTestDeclaration(_ node: Syntax, in file: XCTestFile) -> Bool {
         switch node.as(SyntaxEnum.self) {
         case .attribute(let attribute):
             ["Test", "Suite"].contains(Self.attributeName(attribute))
         case .inheritedType(let inherited):
             Self.lastName(of: inherited.type) == "XCTestCase"
+        case .classDecl:
+            file.isTestCase(node)
         case .extensionDecl(let type):
             Self.lastName(of: type.extendedType) == "XCTestCase"
         case .functionDecl(let function):
-            Self.isXCTestMethod(function)
+            Self.isXCTestMethod(function, in: file)
         default:
             false
         }
@@ -192,11 +224,13 @@ public struct SyntaxScanner: SourceScanning, Sendable {
 
     /// True when one of a file's top-level declarations is a helper, as
     /// `TestDeclarations.declaresHelpers` says.
-    static func declaresHelpers(_ declarations: [DeclSyntax]) -> Bool {
-        let suites = declarations.filter(Self.holdsTests).compactMap(Self.typeName(declaredBy:))
-        let suiteNames = Set(suites)
+    static func declaresHelpers(_ declarations: [DeclSyntax], in file: XCTestFile) -> Bool {
+        let suites = declarations.filter { declaration in
+            Self.holdsTests(declaration, in: file)
+        }
+        let suiteNames = Set(suites.compactMap(Self.typeName(declaredBy:)))
         return declarations.contains { declaration in
-            Self.isHelper(declaration, besides: suiteNames)
+            Self.isHelper(declaration, besides: suiteNames, in: file)
         }
     }
 
@@ -204,8 +238,8 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     /// that holds no tests: no `import`, no freestanding macro such as
     /// `#warning`, nothing `private` or `fileprivate`, and no extension of
     /// one of `suites`, the file's types that hold tests.
-    static func isHelper(_ declaration: DeclSyntax, besides suites: Set<String>) -> Bool {
-        guard Self.isUsable(declaration), !Self.isPrivate(declaration), !Self.holdsTests(declaration) else {
+    static func isHelper(_ declaration: DeclSyntax, besides suites: Set<String>, in file: XCTestFile) -> Bool {
+        guard Self.isUsable(declaration), !Self.isPrivate(declaration), !Self.holdsTests(declaration, in: file) else {
             return false
         }
         guard let extended = declaration.as(ExtensionDeclSyntax.self) else {
@@ -240,18 +274,21 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         }
     }
 
-    /// True when a declaration holds a test, as `declaresTests(_:)` finds
-    /// one.
-    static func holdsTests(_ declaration: DeclSyntax) -> Bool {
-        Self.containsTests(Syntax(declaration))
+    /// True when a declaration holds a test, as `declaresTests(_:in:)`
+    /// finds one.
+    static func holdsTests(_ declaration: DeclSyntax, in file: XCTestFile) -> Bool {
+        Self.containsTests(Syntax(declaration), in: file)
     }
 
     /// True when the node, or any node inside it, declares a test, as
-    /// `declaresTests(_:)` finds one, but for `extension XCTestCase`: its
+    /// `declaresTests(_:in:)` finds one, but for `extension XCTestCase`: its
     /// members are no tests, and every test case may call them.
-    static func containsTests(_ node: Syntax) -> Bool {
-        let declares = Self.isTestDeclaration(node) && !node.is(ExtensionDeclSyntax.self)
-        return declares || node.children(viewMode: .sourceAccurate).contains(where: Self.containsTests)
+    static func containsTests(_ node: Syntax, in file: XCTestFile) -> Bool {
+        let declares = Self.isTestDeclaration(node, in: file) && !node.is(ExtensionDeclSyntax.self)
+        let inside = node.children(viewMode: .sourceAccurate).contains { child in
+            Self.containsTests(child, in: file)
+        }
+        return declares || inside
     }
 
     // MARK: Names
@@ -305,6 +342,96 @@ public struct SyntaxScanner: SourceScanning, Sendable {
                 return
             }
             kept.append(name)
+        }
+    }
+}
+
+
+extension SyntaxScanner {
+    /// A file's top-level classes that inherit a type and its top-level
+    /// extensions, as XCTest may run their methods, and which of them are
+    /// test cases (row 71).
+    struct XCTestFile {
+        init(declarations: [DeclSyntax], xcTestCases: XCTestCases) {
+            let types = declarations.compactMap(Self.type(declaredBy:))
+            let classes = types.compactMap { type in
+                type.superclass.map { superclass in
+                    (type.name, superclass)
+                }
+            }
+            self.types = types
+            self.classes = Dictionary(classes) { first, _ in
+                first
+            }
+            self.xcTestCases = xcTestCases
+            self.testCases = xcTestCases.testCases(among: self.classes)
+        }
+
+        /// The name and superclass of a declaration that `xcTestTypes`
+        /// lists: a class that inherits a type, or an extension of anything
+        /// but `XCTestCase`; nil for any other.
+        static func type(declaredBy declaration: DeclSyntax) -> (name: String, superclass: String?, node: DeclSyntax)? {
+            if let type = declaration.as(ClassDeclSyntax.self) {
+                guard let superclass = SyntaxScanner.superclass(of: type), let name = SyntaxScanner.name(type.name) else {
+                    return nil
+                }
+                return (name, superclass, declaration)
+            }
+            guard let type = declaration.as(ExtensionDeclSyntax.self), let name = SyntaxScanner.rootName(of: type.extendedType), name != "XCTestCase" else {
+                return nil
+            }
+            return (name, nil, declaration)
+        }
+
+        /// True when `node`, a class or an extension at any depth, is a test
+        /// case.
+        func isTestCase(_ node: Syntax) -> Bool {
+            if let type = node.as(ClassDeclSyntax.self) {
+                guard let superclass = SyntaxScanner.superclass(of: type), let name = SyntaxScanner.name(type.name) else {
+                    return false
+                }
+                return self.testCases.contains(name)
+                    || self.xcTestCases.isTestCase(named: name, inheriting: superclass, given: self.testCases)
+            }
+            guard let type = node.as(ExtensionDeclSyntax.self), let name = SyntaxScanner.rootName(of: type.extendedType) else {
+                return false
+            }
+            return self.xcTestCases.isTestCase(extending: name, given: self.testCases)
+        }
+
+        /// The file's classes and extensions, once each by name, with the
+        /// methods XCTest would run in each, as `count` counts them.
+        func types(_ count: (Syntax) -> Int) -> [XCTestType] {
+            var seen: Set<String> = []
+            let names = self.types.map(\.name).filter { name in
+                seen.insert(name).inserted
+            }
+            return names.map { name in
+                let declared = self.types.filter { type in
+                    type.name == name
+                }
+                let methods = declared.map { type in
+                    count(Syntax(type.node))
+                }
+                let superclass = self.classes[name]
+                let isTestCase = superclass == nil
+                    ? self.xcTestCases.isTestCase(extending: name, given: self.testCases)
+                    : self.testCases.contains(name)
+                return XCTestType(name: name, superclass: superclass, testMethods: methods.reduce(0, +), isTestCase: isTestCase)
+            }
+        }
+
+        let types: [(name: String, superclass: String?, node: DeclSyntax)]
+        let classes: [String: String]
+        let xcTestCases: XCTestCases
+        let testCases: Set<String>
+    }
+
+    /// The first type a class inherits, the last component of its name, or
+    /// nil when it inherits none.
+    static func superclass(of type: ClassDeclSyntax) -> String? {
+        type.inheritanceClause?.inheritedTypes.first.flatMap { inherited in
+            Self.lastName(of: inherited.type)
         }
     }
 }

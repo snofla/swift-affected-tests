@@ -31,26 +31,35 @@ public struct TokenScanner: SourceScanning, Sendable {
     }
 
     public static func testDeclarations(in source: Tokens) -> TestDeclarations {
+        Self.testDeclarations(in: source, xcTestCases: .none)
+    }
+
+    public static func testDeclarations(in source: Tokens, xcTestCases: XCTestCases) -> TestDeclarations {
         let tokens = Array(source.lines.joined())
-        return Self.testDeclarations(inTokens: tokens)
+        return Self.testDeclarations(inTokens: tokens, xcTestCases: xcTestCases)
     }
 
     // MARK: Declarations
 
-    /// The top-level types and the tests that tokens declare.
-    static func testDeclarations(inTokens tokens: [String]) -> TestDeclarations {
+    /// The top-level types and the tests that tokens declare, with the
+    /// classes that `xcTestCases` names as test cases.
+    static func testDeclarations(inTokens tokens: [String], xcTestCases: XCTestCases = .none) -> TestDeclarations {
+        let file = XCTestFile(tokens: tokens, xcTestCases: xcTestCases)
         var topLevelTypes: [String] = []
         var freeTestFunctions: [String] = []
         var declaresTests = false
         var depth = 0
         var pendingTestAttribute = false
-        // The top-level type whose body the tokens are in, its keyword, the
-        // `@Test` that waits for its function there, and the tests each type
-        // declares.
+        // The top-level type whose body the tokens are in, its keyword,
+        // whether it is a test case, the `@Test` that waits for its function
+        // there, the tests each type declares, and the methods XCTest would
+        // run in each class or extension.
         var currentType: String?
         var currentKeyword: String?
+        var currentIsTestCase = false
         var pendingMemberTest = false
         var testCounts: [String: Int] = [:]
+        var testMethods: [String: Int] = [:]
         for index in tokens.indices {
             let token = tokens[index]
             let previous = Self.token(at: index - 1, in: tokens)
@@ -63,6 +72,7 @@ public struct TokenScanner: SourceScanning, Sendable {
                 depth = max(0, depth - 1)
                 currentType = depth == 0 ? nil : currentType
                 currentKeyword = depth == 0 ? nil : currentKeyword
+                currentIsTestCase = depth == 0 ? false : currentIsTestCase
             case "@" where attribute == "Test" && depth == 0:
                 declaresTests = true
                 pendingTestAttribute = true
@@ -79,12 +89,17 @@ public struct TokenScanner: SourceScanning, Sendable {
                 pendingTestAttribute = false
             case "func" where depth > 0:
                 // A function in a type, which is a test when marked `@Test`
-                // or when XCTest runs it.
-                let xcTest = Self.isXCTestMethod(at: index, in: tokens, inTypeDeclaredBy: currentKeyword)
+                // or when XCTest runs it: a method it would run, in a test
+                // case.
+                let method = Self.isXCTestMethod(at: index, in: tokens, inTypeDeclaredBy: currentKeyword)
+                let xcTest = method && currentIsTestCase
                 declaresTests = declaresTests || xcTest
                 let isTest = pendingMemberTest || xcTest
                 if isTest, let type = currentType {
                     testCounts[type, default: 0] += 1
+                }
+                if method, let type = currentType {
+                    testMethods[type, default: 0] += 1
                 }
                 pendingMemberTest = false
             case _ where previous == ".":
@@ -97,6 +112,9 @@ public struct TokenScanner: SourceScanning, Sendable {
                 Self.appendNew(next, to: &topLevelTypes)
                 currentType = next
                 currentKeyword = token
+                currentIsTestCase = file.isTestCase(token, next)
+                // A test case declares tests, with or without methods yet.
+                declaresTests = declaresTests || (token == "class" && currentIsTestCase)
                 pendingTestAttribute = false
             case _ where depth == 0 && TokenRules.typeKeywords.contains(token):
                 // Two type keywords in a row, which name no type.
@@ -109,16 +127,18 @@ public struct TokenScanner: SourceScanning, Sendable {
             topLevelTypes: topLevelTypes,
             freeTestFunctions: freeTestFunctions,
             declaresTests: declaresTests,
-            declaresHelpers: Self.declaresHelpers(inTokens: tokens),
-            testCounts: testCounts
+            declaresHelpers: Self.declaresHelpers(inTokens: tokens, file: file),
+            testCounts: testCounts,
+            xcTestTypes: file.types(testMethods: testMethods)
         )
     }
 
-    /// True when the `func` at `index` declares a method that XCTest runs,
-    /// in a type that `keyword` declares: `test…()`, a name that starts with
-    /// `test` and no parameters, neither `static` nor `class`, in a class or
-    /// an extension (row 70). A struct's, an enum's or a protocol's `test…()`
-    /// is a helper's, and so is a free function's without `@Test`.
+    /// True when the `func` at `index` declares a method that XCTest would
+    /// run, in a type that `keyword` declares: `test…()`, a name that starts
+    /// with `test` and no parameters, neither `static` nor `class`, in a
+    /// class or an extension (row 70). A struct's, an enum's or a protocol's
+    /// `test…()` is a helper's, and so is a free function's without `@Test`.
+    /// It runs only in a test case, as `XCTestCases` decides (row 71).
     static func isXCTestMethod(at index: Int, in tokens: [String], inTypeDeclaredBy keyword: String?) -> Bool {
         let signature = (1...3).map { offset in
             Self.token(at: index + offset, in: tokens)
@@ -126,6 +146,15 @@ public struct TokenScanner: SourceScanning, Sendable {
         let named = signature[0].hasPrefix("test") && signature[1] == "(" && signature[2] == ")"
         let inTestCase = keyword.map(TokenRules.xcTestTypeKeywords.contains) ?? false
         return named && inTestCase && !Self.isTypeMethod(at: index, in: tokens)
+    }
+
+    /// True when the `func` at `index` declares a method XCTest runs in
+    /// `declaration`, a test case of `file`.
+    static func isXCTestMethod(at index: Int, in tokens: [String], inTestCase declaration: TopLevelDeclaration?, of file: XCTestFile) -> Bool {
+        guard let declaration, file.isTestCase(declaration.keyword, declaration.name) else {
+            return false
+        }
+        return Self.isXCTestMethod(at: index, in: tokens, inTypeDeclaredBy: declaration.keyword)
     }
 
     /// True when the modifiers before the `func` at `index` hold `static` or
@@ -196,8 +225,8 @@ public struct TokenScanner: SourceScanning, Sendable {
 
     /// True when tokens declare a helper at the top level, as
     /// `TestDeclarations.declaresHelpers` says.
-    static func declaresHelpers(inTokens tokens: [String]) -> Bool {
-        let declarations = Self.topLevelDeclarations(inTokens: tokens)
+    static func declaresHelpers(inTokens tokens: [String], file: XCTestFile) -> Bool {
+        let declarations = Self.topLevelDeclarations(inTokens: tokens, file: file)
         let suites = declarations.filter(\.holdsTests).map(\.name)
         let suiteNames = Set(suites)
         return declarations.contains { declaration in
@@ -210,7 +239,9 @@ public struct TokenScanner: SourceScanning, Sendable {
     /// modifiers are the top-level tokens since the one before it began: so
     /// `private` and `@Test` count for the next declaration, and a test
     /// inside braces for the last one.
-    static func topLevelDeclarations(inTokens tokens: [String]) -> [TopLevelDeclaration] {
+    /// A class that `file` takes for a test case holds tests, and so does a
+    /// class or an extension that holds a method XCTest runs in it.
+    static func topLevelDeclarations(inTokens tokens: [String], file: XCTestFile) -> [TopLevelDeclaration] {
         var declarations: [TopLevelDeclaration] = []
         var depth = 0
         var marked = false
@@ -230,7 +261,7 @@ public struct TokenScanner: SourceScanning, Sendable {
                 marked = true
             case "@" where marksATest:
                 Self.markLast(&declarations)
-            case "func" where depth > 0 && Self.isXCTestMethod(at: index, in: tokens, inTypeDeclaredBy: declarations.last?.keyword):
+            case "func" where depth > 0 && Self.isXCTestMethod(at: index, in: tokens, inTestCase: declarations.last, of: file):
                 Self.markLast(&declarations)
             case "XCTestCase" where declarations.last?.keyword != "extension" && Self.isInheritedOrExtended(at: index, in: tokens):
                 // A test case, not `extension XCTestCase`, whose members
@@ -244,7 +275,8 @@ public struct TokenScanner: SourceScanning, Sendable {
                 isPrivate = true
             case _ where depth == 0 && TokenRules.declarationKeywords.contains(token) && !TokenRules.declarationKeywords.contains(previous):
                 // Not the `struct` of `import struct Models.User`.
-                let declaration = TopLevelDeclaration(keyword: token, name: next, isPrivate: isPrivate, holdsTests: marked)
+                let testCase = token == "class" && file.isTestCase(token, next)
+                let declaration = TopLevelDeclaration(keyword: token, name: next, isPrivate: isPrivate, holdsTests: marked || testCase)
                 declarations.append(declaration)
                 marked = false
                 isPrivate = false
@@ -656,5 +688,107 @@ extension TokenScanner {
         let name: String
         let isPrivate: Bool
         let holdsTests: Bool
+    }
+}
+
+
+extension TokenScanner {
+    /// A file's top-level classes that inherit a type and its top-level
+    /// extensions, as XCTest may run their methods, and which of them are
+    /// test cases (row 71).
+    struct XCTestFile {
+        init(tokens: [String], xcTestCases: XCTestCases) {
+            var declarations: [(keyword: String, name: String)] = []
+            var classes: [String: String] = [:]
+            var depth = 0
+            for index in tokens.indices {
+                let token = tokens[index]
+                let next = TokenScanner.token(at: index + 1, in: tokens)
+                depth = max(0, depth + (token == "{" ? 1 : 0) - (token == "}" ? 1 : 0))
+                let declares = depth == 0 && TokenRules.xcTestTypeKeywords.contains(token)
+                guard declares, TokenScanner.token(at: index - 1, in: tokens) != ".", TokenScanner.isIdentifier(next) else {
+                    continue
+                }
+                let superclass = TokenScanner.superclass(ofClassAt: index, in: tokens)
+                guard token == "extension" || superclass != nil, next != "XCTestCase" else {
+                    continue
+                }
+                declarations.append((token, next))
+                if let superclass, classes[next] == nil {
+                    classes[next] = superclass
+                }
+            }
+            self.declarations = declarations
+            self.classes = classes
+            self.xcTestCases = xcTestCases
+            self.testCases = xcTestCases.testCases(among: classes)
+        }
+
+        /// True when the type that `keyword` declares or extends, named
+        /// `name`, is a test case.
+        func isTestCase(_ keyword: String, _ name: String) -> Bool {
+            switch keyword {
+            case "class":
+                self.testCases.contains(name)
+            case "extension":
+                self.xcTestCases.isTestCase(extending: name, given: self.testCases)
+            default:
+                false
+            }
+        }
+
+        /// The file's classes and extensions, once each by name, with the
+        /// methods XCTest would run in each, `testMethods`.
+        func types(testMethods: [String: Int]) -> [XCTestType] {
+            var seen: Set<String> = []
+            return self.declarations.compactMap { declaration in
+                guard seen.insert(declaration.name).inserted else {
+                    return nil
+                }
+                let superclass = self.classes[declaration.name]
+                let isTestCase = superclass == nil
+                    ? self.isTestCase("extension", declaration.name)
+                    : self.isTestCase("class", declaration.name)
+                return XCTestType(
+                    name: declaration.name,
+                    superclass: superclass,
+                    testMethods: testMethods[declaration.name] ?? 0,
+                    isTestCase: isTestCase
+                )
+            }
+        }
+
+        let declarations: [(keyword: String, name: String)]
+        /// The classes that inherit a type, by name, with the first type each
+        /// inherits.
+        let classes: [String: String]
+        let xcTestCases: XCTestCases
+        let testCases: Set<String>
+    }
+
+    /// The first type that the class whose `class` is at `index` inherits,
+    /// the last component of its name: `Base` for `class A: Base`,
+    /// `class A<T>: Kit.Base<T>` and `class A: Base, Sendable`. Nil for a
+    /// class that inherits nothing, and for a keyword that declares no class.
+    static func superclass(ofClassAt index: Int, in tokens: [String]) -> String? {
+        guard tokens[index] == "class" else {
+            return nil
+        }
+        var position = index + 2
+        if Self.token(at: position, in: tokens) == "<" {
+            // The class's own generic parameters, which may nest.
+            var depth = 0
+            while position < tokens.count {
+                depth += tokens[position] == "<" ? 1 : (tokens[position] == ">" ? -1 : 0)
+                position += 1
+                if depth == 0 {
+                    break
+                }
+            }
+        }
+        guard Self.token(at: position, in: tokens) == ":" else {
+            return nil
+        }
+        return Self.lastName(in: tokens[(position + 1)...])
     }
 }

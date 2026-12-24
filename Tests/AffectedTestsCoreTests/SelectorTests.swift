@@ -375,6 +375,49 @@ import Testing
         #expect(selection.filterRegex == #"^CoreTests\.(?:core)\("#)
     }
 
+    /// A test case whose base the file doesn't show runs its whole target,
+    /// and the reason names the key that would narrow it (row 71).
+    @Test func aChangedClassWithAnUnknownBaseRunsTheWholeTargetAndSaysWhy() {
+        let helper = "/pkg/Tests/CoreTests/OutputTests.swift"
+        let model = Self.model(addingSource: helper, toTarget: "CoreTests")
+        let files = Self.files.merging([helper: "import Core\nfinal class OutputTests: BaseCase { func testA() {} }\n"]) { _, new in
+            new
+        }
+        let changed = self.select([helper], model: model, files: files)
+        #expect(changed.testTargets[0].all)
+        let hint = "its test…() methods in OutputTests run as tests only if .affected-tests.json's xcTestCases names OutputTests or its superclass, BaseCase"
+        #expect(changed.testTargets[0].reasons == ["Tests/CoreTests/OutputTests.swift: helper file changed; \(hint)"])
+        let importer = self.select(["/pkg/Sources/Core/Core.swift"], model: model, files: files)
+        #expect(importer.testTargets[0].reasons.contains("Tests/CoreTests/OutputTests.swift: helper imports Core; \(hint)"))
+    }
+
+    @Test func aChangedExtensionInAFileOfItsOwnSaysWhichNameWouldNarrowIt() {
+        let helper = "/pkg/Tests/CoreTests/More.swift"
+        let model = Self.model(addingSource: helper, toTarget: "CoreTests")
+        let files = Self.files.merging([helper: "extension OutputTests { func testMore() {} }\n"]) { _, new in
+            new
+        }
+        let s = self.select([helper], model: model, files: files)
+        let hint = "its test…() methods in OutputTests run as tests only if .affected-tests.json's xcTestCases names OutputTests"
+        #expect(s.testTargets[0].reasons == ["Tests/CoreTests/More.swift: helper file changed; \(hint)"])
+    }
+
+    /// The selector reads files with the names the map gives, so a class
+    /// the map names is a test case, and its file runs only its tests.
+    @Test func theMapsXCTestCasesNarrowWhatAChangedTestCaseRuns() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        let test = try directory.write("import XCTest\nfinal class OutputTests: BaseCase { func testA() {} }\n", to: "Tests/CoreTests/OutputTests.swift")
+        let target = PackageModel.Target(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: directory.path(of: "Tests/CoreTests"), sources: [test], dependencies: [])
+        let model = PackageModel(root: directory.path, targets: [target])
+        let options = SelectorOptions(testMap: TestMap(entries: [], xcTestCases: XCTestCases(["BaseCase"])))
+        let selection = Selector(model: model, options: options).select(changedFiles: [test])
+        #expect(selection.filterRegex == #"^CoreTests\.(?:OutputTests)/"#)
+        #expect(Selector(model: model).select(changedFiles: [test]).testTargets[0].all)
+    }
+
     func select(
         _ changed: [String],
         options: SelectorOptions = .init(),

@@ -79,6 +79,11 @@ import Testing
         (#"{"entries": [{"paths": ["data"], "testFiles": ["../pkg2/Tests/A.swift"]}]}"#, "the path \"../pkg2/Tests/A.swift\" leads out of /repo/pkg"),
         (#"{"entries": [{"paths": ["data"], "testFiles": ["Tests/FeatureTests/*.json"]}]}"#, "\"Tests/FeatureTests/*.json\" matches no Swift file of a test target"),
         (#"{"entries": [{"paths": ["data"], "testTargets": ["Tests/*"]}]}"#, "\"Tests/*\" matches no test target"),
+        (#"{"entrys": [{"paths": ["data"], "testTargets": ["CoreTests"]}]}"#, "the map holds the unknown key \"entrys\"; its keys are entries and xcTestCases"),
+        (#"{"entries": [{"paths": ["data"], "testTarget": ["CoreTests"]}]}"#, "an entry holds the unknown key \"testTarget\"; its keys are paths, testTargets and testFiles"),
+        (#"{"xcTestCases": ["Kit.BaseCase"]}"#, "xcTestCases: \"Kit.BaseCase\" is no class name"),
+        (#"{"xcTestCases": [""]}"#, "xcTestCases: \"\" is no class name"),
+        (#"{"xcTestCases": "BaseCase"}"#, "it isn't a map of paths to tests"),
     ])
     func aMapThatCannotBeReadSaysWhy(json: String, reason: String) {
         #expect {
@@ -86,6 +91,25 @@ import Testing
         } throws: { error in
             (error as? TestMapError)?.description.hasPrefix(".affected-tests.json: \(reason)") == true
         }
+    }
+
+    /// `xcTestCases` names XCTest test cases, beside the entries or alone
+    /// (row 71).
+    @Test func aMapReadsTheNamesOfXCTestTestCases() throws {
+        let both = try self.map(#"{"entries": [{"paths": ["data"], "testTargets": ["CoreTests"]}], "xcTestCases": ["BaseCase", "*Tests", "Case_?2"]}"#)
+        #expect(both.xcTestCases == XCTestCases(["BaseCase", "*Tests", "Case_?2"]))
+        #expect(both.entries.count == 1)
+        let alone = try self.map(#"{"xcTestCases": ["BaseCase"]}"#)
+        #expect(alone.entries.isEmpty)
+        #expect(alone.xcTestCases.patterns == ["BaseCase"])
+        #expect(try self.map("{}") == .empty)
+        #expect(TestMap.empty.xcTestCases == .none)
+    }
+
+    /// The map's objects have string keys only.
+    @Test func aKeyOfTheMapIsNoInteger() {
+        #expect(TestMap.AnyKey(intValue: 1) == nil)
+        #expect(TestMap.AnyKey(stringValue: "entries").intValue == nil)
     }
 
     @Test func loadGivesAnEmptyMapForAPackageWithoutOne() throws {

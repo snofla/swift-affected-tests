@@ -34,6 +34,19 @@ import Testing
         #expect(selection.testDeclarations == nil)
     }
 
+    /// A name in the map's `xcTestCases` that matches no class, superclass
+    /// or extension of a test target is reported, since it narrows nothing
+    /// (row 71).
+    @Test func namesInTheMapThatMatchNothingAreReported() {
+        let map = TestMap(entries: [], xcTestCases: XCTestCases(["Legacy*", "XCTestCase", "AddTests", "Missing*", "UI?"]))
+        let selector = Selector(model: Self.model, options: SelectorOptions(testMap: map)) { path in
+            Self.files[path].map(TokenScanner.scan)
+        }
+        let counted = selector.counting(Self.selection([]))
+        #expect(counted.unusedXCTestCases == ["Missing*", "UI?"])
+        #expect(Self.selector.counting(Self.selection([])).unusedXCTestCases == nil)
+    }
+
     static func target(_ name: String, all: Bool = false, types: [String] = [], functions: [String] = []) -> Selection.TestTargetSelection {
         Selection.TestTargetSelection(target: name, moduleName: name, all: all, types: types, functions: functions, reasons: [])
     }

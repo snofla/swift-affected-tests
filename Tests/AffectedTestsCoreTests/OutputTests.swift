@@ -71,6 +71,15 @@ import Testing
         #expect(Self.selection(ignoredFiles: []).ignoredFilesWarning == nil)
     }
 
+    @Test func theExplanationWarnsOfNamesInTheMapThatMatchNothing() throws {
+        let one = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [], unusedXCTestCases: ["Missing*"])
+        #expect(one.explanation.hasSuffix("Warning: in .affected-tests.json's xcTestCases, \"Missing*\" matches no class or extension in the test targets"))
+        let two = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [], unusedXCTestCases: ["A", "B"])
+        #expect(two.explanation.hasSuffix("\"A\", \"B\" match no class or extension in the test targets"))
+        #expect(try two.json().contains("\"unusedXCTestCases\" : [\n    \"A\",\n    \"B\"\n  ]"))
+        #expect(try !Self.selection(ignoredFiles: []).json().contains("unusedXCTestCases"))
+    }
+
     @Test func explanationCountsTheSelectedTestDeclarations() {
         let selection = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [], testDeclarations: .init(selected: 739, total: 1_013))
         #expect(selection.explanation == "No tests affected.\nTest declarations selected: 739 of 1,013")
