@@ -4,6 +4,34 @@ What each release of affected-tests changes, newest first. A release is a tag
 on main, such as `0.1.0`, and its rows are in `TODOs-Archive.md`. AGENTS.md,
 *Releases and versions*, says what a version covers and how a release is made.
 
+## 0.1.4
+
+Clearer output, a `--model` that takes what `swift package describe`
+prints, and a README that starts with what to do. No option, format or exit
+code is removed; the outputs gain a count, a warning and one form for file
+names, and the libraries' API only gains.
+
+- `--explain`, `--format explain` and `--format json` count the test
+  declarations a selection runs, of all the package's: `Test declarations
+  selected: 8 of 209`, and `testDeclarations` in the JSON. A parameterized
+  test counts once (row 63).
+- When nothing is selected and changed files were ignored because no target
+  owns them, the tool warns on standard error and names them; the output
+  and the exit status stay the same (row 61).
+- Every file the outputs name is relative to the package, with `../` for
+  one outside it. A file outside the package was an absolute path before,
+  in `ignoredFiles`, the explanation and its reasons (row 58).
+- `--model` also reads the output of `swift package describe --type json`,
+  and a file of neither format is an error that says what each format found
+  wrong, and where (row 59).
+- No option runs everything for a changed file outside the package:
+  `.affected-tests.json` maps such files, and `"testTargets": ["*"]` there
+  runs every test target (row 55).
+- `Scripts/coverage.sh` runs the tests one at a time, which keeps its lines
+  from reading 99.9% now and then (row 67).
+- The README opens with a quick start, and keeps its measurements in a
+  section of their own (row 68).
+
 ## 0.1.3
 
 What a large package's first runs found: files outside the targets,
