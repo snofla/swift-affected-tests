@@ -280,7 +280,7 @@ a { color: var(--affected); }
   <tr><td>A program or dynamic library a test runs</td><td class="part">if declared a dependency of the test target</td><td class="yes">if declared</td><td>miss</td></tr>
   <tr><td>Other packages in the same repository, by path</td><td class="no">not followed yet</td><td class="part">its paths can be mapped</td><td>miss</td></tr>
   <tr><td>Code no test can link, such as this package's command plugin, which the release workflow runs instead</td><td class="no">no Swift test reaches it</td><td class="no">no test to map it to</td><td>miss</td></tr>
-  <tr><td>A helper whose method is named <code>test…</code> (row 70)</td><td class="no">taken for a test file</td><td class="part">its tests can be mapped</td><td>miss</td></tr>
+  <tr><td>A helper whose method is named <code>test…</code>, or an XCTest class whose base class is in another file (rows 70 and 71)</td><td class="part">a helper: runs its whole target</td><td class="yes">if <code>xcTestCases</code> names the class or its base</td><td>extra run</td></tr>
   <tr><td>A test that imports a module but doesn't use the changed code</td><td class="no">runs anyway</td><td>—</td><td>extra run</td></tr>
   <tr><td>One changed test in a file of many</td><td class="part">the whole file runs</td><td class="part">tests are named by file or target</td><td>extra run</td></tr>
   <tr><td>A change to comments or white space only</td><td class="no">treated as a change (row 62)</td><td>—</td><td>extra run</td></tr>
@@ -312,7 +312,7 @@ a { color: var(--affected); }
   <li><strong>The tool's own figures catch its misses.</strong> A change to the test helper <code>LineScanner.swift</code> selected <em>0 of 209</em> with the reason "test file changed". A test file that selects no tests is a contradiction, and it led to row 70.</li>
 </ul>
 
-<div class="callout"><strong>Row 70, found while writing this.</strong> <code>LineScanner.swift</code> is a helper that <code>SourceScanningTests</code> uses. It has a method <code>testDeclarations(in:)</code>, and both scanners take any function named <code>test…</code> for a test, so the file counted as a test file rather than a helper. A change to it would have run no tests at all, where it should run its whole test target.</div>
+<div class="callout"><strong>Row 70, found while writing this.</strong> <code>LineScanner.swift</code> is a helper that <code>SourceScanningTests</code> uses. It has a method <code>testDeclarations(in:)</code>, and both scanners take any function named <code>test…</code> for a test, so the file counted as a test file rather than a helper. A change to it would have run no tests at all, where it should run its whole test target. Fixed in 0.2.0: a <code>func test…()</code> declares a test only in an XCTest test case (row 70), and the map's <code>xcTestCases</code> names the test cases that a file doesn't show (row 71).</div>
 
 <h2 id="together">7. How the two complement each other</h2>
 <p>Yes, they can be complemented, and they were designed to be. Imports cover code, automatically and without upkeep. The map covers what imports can't see: data, programs and files outside the package. Their results are added, so a mapped file still selects what its target selects. Around them sit two more layers that don't select anything, but catch what the two miss.</p>
@@ -351,8 +351,8 @@ a { color: var(--affected); }
 
 <h3>More pressing: reliability</h3>
 <ol class="ranked">
-  <li><strong>Fix the helper rule</strong> <span class="kind">row 70 · S</span><br>One rule for what declares a test, so that a helper with a method named <code>test…</code> runs its target. A known miss, in both scanners.</li>
-  <li><strong>Audit misses against the full run on main</strong> <span class="kind">new · M</span><br>Replay each merge's selection against that merge's full run, and report failures outside it. It turns the safety net into a measure of reliability.</li>
+  <li><strong>Fix the helper rule</strong> <span class="kind">rows 70 and 71 · done in 0.2.0</span><br>One rule for what declares a test, in both scanners: a helper with a method named <code>test…</code> runs its target, and <code>xcTestCases</code> in the map names the XCTest test cases whose base class is in another file.</li>
+  <li><strong>Audit misses against the full run on main</strong> <span class="kind">new · M</span><br>Replay each merge's selection against that merge's full run, and report failures outside it. It turns the safety net into a measure of reliability. Since row 72, this repository's Linux CI runs the selected tests before the full run on every pull request, so a miss shows there; the replay across merges is still to do.</li>
   <li><strong>List ignored files whenever they occur</strong> <span class="kind">new · S</span><br>Today the warning only fires when nothing is selected. An option, or the JSON, could name every ignored file, so that CI can require each to be mapped or deliberately ignored.</li>
   <li><strong>Follow local path dependencies</strong> <span class="kind">known limit · M</span><br>Another package in the same repository is ignored today. SwiftPM's description of the package names it, so the tool can follow it as it follows targets.</li>
   <li><strong>Learn map entries from a traced run</strong> <span class="kind">new · L</span><br>Record which files each test opens in a full run, and propose the entries, so that the map needs less knowledge and less upkeep. Tracing differs between macOS and Linux, which makes this the largest item.</li>
@@ -377,7 +377,7 @@ a { color: var(--affected); }
   <li><strong>Package:</strong> this repository at <code>main</code> after #73: 36 Swift files, 209 test declarations.</li>
   <li><strong>Merges:</strong> the 73 merge commits on <code>main</code>'s first-parent history. For each, the files changed between its first parent and itself went in as <code>--changed-files</code>, with <code>--format json</code>. Each was replayed on <em>today's</em> package, not the package as it was then, so the figures show what today's tool does with those kinds of change.</li>
   <li><strong>Single files:</strong> each Swift file under <code>Sources/</code>, <code>Tests/</code> and <code>Plugins/</code>, changed alone.</li>
-  <li><strong>The unit is a test declaration:</strong> a function marked <code>@Test</code>, or a <code>func test…()</code> without parameters. A parameterized test counts once, so it is close to, but not the same as, the number of tests Swift Testing runs.</li>
+  <li><strong>The unit is a test declaration:</strong> a function marked <code>@Test</code>, or a <code>func test…()</code> that XCTest runs: no parameters, neither <code>static</code> nor <code>class</code>, in an XCTest test case or an extension of one. A parameterized test counts once, so it is close to, but not the same as, the number of tests Swift Testing runs.</li>
   <li><strong>The large package's figures</strong> come from the Maintainer's report of 22 December 2026, recorded in rows 55 and 63, and weren't measured again here.</li>
 </ul>
 

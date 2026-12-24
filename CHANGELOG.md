@@ -4,6 +4,41 @@ What each release of affected-tests changes, newest first. A release is a tag
 on main, such as `0.1.0`, and its rows are in `TODOs-Archive.md`. AGENTS.md,
 *Releases and versions*, says what a version covers and how a release is made.
 
+## 0.2.0
+
+XCTest test cases that a file doesn't show, named in the map, and help on
+the map, the hard cases, `--model` and CI in the tool itself. A minor
+version, since two things that worked before now exit 1: a map with a key
+the tool doesn't know, and `--help` followed by a word that names no topic.
+The JSON gains a field, and the libraries' API only gains.
+
+- A `func test…()` declares a test only where XCTest runs it: no
+  parameters, neither `static` nor `class`, in an XCTest test case or an
+  extension of one, as the next item says. A free function needs `@Test`, whatever its name, and `@Test` on a line
+  of its own, or with its arguments over several lines, marks the function
+  after it (row 70).
+- `.affected-tests.json` takes `"xcTestCases": [...]`, name patterns with
+  `*` and `?`. A class is an XCTest test case when it inherits
+  `XCTestCase`, a test case of its own file or a class a pattern names, or
+  when a pattern matches its own name; an extension, when it extends a
+  test case of its file or a type a pattern matches. Any other class's or
+  extension's `test…()` methods are a helper's, which runs the whole
+  target, and the reason says which name would narrow it. `--explain`,
+  `--format explain` and `--format json` report the patterns that match
+  nothing, as `unusedXCTestCases` in the JSON (row 71).
+- The map refuses a key it doesn't know, at its top level and in an entry,
+  so that a misspelt one can't leave it empty unnoticed (row 71).
+- `--help map`, `--help cases`, `--help model` and `--help ci` print the
+  map's full reference, the cases the files don't settle and how to resolve
+  each, the formats `--model` reads, and how the tool goes into a CI
+  workflow; `Documentation/` holds the same text (rows 71 and 72). An
+  unknown topic is an error.
+- This repository's Linux CI runs the tests that a pull request affects,
+  through the package's own plugin, before the full run (row 72).
+- `Documentation/overview.html`, a high-level overview of how the tool
+  finds what a change affects, with diagrams, its shortcomings and what
+  would improve it (row 69).
+
 ## 0.1.4
 
 Clearer output, a `--model` that takes what `swift package describe`
