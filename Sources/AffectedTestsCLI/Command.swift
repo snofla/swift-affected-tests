@@ -38,7 +38,8 @@ public enum Command {
         if let listWarning {
             console.writeError(listWarning)
         }
-        let selection = Self.selection(options, model: model, testMap: testMap, changedFiles: changed)
+        let timings = try Self.timings(options)
+        let selection = Self.selection(options, model: model, testMap: testMap, changedFiles: changed, timings: timings)
         if options.explain {
             console.writeError(selection.explanation)
         }
@@ -75,13 +76,47 @@ public enum Command {
     /// The tests that `changedFiles` affect, as the scanner `--scanner` names
     /// finds them, with the package's `testMap`. `Options` only names `syntax` when the tool is built with
     /// the `SyntaxScanner` trait.
-    static func selection(_ options: Options, model: PackageModel, testMap: TestMap, changedFiles: [String]) -> Selection {
+    static func selection(
+        _ options: Options,
+        model: PackageModel,
+        testMap: TestMap,
+        changedFiles: [String],
+        timings: TestTimings? = nil
+    ) -> Selection {
         #if SyntaxScanner
         guard options.scanner == "token" else {
-            return Self.selection(SyntaxScanner.self, options, model: model, testMap: testMap, changedFiles: changedFiles)
+            return Self.selection(SyntaxScanner.self, options, model: model, testMap: testMap, changedFiles: changedFiles, timings: timings)
         }
         #endif
-        return Self.selection(TokenScanner.self, options, model: model, testMap: testMap, changedFiles: changedFiles)
+        return Self.selection(TokenScanner.self, options, model: model, testMap: testMap, changedFiles: changedFiles, timings: timings)
+    }
+
+    /// The timings the `--timings` files hold, together, or nil when none is
+    /// given or the output doesn't show them (row 84). A file that can't be
+    /// read, or that holds no test's time, is an error.
+    static func timings(_ options: Options) throws -> TestTimings? {
+        guard Self.counts(options), !options.timingsPaths.isEmpty else {
+            return nil
+        }
+        let timings = try options.timingsPaths.map { path in
+            guard let data = FileManager.default.contents(atPath: path) else {
+                throw CommandError("cannot read \(path)")
+            }
+            do {
+                return try TestTimings(xUnit: String(decoding: data, as: UTF8.self))
+            } catch {
+                throw CommandError("\(path) holds no test's time: --timings reads a file that `swift test --xunit-output` writes")
+            }
+        }
+        return timings.dropFirst().reduce(timings[0]) { all, more in
+            all.adding(more)
+        }
+    }
+
+    /// True for the outputs that show the count of the test declarations,
+    /// which only they pay for reading every test file (row 63).
+    static func counts(_ options: Options) -> Bool {
+        options.explain || ["explain", "json"].contains(options.format)
     }
 
     /// The tests that `changedFiles` affect, as `scanner` finds them.
@@ -90,18 +125,18 @@ public enum Command {
         _ options: Options,
         model: PackageModel,
         testMap: TestMap,
-        changedFiles: [String]
+        changedFiles: [String],
+        timings: TestTimings?
     ) -> Selection {
         let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned, testMap: testMap)
         let selector = Selector(model: model, options: selectorOptions, scanner: scanner)
         let selection = selector.select(changedFiles: changedFiles)
-        // Only the outputs that show the count pay for reading every test
-        // file (row 63).
-        let counts = options.explain || ["explain", "json"].contains(options.format)
-        guard counts else {
+        guard Self.counts(options) else {
             return selection
         }
-        let counted = selector.counting(selection)
+        let counted = timings.map { timings in
+            selector.timing(selector.counting(selection), with: timings)
+        } ?? selector.counting(selection)
         guard let (top, tracked) = Self.trackedFiles(model, testMap: testMap) else {
             return counted
         }

@@ -105,6 +105,19 @@ import Testing
         #expect(try Options.parse(arguments + ["--help"]) == .help(nil))
     }
 
+    /// --timings is given once for each file, in the order given (row 84).
+    @Test func timingsIsReadOnceForEachFile() throws {
+        guard case .run(let options) = try Options.parse(BuiltIn.scannerArguments + ["--timings", "a.xml", "--format", "json", "--timings", "b.xml"]) else {
+            Issue.record("--timings didn't parse as a run")
+            return
+        }
+        #expect(options.timingsPaths == ["a.xml", "b.xml"])
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse(["--timings"])
+        }
+        #expect(error?.description == "--timings needs a value")
+    }
+
     /// Running everything for an unowned file is the default, which
     /// --run-all-on-unowned still names; --ignore-unowned turns it off, and
     /// the two together are an error (row 31).

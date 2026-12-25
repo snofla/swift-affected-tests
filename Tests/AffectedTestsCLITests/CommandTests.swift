@@ -220,6 +220,34 @@ import Testing
         #expect(!mapped.output.contains(warning))
     }
 
+    /// --timings adds the selected tests' time to --format explain, --format
+    /// json and --explain, from every file given; the other formats don't
+    /// read it, and a file that can't be read or holds no time is an error
+    /// (row 84).
+    @Test func timingsGiveTheSelectedTestsTime() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let swiftTesting = try package.write(#"<testcase classname="CoreTests.CoreTests" name="core()" time="1.5"/>"#, to: "t-swift-testing.xml")
+        let xcTest = try package.write(#"<testcase classname="CoreTests.LegacyTests" name="testOld" time="0.5"/>"#, to: "t.xml")
+        let timings = ["--timings", swiftTesting, "--timings", xcTest]
+        let explained = try Self.run(package, changing: "Tests/CoreTests/CoreTests.swift", ["--format", "explain"] + timings)
+        #expect(explained.output.contains("Test time selected: 1.50 of 2.00 s, summed over 2 timed tests"))
+        let json = try Self.run(package, changing: "Tests/CoreTests/CoreTests.swift", ["--format", "json"] + timings)
+        #expect(json.output.joined(separator: "\n").contains(#""testTime" : {"#))
+        let alongside = try Self.run(package, changing: "Tests/CoreTests/CoreTests.swift", ["--explain"] + timings)
+        #expect(alongside.errors.contains("Test time selected: 1.50 of 2.00 s, summed over 2 timed tests"))
+        let args = try Self.run(package, changing: "Tests/CoreTests/CoreTests.swift", ["--timings", package.path(of: "missing.xml")])
+        #expect(args.status == 0)
+        let missing = try Self.run(package, changing: "Tests/CoreTests/CoreTests.swift", ["--format", "json", "--timings", package.path(of: "missing.xml")])
+        #expect(missing.status == 1)
+        #expect(missing.errors == ["error: cannot read \(package.path(of: "missing.xml"))"])
+        let manifest = try package.write("// swift-tools-version:6.2\n", to: "Package.swift")
+        let wrong = try Self.run(package, changing: "Tests/CoreTests/CoreTests.swift", ["--format", "explain", "--timings", manifest])
+        #expect(wrong.errors == ["error: \(manifest) holds no test's time: --timings reads a file that `swift test --xunit-output` writes"])
+    }
+
     /// The warning names an ignored file when other changes select some
     /// tests too, and leaves out one the map declares to affect no tests
     /// (row 76).

@@ -253,9 +253,77 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
             testDeclarations: count,
+            testTime: selection.testTime,
             unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 }),
             hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files)))
         )
+    }
+
+    /// `selection` with the time its tests took in `timings`, a recorded
+    /// run's, of all the test targets' tests there (row 84). A test the
+    /// timings list whose module is no test target of the package's is left
+    /// out of both, and so is one whose test target the package has no
+    /// longer.
+    public func timing(_ selection: Selection, with timings: TestTimings) -> Selection {
+        let targets = Dictionary(
+            self.model.targets.filter { $0.kind == .test }.map { ($0.moduleName, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let cases = timings.cases.filter { test in
+            targets[test.module] != nil
+        }
+        let selected = cases.filter { test in
+            Self.selects(selection, test, target: targets[test.module] ?? "")
+        }
+        // In milliseconds, as the timings are measured.
+        func rounded(_ seconds: Double) -> Double {
+            (seconds * 1000).rounded() / 1000
+        }
+        let time = Selection.TestTime(
+            selected: rounded(selected.map(\.seconds).reduce(0, +)),
+            total: rounded(cases.map(\.seconds).reduce(0, +)),
+            timedTests: cases.count,
+            untimed: Self.untimed(selection, among: cases, targets: targets)
+        )
+        return selection.with(testTime: time)
+    }
+
+    /// True when `selection` runs `test`, of the test target `target`.
+    static func selects(_ selection: Selection, _ test: TestTimings.Case, target: String) -> Bool {
+        guard selection.runAllReason == nil else {
+            return true
+        }
+        guard let selected = selection.testTargets.first(where: { $0.target == target }) else {
+            return false
+        }
+        guard !selected.all else {
+            return true
+        }
+        guard let type = test.topLevelType else {
+            return selected.functions.contains(test.function)
+        }
+        return selected.types.contains(type)
+    }
+
+    /// How many of what `selection` runs, a whole test target, a type or a
+    /// free function, `cases` hold no time for.
+    static func untimed(_ selection: Selection, among cases: [TestTimings.Case], targets: [String: String]) -> Int {
+        guard selection.runAllReason == nil else {
+            return 0
+        }
+        return selection.testTargets.map { selected in
+            let inTarget = cases.filter { targets[$0.module] == selected.target }
+            guard !selected.all else {
+                return inTarget.isEmpty ? 1 : 0
+            }
+            let types = selected.types.filter { type in
+                !inTarget.contains { $0.topLevelType == type }
+            }
+            let functions = selected.functions.filter { function in
+                !inTarget.contains { $0.topLevelType == nil && $0.function == function }
+            }
+            return types.count + functions.count
+        }.reduce(0, +)
     }
 
     /// The test files of `files`, each with its test target, that use a
@@ -299,6 +367,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
             testDeclarations: selection.testDeclarations,
+            testTime: selection.testTime,
             unusedXCTestCases: selection.unusedXCTestCases,
             hiddenInputs: selection.hiddenInputs,
             unmatchedPaths: self.options.testMap.unmatchedPaths(among: files, relativeTo: base)
@@ -542,6 +611,28 @@ public struct Selection: Codable, Equatable, Sendable {
         public let macros: [String]
     }
 
+    /// How long the tests a selection runs took in a recorded run, and all
+    /// of them, in seconds, summed over each test's time (row 84). A
+    /// parallel run's times include waiting, so their sum exceeds the run's.
+    public struct TestTime: Codable, Equatable, Sendable {
+        public init(selected: Double, total: Double, timedTests: Int, untimed: Int) {
+            self.selected = selected
+            self.total = total
+            self.timedTests = timedTests
+            self.untimed = untimed
+        }
+
+        /// The selected tests' time.
+        public let selected: Double
+        /// Every test's time.
+        public let total: Double
+        /// How many tests of the package's test targets the timings list.
+        public let timedTests: Int
+        /// How many of what the selection runs, a whole test target, a type
+        /// or a free function, the timings hold no time for.
+        public let untimed: Int
+    }
+
     public struct TestDeclarationCount: Codable, Equatable, Sendable {
         public init(selected: Int, total: Int) {
             self.selected = selected
@@ -559,6 +650,7 @@ public struct Selection: Codable, Equatable, Sendable {
         testTargets: [TestTargetSelection],
         ignoredFiles: [String],
         testDeclarations: TestDeclarationCount? = nil,
+        testTime: TestTime? = nil,
         unusedXCTestCases: [String]? = nil,
         hiddenInputs: [HiddenInput]? = nil,
         unmatchedPaths: [String]? = nil
@@ -569,6 +661,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.testTargets = testTargets
         self.ignoredFiles = ignoredFiles
         self.testDeclarations = testDeclarations
+        self.testTime = testTime
         self.unusedXCTestCases = unusedXCTestCases
         self.hiddenInputs = hiddenInputs
         self.unmatchedPaths = unmatchedPaths
@@ -588,6 +681,9 @@ public struct Selection: Codable, Equatable, Sendable {
     /// How many test declarations the selection runs, of the package's;
     /// nil until `Selector.counting(_:)` counts them.
     public let testDeclarations: TestDeclarationCount?
+    /// How long the selection's tests took in a recorded run, of all the
+    /// tests there; nil until `Selector.timing(_:with:)` sums them (row 84).
+    public let testTime: TestTime?
     /// The names in the map's `xcTestCases` that match no class, superclass
     /// or extension of the test targets; nil when every one does, or until
     /// `Selector.counting(_:)` looks (row 71).
@@ -601,6 +697,22 @@ public struct Selection: Codable, Equatable, Sendable {
     /// `Selector.checkingPaths(_:trackedFiles:in:changedFiles:)` looks
     /// (row 77).
     public let unmatchedPaths: [String]?
+
+    /// The selection with `testTime`, and the rest as it is.
+    func with(testTime: TestTime) -> Selection {
+        Selection(
+            runAllReason: self.runAllReason,
+            changedModules: self.changedModules,
+            affectedModules: self.affectedModules,
+            testTargets: self.testTargets,
+            ignoredFiles: self.ignoredFiles,
+            testDeclarations: self.testDeclarations,
+            testTime: testTime,
+            unusedXCTestCases: self.unusedXCTestCases,
+            hiddenInputs: self.hiddenInputs,
+            unmatchedPaths: self.unmatchedPaths
+        )
+    }
 
     public var runsNothing: Bool {
         self.runAllReason == nil && self.testTargets.isEmpty

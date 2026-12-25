@@ -65,6 +65,7 @@ extension Selection {
         let header = [
             summary,
             self.testDeclarationsLine,
+            self.testTimeLine,
             Self.line("Changed modules", listing: self.changedModules),
             Self.line("Affected through dependencies", listing: dependents),
         ]
@@ -92,6 +93,23 @@ extension Selection {
         self.testDeclarations.map { count in
             "Test declarations selected: \(Self.grouped(count.selected)) of \(Self.grouped(count.total))"
         }
+    }
+
+    /// "Test time selected: 48.2 of 50.1 s, summed over 1,119 timed tests",
+    /// with how many selected suites and tests have no time, or nil when no
+    /// timings were given (row 84).
+    var testTimeLine: String? {
+        self.testTime.map { time in
+            let untimed = time.untimed == 0 ? "" : "; \(Self.grouped(time.untimed)) selected suites or tests have no time there"
+            let line = "Test time selected: \(Self.seconds(time.selected)) of \(Self.seconds(time.total)) s"
+            return line + ", summed over \(Self.grouped(time.timedTests)) timed tests" + untimed
+        }
+    }
+
+    /// `seconds` with one decimal, two below ten seconds, and a point in
+    /// every locale, since `String(format:)` takes none.
+    static func seconds(_ seconds: Double) -> String {
+        String(format: seconds < 10 ? "%.2f" : "%.1f", seconds)
     }
 
     /// `number` with its digits grouped in threes by commas, as in `1,013`,
