@@ -41,6 +41,10 @@ rule.
 # target, test or script reads them.
 ^Documentation/
 
+# GitHub Pages' switch to serve the files as they are, without Jekyll, so
+# that the overview renders (#99): no target, test or script reads it.
+^\.nojekyll$
+
 ## Not documentation
 # Scripts/coverage.sh reads Scripts/coverage-exclusions.md, and this file
 # decides what CI skips, so every file under Scripts/ is code.
