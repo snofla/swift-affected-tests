@@ -69,7 +69,7 @@ extension Selection {
             Self.line("Affected through dependencies", listing: dependents),
         ]
         let targets = self.testTargets.flatMap(\.explanation)
-        let footer = [self.ignoredFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine]
+        let footer = [self.ignoredFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine, self.hiddenInputsLine]
         let lines = header.compactMap { $0 } + targets + footer.compactMap { $0 }
         return lines.joined(separator: "\n")
     }
@@ -121,6 +121,23 @@ extension Selection {
             let subject = paths.count == 1 ? "the path \(quoted) matches" : "the paths \(quoted) match"
             return "Warning: in .affected-tests.json, \(subject) no file"
         }
+    }
+
+    /// The warning of the test files that use `#filePath` or `#file` and that
+    /// no entry of the map names, up to ten of them, or nil when there are
+    /// none (row 83).
+    var hiddenInputsLine: String? {
+        guard let inputs = self.hiddenInputs, let first = inputs.first else {
+            return nil
+        }
+        let map = "no entry of .affected-tests.json names"
+        guard inputs.count > 1 else {
+            let macros = first.macros.joined(separator: " and ")
+            return "Warning: \(first.file) uses \(macros), and \(map) it, so a change to a file it reads that way doesn't select it"
+        }
+        let shown = inputs.prefix(10).map(\.file).joined(separator: ", ")
+        let more = inputs.count > 10 ? " and \(inputs.count - 10) more" : ""
+        return "Warning: \(inputs.count) test files use #filePath or #file, and \(map) them, so a change to a file they read that way doesn't select them: \(shown)\(more)"
     }
 
     /// The warning that names in the map's `xcTestCases` match nothing, or

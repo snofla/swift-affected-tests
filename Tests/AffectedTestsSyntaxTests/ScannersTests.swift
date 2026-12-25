@@ -40,6 +40,35 @@ import Testing
         #expect(facts.declaresTests)
     }
 
+    /// `#filePath` and `#file` are found where a test may read a file
+    /// through them, once each and in order; not where they only pass a
+    /// source location on, nor in a comment or a string (row 83).
+    @Test(arguments: Scanner.allCases)
+    func findsTheMacrosThatGiveTheFilesPath(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import Testing
+        // #filePath in a comment
+        let note = "#file in a string"
+        func check(_ value: Int, file: StaticString = #filePath, line: UInt = #line) {}
+        func record(
+            _ message: String,
+            filePath: String = #filePath
+        ) {
+            XCTFail(message, file: #file, line: #line)
+            Issue.record("x", sourceLocation: SourceLocation(fileID: #fileID, filePath: #filePath, line: #line, column: #column))
+        }
+        enum Place { case here(file: String = #file) }
+        @Test func readsBesideItself() throws {
+            let url = URL(fileURLWithPath: #filePath)
+            let again = URL(fileURLWithPath: #filePath)
+            let old = [#file]
+        }
+        """)
+        #expect(facts.pathMacros == ["#filePath", "#file"])
+        #expect(scanner.scan("let id = #fileID\n@Test func free() {}\n").pathMacros.isEmpty)
+        #expect(scanner.scan("let path = \"\\(#file)\"\n").pathMacros == ["#file"])
+    }
+
     /// A suite nested in a type, and an extension of it by its dotted name,
     /// give only the top-level type, whose alternative in the filter runs
     /// their tests (rows 51 and 52).

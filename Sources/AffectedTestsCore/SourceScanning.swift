@@ -69,7 +69,8 @@ extension SourceScanning {
             declaresTests: declarations.declaresTests,
             declaresHelpers: declarations.declaresHelpers,
             testCounts: declarations.testCounts,
-            xcTestTypes: declarations.xcTestTypes
+            xcTestTypes: declarations.xcTestTypes,
+            pathMacros: declarations.pathMacros
         )
     }
 
@@ -100,7 +101,8 @@ public struct TestDeclarations: Equatable, Sendable {
         declaresTests: Bool,
         declaresHelpers: Bool = false,
         testCounts: [String: Int] = [:],
-        xcTestTypes: [XCTestType] = []
+        xcTestTypes: [XCTestType] = [],
+        pathMacros: [String] = []
     ) {
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
@@ -108,6 +110,7 @@ public struct TestDeclarations: Equatable, Sendable {
         self.declaresHelpers = declaresHelpers
         self.testCounts = testCounts
         self.xcTestTypes = xcTestTypes
+        self.pathMacros = pathMacros
     }
 
     /// Names of top-level types declared or extended in the file
@@ -132,6 +135,13 @@ public struct TestDeclarations: Equatable, Sendable {
     /// The top-level classes that inherit a type, and the top-level
     /// extensions, with what `XCTestCases` decided about each (row 71).
     public let xcTestTypes: [XCTestType]
+    /// The macros that give the file's own path, `#filePath` and `#file`,
+    /// each once, in the order they first occur: a test uses one to find
+    /// files beside it, which no import shows (row 83). Left out where one
+    /// only passes a source location on: as a parameter's default value,
+    /// `file: StaticString = #filePath`, and as an argument labelled `file`
+    /// or `filePath`.
+    public let pathMacros: [String]
 }
 
 
@@ -144,7 +154,8 @@ public struct SourceFacts: Equatable, Sendable {
         declaresTests: Bool,
         declaresHelpers: Bool = false,
         testCounts: [String: Int] = [:],
-        xcTestTypes: [XCTestType] = []
+        xcTestTypes: [XCTestType] = [],
+        pathMacros: [String] = []
     ) {
         self.imports = imports
         self.topLevelTypes = topLevelTypes
@@ -153,6 +164,7 @@ public struct SourceFacts: Equatable, Sendable {
         self.declaresHelpers = declaresHelpers
         self.testCounts = testCounts
         self.xcTestTypes = xcTestTypes
+        self.pathMacros = pathMacros
     }
 
     /// Modules named in `import` statements (including `@testable import`).
@@ -174,6 +186,9 @@ public struct SourceFacts: Equatable, Sendable {
     /// The classes and extensions XCTest may run methods of, as
     /// `TestDeclarations.xcTestTypes` says.
     public let xcTestTypes: [XCTestType]
+    /// The macros that give the file's own path, as
+    /// `TestDeclarations.pathMacros` says.
+    public let pathMacros: [String]
 
     /// True when a change to the file may change tests in other files of its
     /// target: it declares no tests, or it declares helpers beside them.

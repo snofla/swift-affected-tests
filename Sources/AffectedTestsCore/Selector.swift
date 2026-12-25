@@ -216,18 +216,25 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     // MARK: Counting tests
 
     /// `selection` with the count of the test declarations it runs, of all
-    /// the test targets' (row 63), and the names in the map's `xcTestCases`
-    /// that match no class or extension in them (row 71). Reads every Swift
-    /// file of every test target, so only the outputs that show the count
-    /// ask for it.
+    /// the test targets' (row 63), the names in the map's `xcTestCases`
+    /// that match no class or extension in them (row 71), and the test
+    /// files with hidden inputs (row 83). Reads every Swift file of every
+    /// test target, so only the outputs that show the count ask for it.
     public func counting(_ selection: Selection) -> Selection {
         let testTargets = self.model.targets.filter { target in
             target.kind == .test
         }
-        let facts = testTargets.map { target in
+        let files = testTargets.map { target in
             target.sources.filter { file in
                 file.hasSuffix(".swift")
-            }.compactMap(self.readFile)
+            }.compactMap { file in
+                self.readFile(file).map { facts in
+                    (path: file, facts: facts)
+                }
+            }
+        }
+        let facts = files.map { files in
+            files.map(\.facts)
         }
         let counts = zip(testTargets, facts).map { target, facts in
             let selected = selection.testTargets.first { selected in
@@ -246,8 +253,30 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
             testDeclarations: count,
-            unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 })
+            unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 }),
+            hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files)))
         )
+    }
+
+    /// The test files of `files`, each with its test target, that use a
+    /// macro giving their own path, as `SourceFacts.pathMacros` says, and
+    /// that no entry of the map names, by the file or by its whole target;
+    /// nil when there are none (row 83). Each is named relative to the
+    /// package's root.
+    func hiddenInputs(
+        in files: [(target: PackageModel.Target, files: [(path: String, facts: SourceFacts)])]
+    ) -> [Selection.HiddenInput]? {
+        let tests = self.options.testMap.entries.flatMap(\.tests)
+        let inputs = files.flatMap { target, files in
+            files.filter { file in
+                !file.facts.pathMacros.isEmpty && !tests.contains { test in
+                    test.target == target.name && (test.file == nil || test.file == file.path)
+                }
+            }.map { file in
+                Selection.HiddenInput(file: self.relative(file.path), macros: file.facts.pathMacros)
+            }
+        }
+        return inputs.isEmpty ? nil : inputs
     }
 
     /// `selection` with the paths of the map that match none of
@@ -271,6 +300,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             ignoredFiles: selection.ignoredFiles,
             testDeclarations: selection.testDeclarations,
             unusedXCTestCases: selection.unusedXCTestCases,
+            hiddenInputs: selection.hiddenInputs,
             unmatchedPaths: self.options.testMap.unmatchedPaths(among: files, relativeTo: base)
         )
     }
@@ -497,6 +527,21 @@ public struct Selection: Codable, Equatable, Sendable {
     /// How many tests the test targets declare, and how many of them a
     /// selection runs (row 63). Counted from the declarations: a
     /// parameterized test counts once, however many arguments it runs with.
+    /// A test file that uses a macro giving its own path, which it may use
+    /// to read files that no import shows, and that no entry of the map
+    /// names (row 83).
+    public struct HiddenInput: Codable, Equatable, Sendable {
+        public init(file: String, macros: [String]) {
+            self.file = file
+            self.macros = macros
+        }
+
+        /// The file, relative to the package's root.
+        public let file: String
+        /// The macros it uses: `#filePath`, `#file` or both.
+        public let macros: [String]
+    }
+
     public struct TestDeclarationCount: Codable, Equatable, Sendable {
         public init(selected: Int, total: Int) {
             self.selected = selected
@@ -515,6 +560,7 @@ public struct Selection: Codable, Equatable, Sendable {
         ignoredFiles: [String],
         testDeclarations: TestDeclarationCount? = nil,
         unusedXCTestCases: [String]? = nil,
+        hiddenInputs: [HiddenInput]? = nil,
         unmatchedPaths: [String]? = nil
     ) {
         self.runAllReason = runAllReason
@@ -524,6 +570,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.ignoredFiles = ignoredFiles
         self.testDeclarations = testDeclarations
         self.unusedXCTestCases = unusedXCTestCases
+        self.hiddenInputs = hiddenInputs
         self.unmatchedPaths = unmatchedPaths
     }
 
@@ -545,6 +592,10 @@ public struct Selection: Codable, Equatable, Sendable {
     /// or extension of the test targets; nil when every one does, or until
     /// `Selector.counting(_:)` looks (row 71).
     public let unusedXCTestCases: [String]?
+    /// The test files that use `#filePath` or `#file`, and that no entry of
+    /// the map names; nil when there are none, or until
+    /// `Selector.counting(_:)` looks (row 83).
+    public let hiddenInputs: [HiddenInput]?
     /// The paths of the map, as it writes them, that match no file git
     /// tracks and no changed file; nil when every one does, or until
     /// `Selector.checkingPaths(_:trackedFiles:in:changedFiles:)` looks

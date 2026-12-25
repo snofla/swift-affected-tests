@@ -34,8 +34,45 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             declaresTests: Self.declaresTests(Syntax(source), in: file),
             declaresHelpers: Self.declaresHelpers(declarations, in: file),
             testCounts: Self.testCounts(in: declarations, of: file),
-            xcTestTypes: file.types(Self.xcTestMethodCount(in:))
+            xcTestTypes: file.types(Self.xcTestMethodCount(in:)),
+            pathMacros: Self.pathMacros(in: Syntax(source))
         )
+    }
+
+    // MARK: Path macros
+
+    /// The macros under `node` that give the file's own path, as
+    /// `TestDeclarations.pathMacros` says: `#filePath` and `#file`, but for a
+    /// parameter's default value and an argument labelled `file` or
+    /// `filePath` (row 83).
+    static func pathMacros(in node: Syntax) -> [String] {
+        let macros = Self.pathMacroNodes(in: node).filter { macro in
+            !Self.passesSourceLocationOn(macro)
+        }.map { macro in
+            "#" + macro.macroName.text
+        }
+        return Self.removingRepeats(macros)
+    }
+
+    /// Every `#filePath` and `#file` under `node`, in source order.
+    static func pathMacroNodes(in node: Syntax) -> [MacroExpansionExprSyntax] {
+        if let macro = node.as(MacroExpansionExprSyntax.self), ["filePath", "file"].contains(macro.macroName.text) {
+            return [macro]
+        }
+        return node.children(viewMode: .sourceAccurate).flatMap(Self.pathMacroNodes(in:))
+    }
+
+    /// True when `macro` only passes a source location on: as a parameter's
+    /// default value, or as an argument labelled `file` or `filePath`.
+    static func passesSourceLocationOn(_ macro: MacroExpansionExprSyntax) -> Bool {
+        if let initializer = macro.parent?.as(InitializerClauseSyntax.self) {
+            return initializer.parent?.is(FunctionParameterSyntax.self) == true
+                || initializer.parent?.is(EnumCaseParameterSyntax.self) == true
+        }
+        guard let argument = macro.parent?.as(LabeledExprSyntax.self), let label = argument.label?.text else {
+            return false
+        }
+        return ["file", "filePath"].contains(label)
     }
 
     // MARK: Counting tests

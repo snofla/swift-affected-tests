@@ -199,6 +199,27 @@ import Testing
         #expect(args.errors.isEmpty)
     }
 
+    /// --explain, --format explain and --format json warn of a test file
+    /// that uses #filePath and that no entry of the map names; the other
+    /// formats, and a map that names it, say nothing (row 83).
+    @Test func aTestFileWithHiddenInputsIsReported() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        try package.write("import Testing\nimport Core\n@Suite struct CoreTests {\n    @Test func core() { _ = URL(fileURLWithPath: #filePath) }\n}\n", to: "Tests/CoreTests/CoreTests.swift")
+        let warning = "Warning: Tests/CoreTests/CoreTests.swift uses #filePath, and no entry of .affected-tests.json names it, so a change to a file it reads that way doesn't select it"
+        let explained = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "explain"])
+        #expect(explained.output.last == warning)
+        let json = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "json"])
+        #expect(json.output.joined(separator: "\n").contains(#""hiddenInputs" : ["#))
+        let args = try Self.run(package, changing: "Sources/Core/Core.swift")
+        #expect(args.errors.isEmpty)
+        try package.write(#"{"entries": [{"paths": ["golden"], "testFiles": ["Tests/CoreTests/CoreTests.swift"]}]}"#, to: ".affected-tests.json")
+        let mapped = try Self.run(package, changing: "Sources/Core/Core.swift", ["--format", "explain"])
+        #expect(!mapped.output.contains(warning))
+    }
+
     /// The warning names an ignored file when other changes select some
     /// tests too, and leaves out one the map declares to affect no tests
     /// (row 76).

@@ -129,8 +129,38 @@ public struct TokenScanner: SourceScanning, Sendable {
             declaresTests: declaresTests,
             declaresHelpers: Self.declaresHelpers(inTokens: tokens, file: file),
             testCounts: testCounts,
-            xcTestTypes: file.types(testMethods: testMethods)
+            xcTestTypes: file.types(testMethods: testMethods),
+            pathMacros: Self.pathMacros(inTokens: tokens)
         )
+    }
+
+    /// The macros among `tokens` that give the file's own path, as
+    /// `TestDeclarations.pathMacros` says: `#filePath` and `#file`, but for
+    /// one in parentheses after `=`, a parameter's default value, or after
+    /// the label `file:` or `filePath:` (row 83).
+    static func pathMacros(inTokens tokens: [String]) -> [String] {
+        var open: [String] = []
+        var macros: [String] = []
+        for index in tokens.indices {
+            let token = tokens[index]
+            switch token {
+            case "(", "[", "{":
+                open.append(token)
+            case ")", "]", "}":
+                _ = open.popLast()
+            case "#" where ["filePath", "file"].contains(Self.token(at: index + 1, in: tokens)):
+                let previous = Self.token(at: index - 1, in: tokens)
+                let label = Self.token(at: index - 2, in: tokens)
+                let passedOn = open.last == "(" && (previous == "=" || (previous == ":" && ["file", "filePath"].contains(label)))
+                let macro = "#" + Self.token(at: index + 1, in: tokens)
+                if !passedOn, !macros.contains(macro) {
+                    macros.append(macro)
+                }
+            default:
+                break
+            }
+        }
+        return macros
     }
 
     /// True when the `func` at `index` declares a method that XCTest would
