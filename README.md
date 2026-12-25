@@ -81,7 +81,7 @@ The regex names the selected suites, `XCTestCase` classes and free `@Test` funct
 Test declarations selected: 8 of 209
 AffectedTestsCoreTests: PathsTests
   - Tests/AffectedTestsCoreTests/PathsTests.swift: test file changed
-Ignored (no target): CHANGELOG.md
+Ignored (no target): ../golden/hard.stdout
 ```
 
 The first line counts the selected test declarations against the package's: each function marked
@@ -150,14 +150,17 @@ all, some or no tests run, or run the tool directly.
 
 The tool warns on standard error, and keeps its output and exit status, in two cases.
 
-**Changed files were ignored because no target owns them.** It names them, up to ten: a test that
-reads such a file isn't selected, whether or not other changes select some tests. When nothing is
-selected, it says so first, so that "no test depends on this" and "the tool doesn't know these
-files" read differently:
+**Changed files outside the package were ignored because no target owns them.** A changed file
+inside the package that no target owns runs every test, since a test may read it, unless the map
+names it (below). One outside the package, such as `../golden/hard.stdout` beside it in the
+repository, is ignored, and so is one inside with `--ignore-unowned`. The warning names them, up to
+ten: a test that reads such a file isn't selected, whether or not other changes select some tests.
+When nothing is selected, it says so first, so that "no test depends on this" and "the tool doesn't
+know these files" read differently:
 
 ```
 warning: 1 changed file belongs to no target and was ignored: ../golden/hard.stdout
-warning: no tests selected; 2 changed files belong to no target and were ignored: ../golden/hard.stdout, docs/guide.md
+warning: no tests selected; 2 changed files belong to no target and were ignored: ../golden/hard.stdout, ../docs/guide.md
 ```
 
 It gives none when every test runs anyway. `--explain` and `--format explain` list the files on
@@ -200,7 +203,7 @@ Where an import says too little, the tool selects more:
 | Selected file where no suite or test names could be found | run the **whole test target** |
 | Executable target, or target of a dynamic library, that a test target declares as a dependency, changed or affected | run the **whole test target**: its tests run the program or load the library, and import neither |
 | File that the package's [`.affected-tests.json`](#declaring-what-a-path-affects) maps | run what its entry names, besides what the file's target selects |
-| File outside every target (README, CI configuration, …) | ignored; inside the package's folder, run everything with `--run-all-on-unowned`; anywhere in the repository, name it in [`.affected-tests.json`](#declaring-what-a-path-affects) |
+| File outside every target (README, fixtures, scripts, CI configuration, …) | inside the package's folder, run **everything**, or nothing with `--ignore-unowned`; outside it, ignored; anywhere in the repository, map it, or name it in `unaffectedPaths`, in [`.affected-tests.json`](#declaring-what-a-path-affects) |
 | `.build/`, `.swiftpm/` | always ignored |
 
 ## Declaring what a path affects
@@ -237,12 +240,14 @@ themselves:
   their own. A file of helpers alone runs its whole target.
 - **`"testTargets": ["*"]` runs every test target** for the paths of its entry.
 - **`"unaffectedPaths": ["*.md", "../.github"]`**, beside `entries`, names files that no target
-  owns and that affect no tests, in paths written as an entry's are. A change to one gets no
-  warning, isn't listed in `ignoredFiles`, and doesn't run everything with `--run-all-on-unowned`.
-  A file that a target owns, or that an entry maps, counts as such whatever it says.
+  owns and that affect no tests, in paths written as an entry's are. A change to one doesn't run
+  everything, gets no warning, and isn't listed in `ignoredFiles`. A file that a target owns, or
+  that an entry maps, counts as such whatever it says. This repository's own
+  [`.affected-tests.json`](.affected-tests.json) names its documents, scripts and CI configuration
+  there, and maps the README, the changelog and the help documents to the tests that read them.
 - **A mapped file still counts where it is**: a source file in a target also selects that target's
-  importers. A mapped file outside every target isn't unowned, so `--run-all-on-unowned` doesn't run
-  everything for it.
+  importers. A mapped file outside every target isn't unowned, so it runs what its entries name,
+  not everything.
 - **A path that matches no file isn't an error**, since a change may delete the last file it
   matched. In a git repository, `--explain` and `--format json` report one that matches no file git
   tracks and no changed file, since its entry then never applies:
@@ -274,7 +279,8 @@ The map also names XCTest test cases that a file doesn't show, in `"xcTestCases"
 | `--changed-files <file>` | Read the changed paths from a file, one per line; `-` reads standard input. |
 | `--package-path <dir>` | The package root; the current directory by default. |
 | `--model <file>` | Read the package from a file instead of running `swift package describe`. |
-| `--run-all-on-unowned` | Run everything when a changed file in the package belongs to no target. |
+| `--run-all-on-unowned` | The default: run everything when a changed file in the package belongs to no target, and the map neither maps it nor names it in `unaffectedPaths`. |
+| `--ignore-unowned` | Ignore such a file instead, and warn of it, as before 0.4.0. |
 | `--scanner syntax` | The default: read each Swift file's imports and tests from its syntax tree. |
 | `--scanner token` | Read them from its tokens, with no parser. |
 | `--format args`, `regex`, `json`, `explain` | The output, as [Other formats](#other-formats) says. |
@@ -423,8 +429,8 @@ Add `--disable-default-traits` to the build for a tool without swift-syntax, and
   also builds it before the tests, and a change that affects it runs the whole test target. Or name
   the test in [`.affected-tests.json`](#declaring-what-a-path-affects).
 - **Local path dependencies**, other packages in the repository, are not followed yet; changes there
-  are ignored. `--run-all-on-unowned` runs everything for them only when the dependency lies inside
-  the package's folder: it covers files inside the package. A file outside it is ignored unless
+  are ignored. A change there runs everything only when the dependency lies inside the package's
+  folder, as any file there that no target owns does. A file outside it is ignored unless
   [`.affected-tests.json`](#declaring-what-a-path-affects) maps it.
 - **SwiftPM only.** Xcode projects and workspaces are not supported in this version.
 - **Swift scanning is syntactic.** The scanner reads each file on its own, with no types resolved
@@ -463,14 +469,18 @@ measured through the plugin with Swift 6.2.4 on Linux, where `--skip .*` ran no 
 ## Development
 
 ```sh
-swift test             # 241 Swift Testing tests
-swift test --disable-default-traits    # 242: the tool without SyntaxScanner
+swift test             # 257 Swift Testing tests
+swift test --disable-default-traits    # 258: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
 
 Coverage must reach 90% of lines, regions and functions. GitHub Actions checks it: on Linux for every
-push, on macOS for every pull request. Code follows the rules in [CONVENTIONS.md](CONVENTIONS.md);
+push, on macOS for every pull request. On a pull request, the Linux job first runs the tests that the
+package's own plugin selects against the base branch, with this repository's own
+[`.affected-tests.json`](.affected-tests.json): its documents, scripts and CI configuration affect no
+tests, and the README, the changelog and the help documents in `Documentation/` affect the tests that
+read them. Code follows the rules in [CONVENTIONS.md](CONVENTIONS.md);
 agents also follow [AGENTS.md](AGENTS.md).
 
 Built and tested with Swift 6.2 on Linux and macOS by GitHub Actions. Run by hand on Linux, as a

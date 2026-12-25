@@ -70,11 +70,16 @@ struct Options: Equatable {
                 values[argument] = try Self.format(value(argument))
             case "--scanner":
                 values[argument] = try Self.scanner(value(argument))
-            case "--include-uncommitted", "--run-all-on-unowned", "--explain":
+            case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain":
                 flags.insert(argument)
             default:
                 throw CommandError("unknown argument \(argument)\n\n\(Self.usage)")
             }
+        }
+        // --run-all-on-unowned is the default since row 31, and stays
+        // accepted; --ignore-unowned brings back what was the default.
+        guard !flags.isSuperset(of: ["--run-all-on-unowned", "--ignore-unowned"]) else {
+            throw CommandError("--run-all-on-unowned and --ignore-unowned can't be given together")
         }
         let options = Options(
             base: values["--base"],
@@ -82,7 +87,7 @@ struct Options: Equatable {
             changedFilesPath: values["--changed-files"],
             packagePath: values["--package-path"] ?? FileManager.default.currentDirectoryPath,
             modelPath: values["--model"],
-            runAllOnUnowned: flags.contains("--run-all-on-unowned"),
+            runAllOnUnowned: !flags.contains("--ignore-unowned"),
             format: values["--format"] ?? "args",
             explain: flags.contains("--explain"),
             scanner: try Self.builtInScanner(values["--scanner"] ?? "syntax")
@@ -172,7 +177,10 @@ struct Options: Equatable {
                                 it from this checkout, at this path.
 
     SELECTION
-      --run-all-on-unowned      Run everything when a changed file in the package belongs to no target.
+      --run-all-on-unowned      (default) Run everything when a changed file in the package belongs
+                                to no target, unless .affected-tests.json maps it or names it in
+                                unaffectedPaths.
+      --ignore-unowned          Ignore such a file instead, and warn of it, as before 0.4.0.
       --scanner syntax          (default) Read each Swift file's imports and tests from its syntax
                                 tree, as SwiftParser parses it.
       --scanner token           Read them from its tokens, with no parser. Needed when the tool

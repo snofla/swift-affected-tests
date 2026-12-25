@@ -70,8 +70,8 @@ enum HelpTopic: String, CaseIterable, Equatable {
                     an entry of their own. A file of helpers alone runs its whole target.
 
       A name in testTargets or testFiles that matches nothing is an error, so that a typo can't
-      select nothing. A mapped file outside every target isn't unowned: --run-all-on-unowned
-      doesn't run everything for it.
+      select nothing. A mapped file outside every target isn't unowned: it runs the tests its
+      entries name, not every test.
 
       A path that matches nothing isn't an error, since a change may delete the last file it
       matched; --explain and --format json report it, in a git repository, when it matches no file
@@ -81,11 +81,12 @@ enum HelpTopic: String, CaseIterable, Equatable {
 
     UNAFFECTEDPATHS
       Paths, written as an entry's paths are, of files that no target owns and that affect no
-      tests, such as a README or a CI configuration. The tool warns about every other changed file
-      that no target owns, since a test that reads it isn't selected; a change to one of these is
-      left out without a word, and --run-all-on-unowned doesn't run everything for it. A file that
-      a target owns, or that an entry maps, counts as such, whatever unaffectedPaths says. Its
-      paths are reported as an entry's are when they match no file.
+      tests, such as a README or a CI configuration. Any other changed file inside the package
+      that no target owns runs every test, since a test may read it, and one outside the package
+      is warned of; a change to one of these is left out without a word. With --ignore-unowned,
+      the files inside the package are warned of too, as before 0.4.0. A file that a target owns,
+      or that an entry maps, counts as such, whatever unaffectedPaths says. Its paths are
+      reported as an entry's are when they match no file.
 
     XCTESTCASES
       Names of classes, with * and ?, that are XCTest test cases although the files don't show
@@ -179,16 +180,18 @@ enum HelpTopic: String, CaseIterable, Equatable {
       Check     A change to the program's sources selects ToolTests.
 
     A FILE THAT NO TARGET OWNS
-      Shows     warning: 1 changed file belongs to no target and was ignored:
+      Shows     Inside the package, every test runs: README.md belongs to no target
+                (unaffectedPaths in .affected-tests.json leaves it out). Outside it, or with
+                --ignore-unowned: warning: 1 changed file belongs to no target and was ignored:
                 ../golden/hard.stdout
-      Why       Expected output, samples and scripts belong to no target, so no import reaches
-                them.
+      Why       Expected output, samples, scripts and documents belong to no target, so no
+                import reaches them, and a test may read them.
       Resolve   Map them to the tests that read them in an entry of .affected-tests.json:
                 { "paths": ["../golden/**"], "testFiles": ["Tests/KitTests/OutputTests.swift"] }.
-                For files inside the package's folder, --run-all-on-unowned runs everything
-                instead. When the file affects no tests, as a README doesn't, name it in
-                "unaffectedPaths" instead, which ends the warning.
-      Check     A change to the file selects the tests the entry names.
+                When the file affects no tests, as a README doesn't, name it in
+                "unaffectedPaths" instead: { "unaffectedPaths": ["*.md", ".github"] }.
+      Check     A change to the file selects the tests the entry names, or none for one that
+                unaffectedPaths names.
 
     A FILE WHERE NO TEST NAMES COULD BE FOUND
       Shows     …: no test containers found, running the whole target
