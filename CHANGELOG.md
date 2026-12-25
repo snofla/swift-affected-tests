@@ -11,6 +11,42 @@ Where a section names the README, a row, a pull request or a file, it means
 swift-affected-tests'; swift-affected-tests-plugin keeps a copy of this file,
 taken from each release, and its versions are the tool's.
 
+## 0.4.0
+
+What a change to a file that no target owns selects, and two new reports,
+from the Maintainer's review and from running the tool on a large package.
+A minor version, since a change selects differently: a changed file in the
+package that belongs to no target, and that the map neither maps nor names
+in `unaffectedPaths`, runs every test, where 0.3.0 ignored it and warned.
+The libraries' `SelectorOptions` does the same by default. The command
+gains two options, the JSON two fields, and the libraries' API otherwise
+only gains.
+
+- A changed file in the package that belongs to no target runs every test,
+  unless an entry of the map maps it or `unaffectedPaths` names it, and the
+  explanation says why: `X belongs to no target (unaffectedPaths in
+  .affected-tests.json leaves it out)`. `--run-all-on-unowned` is now the
+  default; `--ignore-unowned` ignores such a file and warns of it, as 0.3.0
+  did, and giving both is an error. A changed file outside the package is
+  still ignored and warned of (row 31).
+- `--explain`, `--format explain` and `--format json` warn of a test file
+  that uses `#filePath` or `#file` and that no entry of the map names, since
+  a change to a file it reads that way selects nothing for it, as
+  `hiddenInputs` in the JSON. A use that only passes a source location on,
+  as a parameter's default value or an argument labelled `file` or
+  `filePath`, isn't counted (row 83).
+- `--timings <file>`, given once for each file that `swift test
+  --xunit-output` wrote, adds to the same outputs how long the selected
+  tests took in that run: `Test time selected: 48.2 of 50.1 s, summed over
+  1,119 timed tests`, as `testTime` in the JSON (row 84).
+- swift-affected-tests' own `.affected-tests.json` maps the files its tests
+  read and names those that affect no test, and its CI selects with it
+  (row 82).
+- The overview, `Documentation/overview.html`, is published with GitHub
+  Pages (row 73), and `CHANGELOG.md` and `KNOWN-ISSUES.md` link to
+  swift-affected-tests with absolute links, so that the plugin's copies of
+  them work.
+
 ## 0.3.0
 
 What a change selects and what the tool warns of, from issues #89 to #94.

@@ -7,6 +7,6 @@ public enum Version {
     /// A computed property, so that coverage measures the file; the release
     /// workflow reads the one string literal on a line of its own.
     public static var current: String {
-        "0.3.0"
+        "0.4.0"
     }
 }
