@@ -111,6 +111,11 @@ jobs:
           if [[ -s coverage-badge.json ]]; then
             echo "json=$(cat coverage-badge.json)" >> "$GITHUB_OUTPUT"
           fi
+      - name: Test the tag script
+        # Scripts/tag-release.sh runs only on the Maintainer's machine, so its
+        # refusals are tested here, against repositories of the test's own.
+        if: steps.changes.outputs.code == 'true'
+        run: Scripts/test-tag-release.sh
       - name: Check the rows
         # A checkout has main only as origin/main, whatever it checks out.
         run: python3 Docs/check-rows.py --base origin/main
