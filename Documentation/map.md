@@ -45,8 +45,8 @@ ENTRIES
                 an entry of their own. A file of helpers alone runs its whole target.
 
   A name in testTargets or testFiles that matches nothing is an error, so that a typo can't
-  select nothing. A mapped file outside every target isn't unowned: --run-all-on-unowned
-  doesn't run everything for it.
+  select nothing. A mapped file outside every target isn't unowned: it runs the tests its
+  entries name, not every test.
 
   A path that matches nothing isn't an error, since a change may delete the last file it
   matched; --explain and --format json report it, in a git repository, when it matches no file
@@ -56,11 +56,12 @@ ENTRIES
 
 UNAFFECTEDPATHS
   Paths, written as an entry's paths are, of files that no target owns and that affect no
-  tests, such as a README or a CI configuration. The tool warns about every other changed file
-  that no target owns, since a test that reads it isn't selected; a change to one of these is
-  left out without a word, and --run-all-on-unowned doesn't run everything for it. A file that
-  a target owns, or that an entry maps, counts as such, whatever unaffectedPaths says. Its
-  paths are reported as an entry's are when they match no file.
+  tests, such as a README or a CI configuration. Any other changed file inside the package
+  that no target owns runs every test, since a test may read it, and one outside the package
+  is warned of; a change to one of these is left out without a word. With --ignore-unowned,
+  the files inside the package are warned of too, as before 0.4.0. A file that a target owns,
+  or that an entry maps, counts as such, whatever unaffectedPaths says. Its paths are
+  reported as an entry's are when they match no file.
 
 XCTESTCASES
   Names of classes, with * and ?, that are XCTest test cases although the files don't show

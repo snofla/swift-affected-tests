@@ -97,9 +97,15 @@ import Testing
         }
         _ = try Shell.run(["git", "init", "-q"], in: package.path)
         let changes = try package.write("pkg/README.md\nAR.md\n", to: "changes.txt")
-        let run = try Self.run(["--model", package.path(of: "model.json"), "--changed-files", changes])
+        let arguments = ["--model", package.path(of: "model.json"), "--changed-files", changes]
+        let run = try Self.run(arguments + ["--ignore-unowned"])
         #expect(run.output == ["--skip", ".*"])
         #expect(run.errors == ["warning: no tests selected; 2 changed files belong to no target and were ignored: README.md, ../AR.md"])
+        // By default the README, inside the package, runs everything, and
+        // the file beside the package is listed in the explanation (row 31).
+        let explained = try Self.run(arguments + ["--format", "explain"])
+        #expect(explained.output.first == "Run all tests: README.md belongs to no target (unaffectedPaths in .affected-tests.json leaves it out).")
+        #expect(explained.output.last == "Ignored (no target): README.md, ../AR.md")
     }
 
     @Test func aPackagesMapThatLeadsOutOfItsRepositoryIsAnError() throws {
@@ -144,10 +150,31 @@ import Testing
         defer {
             package.remove()
         }
-        let run = try Self.run(package, changing: "README.md")
+        let run = try Self.run(package, changing: "README.md", ["--ignore-unowned"])
         #expect(run.status == 0)
         #expect(run.output == ["--skip", ".*"])
         #expect(run.errors == ["warning: no tests selected; 1 changed file belongs to no target and was ignored: README.md"])
+    }
+
+    /// A changed file inside the package that no target owns runs every
+    /// test, without a warning, unless the map names it in unaffectedPaths;
+    /// --run-all-on-unowned, the default, changes nothing (row 31).
+    @Test func aChangeToAnUnownedFileRunsEverythingByDefault() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let run = try Self.run(package, changing: "README.md")
+        #expect(run.status == 0)
+        #expect(run.output.isEmpty)
+        #expect(run.errors.isEmpty)
+        let flagged = try Self.run(package, changing: "README.md", ["--run-all-on-unowned"])
+        #expect(flagged.output == run.output)
+        #expect(flagged.errors == run.errors)
+        try package.write(#"{"unaffectedPaths": ["*.md"]}"#, to: ".affected-tests.json")
+        let declared = try Self.run(package, changing: "README.md")
+        #expect(declared.output == ["--skip", ".*"])
+        #expect(declared.errors.isEmpty)
     }
 
     /// In a git repository, --explain and --format json report a path of the
@@ -181,13 +208,17 @@ import Testing
             package.remove()
         }
         let changes = try package.write("README.md\nnotes.txt\nTests/CoreTests/CoreTests.swift\n", to: "changes.txt")
-        let arguments = ["--model", package.path(of: "model.json"), "--changed-files", changes]
+        let arguments = ["--model", package.path(of: "model.json"), "--changed-files", changes, "--ignore-unowned"]
         let run = try Self.run(arguments)
         #expect(run.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
         #expect(run.errors == ["warning: 2 changed files belong to no target and were ignored: README.md, notes.txt"])
         try package.write(#"{"unaffectedPaths": ["*.md"]}"#, to: ".affected-tests.json")
         let declared = try Self.run(arguments)
         #expect(declared.errors == ["warning: 1 changed file belongs to no target and was ignored: notes.txt"])
+        // By default, notes.txt, which the map doesn't name, runs everything.
+        let byDefault = try Self.run(Array(arguments.dropLast()))
+        #expect(byDefault.output.isEmpty)
+        #expect(byDefault.errors.isEmpty)
     }
 
     @Test(arguments: [["--explain"], ["--format", "explain"]])
@@ -229,7 +260,7 @@ import Testing
         defer {
             package.remove()
         }
-        let run = try Self.run(package, changing: "README.md", ["--format", "regex"])
+        let run = try Self.run(package, changing: "README.md", ["--format", "regex", "--ignore-unowned"])
         #expect(run.status == 3)
         #expect(run.output.isEmpty)
     }

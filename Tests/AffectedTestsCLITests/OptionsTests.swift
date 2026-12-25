@@ -12,7 +12,7 @@ import Testing
             changedFilesPath: nil,
             packagePath: FileManager.default.currentDirectoryPath,
             modelPath: nil,
-            runAllOnUnowned: false,
+            runAllOnUnowned: true,
             format: "args",
             explain: false,
             scanner: "syntax"
@@ -103,6 +103,24 @@ import Testing
     func versionWinsOverEveryArgumentButHelp(arguments: [String]) throws {
         #expect(try Options.parse(arguments) == .version)
         #expect(try Options.parse(arguments + ["--help"]) == .help(nil))
+    }
+
+    /// Running everything for an unowned file is the default, which
+    /// --run-all-on-unowned still names; --ignore-unowned turns it off, and
+    /// the two together are an error (row 31).
+    @Test func ignoreUnownedTurnsOffTheDefaultOfRunningEverything() throws {
+        let byDefault = try Options.parse(BuiltIn.scannerArguments)
+        let named = try Options.parse(BuiltIn.scannerArguments + ["--run-all-on-unowned"])
+        #expect(byDefault == named)
+        guard case .run(let ignoring) = try Options.parse(BuiltIn.scannerArguments + ["--ignore-unowned"]) else {
+            Issue.record("--ignore-unowned didn't parse as a run")
+            return
+        }
+        #expect(!ignoring.runAllOnUnowned)
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse(BuiltIn.scannerArguments + ["--run-all-on-unowned", "--ignore-unowned"])
+        }
+        #expect(error?.description == "--run-all-on-unowned and --ignore-unowned can't be given together")
     }
 
     @Test func anOptionWithoutItsValueIsAnError() {

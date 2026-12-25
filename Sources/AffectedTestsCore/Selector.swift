@@ -78,11 +78,13 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         case (nil, nil) where self.options.testMap.isUnaffected(file):
             // A file the map declares to affect no tests is left out, as
             // build output is: no warning, and it doesn't run everything
-            // with --run-all-on-unowned (row 76).
+            // (row 76).
             return changes
         case (nil, nil) where self.options.runAllOnUnownedFiles && Paths.isInside(file, self.model.root):
-            // Keeps the reason of an earlier file that runs everything.
-            let reason = changes.runAllReason ?? "\(relative) belongs to no target"
+            // Runs everything by default, since a test may read the file
+            // (row 31). Keeps the reason of an earlier file that does.
+            let reason = changes.runAllReason
+                ?? "\(relative) belongs to no target (unaffectedPaths in \(TestMap.fileName) leaves it out)"
             let ignored = changes.ignoring(relative)
             return ignored.runningAll(because: reason)
         case (nil, nil):
@@ -437,7 +439,7 @@ extension Selector where Scanner == TokenScanner {
 
 public struct SelectorOptions: Sendable {
     public init(
-        runAllOnUnownedFiles: Bool = false,
+        runAllOnUnownedFiles: Bool = true,
         runAllFiles: [String] = ["Package.swift", "Package.resolved", TestMap.fileName],
         testMap: TestMap = .empty
     ) {
@@ -446,7 +448,10 @@ public struct SelectorOptions: Sendable {
         self.testMap = testMap
     }
 
-    /// When true, a changed file that belongs to no target runs everything.
+    /// When true, as by default, a changed file inside the package that
+    /// belongs to no target, that the map doesn't map and that its
+    /// `unaffectedPaths` don't name runs everything (row 31). When false, it
+    /// is ignored, and warned of.
     public let runAllOnUnownedFiles: Bool
     /// Files (relative to the package root) whose change always runs
     /// everything: the manifest, the resolved versions and the package's
