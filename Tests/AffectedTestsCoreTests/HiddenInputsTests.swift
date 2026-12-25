@@ -64,8 +64,10 @@ import Testing
         Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [], hiddenInputs: hiddenInputs)
     }
 
-    static func selector(map: TestMap = .empty) -> Selector<TokenScanner> {
-        Selector(model: Self.model, options: SelectorOptions(testMap: map)) { path in
+    // Named in full: on macOS, Foundation's Objective-C Selector, which isn't
+    // generic, would be taken.
+    static func selector(map: TestMap = .empty) -> AffectedTestsCore.Selector<TokenScanner> {
+        AffectedTestsCore.Selector(model: Self.model, options: SelectorOptions(testMap: map)) { path in
             Self.files[path].map(TokenScanner.scan)
         }
     }
