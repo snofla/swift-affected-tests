@@ -1,0 +1,10 @@
+{
+  "entries": [
+    { "paths": ["README.md", "CHANGELOG.md"], "testFiles": ["Tests/AffectedTestsCLITests/VersionTests.swift"] },
+    { "paths": ["Documentation/*.md"], "testFiles": ["Tests/AffectedTestsCLITests/HelpTopicTests.swift"] }
+  ],
+  "unaffectedPaths": [
+    "**/*.md", "Documentation/overview.html", "LICENSE", ".gitignore", ".nojekyll",
+    ".github", "Scripts", "Docs"
+  ]
+}
