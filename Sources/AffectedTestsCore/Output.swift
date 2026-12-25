@@ -65,11 +65,12 @@ extension Selection {
         let header = [
             summary,
             self.testDeclarationsLine,
+            self.testTimeLine,
             Self.line("Changed modules", listing: self.changedModules),
             Self.line("Affected through dependencies", listing: dependents),
         ]
         let targets = self.testTargets.flatMap(\.explanation)
-        let footer = [self.ignoredFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine]
+        let footer = [self.ignoredFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine, self.hiddenInputsLine]
         let lines = header.compactMap { $0 } + targets + footer.compactMap { $0 }
         return lines.joined(separator: "\n")
     }
@@ -92,6 +93,23 @@ extension Selection {
         self.testDeclarations.map { count in
             "Test declarations selected: \(Self.grouped(count.selected)) of \(Self.grouped(count.total))"
         }
+    }
+
+    /// "Test time selected: 48.2 of 50.1 s, summed over 1,119 timed tests",
+    /// with how many selected suites and tests have no time, or nil when no
+    /// timings were given (row 84).
+    var testTimeLine: String? {
+        self.testTime.map { time in
+            let untimed = time.untimed == 0 ? "" : "; \(Self.grouped(time.untimed)) selected suites or tests have no time there"
+            let line = "Test time selected: \(Self.seconds(time.selected)) of \(Self.seconds(time.total)) s"
+            return line + ", summed over \(Self.grouped(time.timedTests)) timed tests" + untimed
+        }
+    }
+
+    /// `seconds` with one decimal, two below ten seconds, and a point in
+    /// every locale, since `String(format:)` takes none.
+    static func seconds(_ seconds: Double) -> String {
+        String(format: seconds < 10 ? "%.2f" : "%.1f", seconds)
     }
 
     /// `number` with its digits grouped in threes by commas, as in `1,013`,
@@ -121,6 +139,23 @@ extension Selection {
             let subject = paths.count == 1 ? "the path \(quoted) matches" : "the paths \(quoted) match"
             return "Warning: in .affected-tests.json, \(subject) no file"
         }
+    }
+
+    /// The warning of the test files that use `#filePath` or `#file` and that
+    /// no entry of the map names, up to ten of them, or nil when there are
+    /// none (row 83).
+    var hiddenInputsLine: String? {
+        guard let inputs = self.hiddenInputs, let first = inputs.first else {
+            return nil
+        }
+        let map = "no entry of .affected-tests.json names"
+        guard inputs.count > 1 else {
+            let macros = first.macros.joined(separator: " and ")
+            return "Warning: \(first.file) uses \(macros), and \(map) it, so a change to a file it reads that way doesn't select it"
+        }
+        let shown = inputs.prefix(10).map(\.file).joined(separator: ", ")
+        let more = inputs.count > 10 ? " and \(inputs.count - 10) more" : ""
+        return "Warning: \(inputs.count) test files use #filePath or #file, and \(map) them, so a change to a file they read that way doesn't select them: \(shown)\(more)"
     }
 
     /// The warning that names in the map's `xcTestCases` match nothing, or

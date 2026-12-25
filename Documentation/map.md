@@ -54,6 +54,17 @@ ENTRIES
 
   Warning: in .affected-tests.json, the path "../dta/**" matches no file
 
+  A test file that uses #filePath or #file, as a test that reads a file beside it does, and
+  that no entry names, by its testFiles or by its target in testTargets, is reported by the
+  same outputs, since a change to what it reads that way selects nothing:
+
+  Warning: Tests/KitTests/GoldenTests.swift uses #filePath, and no entry of
+  .affected-tests.json names it, so a change to a file it reads that way doesn't select it
+
+  Name it in an entry with the paths it reads. One that is a parameter's default value, as in
+  file: StaticString = #filePath, or an argument labelled file or filePath, passes a source
+  location on and isn't reported.
+
 UNAFFECTEDPATHS
   Paths, written as an entry's paths are, of files that no target owns and that affect no
   tests, such as a README or a CI configuration. Any other changed file inside the package

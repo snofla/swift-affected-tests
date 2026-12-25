@@ -21,7 +21,8 @@ struct Options: Equatable {
         runAllOnUnowned: Bool,
         format: String,
         explain: Bool,
-        scanner: String
+        scanner: String,
+        timingsPaths: [String] = []
     ) {
         self.base = base
         self.includeUncommitted = includeUncommitted
@@ -32,6 +33,7 @@ struct Options: Equatable {
         self.format = format
         self.explain = explain
         self.scanner = scanner
+        self.timingsPaths = timingsPaths
     }
 
     /// What `arguments` ask for: the usage whenever `-h` or `--help` is among
@@ -53,6 +55,7 @@ struct Options: Equatable {
         // flags given; then builds the options from them.
         var values: [String: String] = [:]
         var flags: Set<String> = []
+        var timings: [String] = []
         var iterator = arguments.makeIterator()
 
         func value(_ flag: String) throws -> String {
@@ -70,6 +73,10 @@ struct Options: Equatable {
                 values[argument] = try Self.format(value(argument))
             case "--scanner":
                 values[argument] = try Self.scanner(value(argument))
+            case "--timings":
+                // Given once for each file: Swift Testing and XCTest write
+                // one each (row 84).
+                timings.append(try value(argument))
             case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain":
                 flags.insert(argument)
             default:
@@ -90,7 +97,8 @@ struct Options: Equatable {
             runAllOnUnowned: !flags.contains("--ignore-unowned"),
             format: values["--format"] ?? "args",
             explain: flags.contains("--explain"),
-            scanner: try Self.builtInScanner(values["--scanner"] ?? "syntax")
+            scanner: try Self.builtInScanner(values["--scanner"] ?? "syntax"),
+            timingsPaths: timings
         )
         return .run(options)
     }
@@ -134,6 +142,8 @@ struct Options: Equatable {
     let format: String
     let explain: Bool
     let scanner: String
+    /// The files `--timings` names, in the order given.
+    let timingsPaths: [String]
 
     /// The scanners the tool is built with.
     /// The topic that the first of `arguments`, the words after `--help`,
@@ -193,6 +203,10 @@ struct Options: Equatable {
       --format json             Full selection with reasons.
       --format explain          Human-readable explanation.
       --explain                 Also print the explanation to stderr.
+      --timings <file>          With json, explain or --explain, also report the time the selected
+                                tests took in a recorded run, summed from a file that
+                                `swift test --xunit-output` wrote; once for each file. Record the
+                                run with --no-parallel: a parallel run's times include waiting.
 
     OTHER
       --version                 Print the version.
