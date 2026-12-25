@@ -11,10 +11,11 @@ The tool maps each changed file to its target, follows the targets that depend o
 the test files that import any of them. It reads imports, not types, so it errs toward running more
 tests than needed. Keep a full test run on `main`, or nightly, as the safety net.
 
-[`Documentation/overview.html`](Documentation/overview.html) is an overview with diagrams: how the
-tool finds what a change affects, from imports and from [`.affected-tests.json`](#declaring-what-a-path-affects),
-what each misses, and what to improve first. GitHub shows its source: open it in a browser from a
-checkout, or download it.
+[The overview](https://snofla.github.io/swift-affected-tests/Documentation/overview.html) is a page
+with diagrams: how the tool finds what a change affects, from imports and from
+[`.affected-tests.json`](#declaring-what-a-path-affects), what each misses, and what to improve
+first. GitHub Pages serves it from [`Documentation/overview.html`](Documentation/overview.html),
+whose source GitHub shows.
 
 ## Quick start
 
