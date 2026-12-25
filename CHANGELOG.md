@@ -1,8 +1,15 @@
 # Changelog
 
 What each release of affected-tests changes, newest first. A release is a tag
-on main, such as `0.1.0`, and its rows are in `TODOs-Archive.md`. AGENTS.md,
+on main of
+[swift-affected-tests](https://github.com/snofla/swift-affected-tests), such
+as `0.1.0`, and its rows are in
+[`TODOs-Archive.md`](https://github.com/snofla/swift-affected-tests/blob/main/TODOs-Archive.md).
+[AGENTS.md](https://github.com/snofla/swift-affected-tests/blob/main/AGENTS.md#releases-and-versions),
 *Releases and versions*, says what a version covers and how a release is made.
+Where a section names the README, a row, a pull request or a file, it means
+swift-affected-tests'; swift-affected-tests-plugin keeps a copy of this file,
+taken from each release, and its versions are the tool's.
 
 ## 0.3.0
 

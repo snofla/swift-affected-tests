@@ -1,7 +1,10 @@
 # Known issues
 
 What the tool does that costs more than it should, or that a user may trip over, with what was
-measured. The README's [Known limits](README.md#known-limits) say what the tool doesn't do.
+measured. swift-affected-tests' README, in [Known
+limits](https://github.com/snofla/swift-affected-tests#known-limits), says what the tool doesn't do.
+swift-affected-tests-plugin keeps a copy of this file, taken from each release; its links lead to
+swift-affected-tests.
 
 ## Performance
 
@@ -11,18 +14,18 @@ measured. The README's [Known limits](README.md#known-limits) say what the tool 
   Linux with Swift 6.2.4: 8 s, of which 5.5 s is the 52.6 MB download. On GitHub's runners the
   download took 2.5 s to 3.8 s, on macOS and on Linux. Its CI runs the plugin on macOS and on Linux,
   x86_64 and arm64, after every change.
-- This package's plugin, from the same clean first run, which builds the tool for debugging, on Linux
-  with 4 cores: 63.7 s with the `SyntaxScanner` trait, 7.9 s without it.
+- swift-affected-tests' own plugin, from the same clean first run, which builds the tool for
+  debugging, on Linux with 4 cores: 63.7 s with the `SyntaxScanner` trait, 7.9 s without it.
 - The standalone tool, in a clean release build on Linux with 4 cores: 313.4 s with the trait and
   9.2 s without it; the binary is 38.5 MB with it and 0.9 MB without.
 
 ### Checking the map's paths
 
 `--explain`, `--format explain` and `--format json` check each path of
-[`.affected-tests.json`](README.md#declaring-what-a-path-affects) against the files git tracks and
-the changed files, and report one that matches none (row 77). Only those outputs check, and only
-when the map has `paths` or `unaffectedPaths`, so `--format args`, `--format regex` and
-`--format list` pay nothing.
+[`.affected-tests.json`](https://github.com/snofla/swift-affected-tests#declaring-what-a-path-affects)
+against the files git tracks and the changed files, and report one that matches none (row 77). Only
+those outputs check, and only when the map has `paths` or `unaffectedPaths`, so `--format args`,
+`--format regex` and `--format list` pay nothing.
 
 Measured on Linux in Docker, with a release build and the token scanner, in a git repository of
 60,000 files, 200 in each of 300 directories, best of 3:
@@ -45,6 +48,6 @@ Measured on Linux in Docker, with a release build and the token scanner, in a gi
   and matched: `**/*.txt` is matched against each of the 60,000. A path without a wildcard compares
   the files' prefixes only.
 - **Walking the files on disk instead** took 2.8 s for the 60,000, against 95 ms for `git ls-files`
-  run from the same program, best of 5, which is why the check asks git. On this repository, 78
+  run from the same program, best of 5, which is why the check asks git. On swift-affected-tests, 78
   files, the walk took 6 ms and git 53 ms; on swift-syntax's checkout, 843 files, 53 ms and 54 ms.
   A package in no git repository gets no report.
