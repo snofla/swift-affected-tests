@@ -257,11 +257,15 @@ Decided by the Maintainer on 2026-12-21, in row 28.
   `VersionTests` checks that they all agree, and that the README names no
   release of swift-affected-tests-plugin later than this one. Once it is
   merged, the Maintainer tags the merge commit with the version, on their
-  own machine, with `Scripts/tag-release.sh`: it checks that main is up to
-  date, that the version is `Version.current` and new, and that the commit
-  that set it is a merge commit with the version's changelog section, then
-  asks, tags and pushes; `--dry-run` only checks. Only the Maintainer tags,
-  which a ruleset on tags can enforce.
+  own machine, with `Scripts/tag-release.sh`: it checks out main and
+  fast-forwards it to the remote's, refusing when anything is uncommitted
+  or main has commits the remote's hasn't; it checks that the version is
+  `Version.current` and new, and that the commit that set it is a merge
+  commit with the version's changelog section; then it asks, tags, pushes,
+  and checks that the remote has the tag. `--dry-run` only checks, and says
+  what it would check out. Only the Maintainer tags, which a ruleset on tags
+  can enforce. `Scripts/test-tag-release.sh` tests each of its refusals
+  against a repository of its own, and CI runs it.
 - **The tag starts `.github/workflows/release.yml`**, which refuses a tag
   that isn't the version, builds the binaries, packs them into a SwiftPM
   artifact bundle as well (`Scripts/artifact-bundle.sh`), runs the bundle's
