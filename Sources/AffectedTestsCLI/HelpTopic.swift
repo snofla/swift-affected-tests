@@ -79,6 +79,17 @@ enum HelpTopic: String, CaseIterable, Equatable {
 
       Warning: in .affected-tests.json, the path "../dta/**" matches no file
 
+      A test file that uses #filePath or #file, as a test that reads a file beside it does, and
+      that no entry names, by its testFiles or by its target in testTargets, is reported by the
+      same outputs, since a change to what it reads that way selects nothing:
+
+      Warning: Tests/KitTests/GoldenTests.swift uses #filePath, and no entry of
+      .affected-tests.json names it, so a change to a file it reads that way doesn't select it
+
+      Name it in an entry with the paths it reads. One that is a parameter's default value, as in
+      file: StaticString = #filePath, or an argument labelled file or filePath, passes a source
+      location on and isn't reported.
+
     UNAFFECTEDPATHS
       Paths, written as an entry's paths are, of files that no target owns and that affect no
       tests, such as a README or a CI configuration. Any other changed file inside the package
@@ -192,6 +203,19 @@ enum HelpTopic: String, CaseIterable, Equatable {
                 "unaffectedPaths" instead: { "unaffectedPaths": ["*.md", ".github"] }.
       Check     A change to the file selects the tests the entry names, or none for one that
                 unaffectedPaths names.
+
+    A TEST THAT READS A FILE BESIDE IT
+      Shows     Warning: Tests/KitTests/GoldenTests.swift uses #filePath, and no entry of
+                .affected-tests.json names it, so a change to a file it reads that way doesn't
+                select it (with --explain, --format explain and --format json)
+      Why       A test that finds a file through #filePath or #file reads it at run time, which no
+                import shows; a change to the file selects its own target's importers, or
+                nothing, but not this test.
+      Resolve   Map the paths it reads to it in an entry of .affected-tests.json:
+                { "paths": ["../golden/**"], "testFiles": ["Tests/KitTests/GoldenTests.swift"] }.
+                A test that reads only its own target's files needs none, since a change there
+                runs its whole target; an entry with those paths ends the warning.
+      Check     The warning is gone, and a change to the file selects the test.
 
     A FILE WHERE NO TEST NAMES COULD BE FOUND
       Shows     …: no test containers found, running the whole target

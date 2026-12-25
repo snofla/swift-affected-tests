@@ -89,6 +89,25 @@ The first line counts the selected test declarations against the package's: each
 a branch of `#if` counts whether or not that branch is compiled, so Swift Testing may run a
 different number.
 
+**How long they take.** A count misleads when a few tests take most of the time: 845 of 1,119 tests
+saved 2 of 50 seconds in one package. Record a whole run once, with each test's time, and pass the
+file with `--timings`; the explanation then says how long the selected tests took in that run:
+
+```sh
+swift test --no-parallel --xunit-output timings.xml     # writes timings-swift-testing.xml
+swift package affected-tests --base origin/main --format explain --timings timings-swift-testing.xml
+```
+
+```
+Test time selected: 48.2 of 50.1 s, summed over 1,119 timed tests
+```
+
+Swift Testing writes `timings-swift-testing.xml`; XCTest writes `timings.xml`, on Linux only from a
+run with `--parallel`. Give `--timings` once for each file. The time is each test's summed, so
+record without `--parallel` where you can: in a parallel run a test's time includes waiting for the
+others, and the sum exceeds the run's. A selected suite, test or target the file has no time for is
+counted on the same line, so a file older than the tests shows. The selection itself doesn't change.
+
 Every output names a file relative to the package, with `../` for a file outside it: `README.md`,
 `../AR.md`.
 
@@ -132,15 +151,21 @@ In the JSON:
 - Otherwise `filter` is the regex, or `null` to run nothing.
 - `swiftTestArguments` holds what `--format args` prints.
 - `testDeclarations` is the count, as `{"selected": 739, "total": 1013}`.
+- `testTime`, present only with `--timings`, is the time in seconds, as
+  `{"selected": 48.24, "total": 50.06, "timedTests": 1119, "untimed": 0}`.
 - `ignoredFiles` lists the changed files no target owns, but for those the map's
   [`unaffectedPaths`](#declaring-what-a-path-affects) names.
 - `unusedXCTestCases`, present only when there are any, lists the names in the map's `xcTestCases`
   that match no class, superclass or extension of the test targets.
 - `unmatchedPaths`, present only when there are any, lists the map's paths that match no file git
   tracks and no changed file.
+- `hiddenInputs`, present only when there are any, lists the test files that use `#filePath` or
+  `#file` and that no entry of the map names, as `{"file": "Tests/KitTests/GoldenTests.swift",
+  "macros": ["#filePath"]}`.
 
-Only `--format json`, `--format explain` and `--explain` count the test declarations, since that
-reads every test file, and check the map's paths, with one `git ls-files`.
+Only `--format json`, `--format explain` and `--explain` count the test declarations, look for
+hidden inputs and read `--timings`, since that reads every test file, and check the map's paths,
+with one `git ls-files`.
 
 Through the plugin, `--format regex`'s exit status 3 comes out as 1, the status of any error. Where a
 script must tell "none" from an error, use `--format args` or `--format json`, which exit 0 whether
@@ -254,6 +279,14 @@ themselves:
   `Warning: in .affected-tests.json, the path "../dta/**" matches no file`. One `git ls-files`
   lists the files; [KNOWN-ISSUES.md](KNOWN-ISSUES.md#checking-the-maps-paths) says what the check
   costs.
+- **A test that reads a file beside it is pointed out.** `--explain` and `--format json` warn of a
+  test file that uses `#filePath` or `#file`, as such a test does, and that no entry names, by its
+  `testFiles` or by its target in `testTargets`, since a change to the file it reads selects
+  nothing for it:
+  `Warning: Tests/KitTests/GoldenTests.swift uses #filePath, and no entry of .affected-tests.json names it, so a change to a file it reads that way doesn't select it`.
+  Name it in an entry with the paths it reads. A `#filePath` that only passes a source location on,
+  as a parameter's default value (`file: StaticString = #filePath`) or an argument labelled `file`
+  or `filePath`, isn't counted. This repository's own map names its two such tests.
 - **A change to the map itself runs everything**, as one to `Package.swift` does, and so does
   deleting it: a change that narrows the map would otherwise run nothing.
 - **A file that can't be read** is an error (exit 1), not an empty map: one that isn't JSON, an entry
@@ -285,6 +318,7 @@ The map also names XCTest test cases that a file doesn't show, in `"xcTestCases"
 | `--scanner token` | Read them from its tokens, with no parser. |
 | `--format args`, `regex`, `json`, `explain` | The output, as [Other formats](#other-formats) says. |
 | `--explain` | Also write the explanation on standard error. |
+| `--timings <file>` | With `json`, `explain` or `--explain`, also say how long the selected tests took in a recorded run, from a file that `swift test --xunit-output` wrote; once for each file. |
 | `--version` | Print the version. |
 | `-h`, `--help` | Print the usage. |
 | `--help map`, `--help cases`, `--help model`, `--help ci` | Print a topic: [the map](Documentation/map.md), [the hard cases](Documentation/cases.md), [the `--model` formats](Documentation/model.md), [the tool in CI](Documentation/ci.md). |
@@ -469,8 +503,8 @@ measured through the plugin with Swift 6.2.4 on Linux, where `--skip .*` ran no 
 ## Development
 
 ```sh
-swift test             # 257 Swift Testing tests
-swift test --disable-default-traits    # 258: the tool without SyntaxScanner
+swift test             # 276 Swift Testing tests
+swift test --disable-default-traits    # 277: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
