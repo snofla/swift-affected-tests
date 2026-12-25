@@ -265,16 +265,21 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     /// out of both, and so is one whose test target the package has no
     /// longer.
     public func timing(_ selection: Selection, with timings: TestTimings) -> Selection {
-        let targets = Dictionary(
-            self.model.targets.filter { $0.kind == .test }.map { ($0.moduleName, $0.name) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let cases = timings.cases.filter { test in
-            targets[test.module] != nil
+        // The test targets by their module's name, which SwiftPM keeps
+        // unique.
+        var targets: [String: String] = [:]
+        for target in self.model.targets where target.kind == .test {
+            targets[target.moduleName] = target.name
         }
-        let selected = cases.filter { test in
-            Self.selects(selection, test, target: targets[test.module] ?? "")
+        let timed = timings.cases.compactMap { test in
+            targets[test.module].map { target in
+                (test: test, target: target)
+            }
         }
+        let cases = timed.map(\.test)
+        let selected = timed.filter { test, target in
+            Self.selects(selection, test, target: target)
+        }.map(\.test)
         // In milliseconds, as the timings are measured.
         func rounded(_ seconds: Double) -> Double {
             (seconds * 1000).rounded() / 1000

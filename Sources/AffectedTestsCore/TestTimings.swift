@@ -80,7 +80,7 @@ public struct TestTimings: Equatable, Sendable {
         var attributes: [String: String] = [:]
         var rest = Substring(tag)
         while let equals = rest.firstIndex(of: "=") {
-            let name = rest[..<equals].split(whereSeparator: \.isWhitespace).last.map(String.init) ?? ""
+            let name = rest[..<equals].split(whereSeparator: \.isWhitespace).last.map(String.init)
             let afterEquals = rest[rest.index(after: equals)...].drop { $0.isWhitespace }
             guard let quote = afterEquals.first, quote == "\"" || quote == "'" else {
                 break
@@ -89,7 +89,10 @@ public struct TestTimings: Equatable, Sendable {
             guard let valueEnd = afterEquals[valueStart...].firstIndex(of: quote) else {
                 break
             }
-            attributes[name] = Self.unescaped(String(afterEquals[valueStart..<valueEnd]))
+            // A value with no name before its `=` is skipped.
+            if let name {
+                attributes[name] = Self.unescaped(String(afterEquals[valueStart..<valueEnd]))
+            }
             rest = afterEquals[afterEquals.index(after: valueEnd)...]
         }
         return attributes

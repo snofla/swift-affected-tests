@@ -58,6 +58,7 @@ import Testing
     @Test func aFileWithNoTestsTimeIsAnError() throws {
         let some = try TestTimings(xUnit: """
             <testcase classname="M.T" name="a()" time="0.5"/>
+            <testcase ="orphan" classname="M.T" name="h()" time="0.25"/>
             <testcase classname="M.T" name="b()"/>
             <testcase name="c()" time="1"/>
             <testcase classname="M.T" name="d()" time="soon"/>
@@ -65,7 +66,7 @@ import Testing
             <testcase classname="M.T" name="f()" time=1/>
             <testcase classname="M.T" name="g()" time="2
             """)
-        #expect(some.cases.map(\.name) == ["a()"])
+        #expect(some.cases.map(\.name) == ["a()", "h()"])
         #expect(throws: TestTimingsError()) {
             try TestTimings(xUnit: "// swift-tools-version:6.2\n")
         }
