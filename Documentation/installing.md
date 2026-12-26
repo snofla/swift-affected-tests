@@ -8,11 +8,11 @@ source, a release's prebuilt binaries, and the tool on its own.
 
 Two packages offer the plugin, with the same verb and the same options:
 
-- **[swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin)**, in the
-  [quick start](https://github.com/snofla/swift-affected-tests#add-it-to-your-package), holds only the plugin and the tool prebuilt, from a release's artifact
-  bundle. Its first run downloads the bundle, which SwiftPM checks against the checksum in its
-  manifest, and builds nothing; SwiftPM doesn't fetch swift-syntax at all. Its version is the
-  version of the tool it holds.
+- **[swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin)**, which
+  [the README](https://github.com/snofla/swift-affected-tests#add-it-to-your-package) adds, holds
+  only the plugin and the tool prebuilt, from a release's artifact bundle. Its first run downloads
+  the bundle, which SwiftPM checks against the checksum in its manifest, and builds nothing;
+  SwiftPM doesn't fetch swift-syntax at all. Its version is the version of the tool it holds.
 - **This package** builds the tool from source. Use it to run a branch or a local copy of the tool,
   or to build the tool instead of downloading it.
 
