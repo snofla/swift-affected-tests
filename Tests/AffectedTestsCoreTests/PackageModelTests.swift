@@ -191,10 +191,11 @@ import Testing
             described.append(directory)
             return Data(try #require(Self.localDescribes[directory]).utf8)
         }
-        #expect(described == ["/repo/A", "/repo/B", "/repo/A/Vendor/D", "/repo/C"])
+        #expect(described == ["/repo/A", "/repo/B", "/repo/A/Vendor/D", "/repo/E", "/repo/C"])
         #expect(model.root == "/repo/A")
-        #expect(model.localPackages.map(\.name) == ["B", "D", "C"])
-        #expect(model.localPackages.map(\.directory) == ["/repo/B", "/repo/A/Vendor/D", "/repo/C"])
+        #expect(model.localPackages.map(\.name) == ["B", "D", "E", "C"])
+        #expect(model.localPackages.map(\.directory) == ["/repo/B", "/repo/A/Vendor/D", "/repo/E", "/repo/C"])
+        #expect(model.target(named: "ETool")?.kind == .executable)
         #expect(model.target(named: "ACore")?.dependencies == ["APlain", "BLib", "DLib"])
         #expect(model.target(named: "BLib")?.dependencies == ["CLib"])
         #expect(model.target(named: "BLib")?.directory == "/repo/B/Sources/BLib")
@@ -255,13 +256,14 @@ import Testing
     }
 
     /// What `swift package describe` gives in each folder: A depends on B and
-    /// on D, inside its own folder, by path; both depend on C, and D on a
-    /// package fetched from a URL.
+    /// on D, inside its own folder, and on E, which has no products, by path;
+    /// B and D depend on C, and D on a package fetched from a URL.
     static let localDescribes: [String: String] = [
         "/repo/A": """
             {"name": "A", "path": "/repo/A",
              "dependencies": [{"identity": "b", "type": "fileSystem", "path": "/repo/B"},
-                              {"identity": "d", "type": "fileSystem", "path": "/repo/A/Vendor/./D"}],
+                              {"identity": "d", "type": "fileSystem", "path": "/repo/A/Vendor/./D"},
+                              {"identity": "e", "type": "fileSystem", "path": "/repo/E"}],
              "targets": [
                {"name": "ACore", "type": "library", "path": "Sources/ACore", "sources": ["A.swift"],
                 "target_dependencies": ["APlain"], "product_dependencies": ["BLib", "DLib"]},
@@ -285,6 +287,10 @@ import Testing
              "targets": [
                {"name": "DLib", "type": "library", "path": "Sources/DLib", "sources": ["D.swift"],
                 "product_dependencies": ["Numerics"]}]}
+            """,
+        "/repo/E": """
+            {"name": "E", "path": "/repo/E",
+             "targets": [{"name": "ETool", "type": "executable", "path": "Sources/ETool", "sources": ["main.swift"]}]}
             """,
         "/repo/C": """
             {"name": "C", "path": "/repo/C",
