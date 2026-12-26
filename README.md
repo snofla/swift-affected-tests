@@ -189,7 +189,8 @@ warning: no tests selected; 2 changed files belong to no target and were ignored
 ```
 
 It gives none when every test runs anyway. `--explain` and `--format explain` list the files on
-their *Ignored (no target)* line instead. If tests depend on such a file, map it to them in
+their *Ignored (no target)* line instead, or on a *No target* line when every test runs, since one
+of them may be why. If tests depend on such a file, map it to them in
 [`.affected-tests.json`](#declaring-what-a-path-affects); if none do, as for a README, name it in
 the map's `unaffectedPaths`, and the tool leaves it out without a word.
 
@@ -503,8 +504,8 @@ measured through the plugin with Swift 6.2.4 on Linux, where `--skip .*` ran no 
 ## Development
 
 ```sh
-swift test             # 276 Swift Testing tests
-swift test --disable-default-traits    # 277: the tool without SyntaxScanner
+swift test             # 277 Swift Testing tests
+swift test --disable-default-traits    # 278: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```

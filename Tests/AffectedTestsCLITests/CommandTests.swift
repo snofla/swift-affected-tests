@@ -101,11 +101,14 @@ import Testing
         let run = try Self.run(arguments + ["--ignore-unowned"])
         #expect(run.output == ["--skip", ".*"])
         #expect(run.errors == ["warning: no tests selected; 2 changed files belong to no target and were ignored: README.md, ../AR.md"])
+        let ignoring = try Self.run(arguments + ["--ignore-unowned", "--format", "explain"])
+        #expect(ignoring.output.last == "Ignored (no target): README.md, ../AR.md")
         // By default the README, inside the package, runs everything, and
-        // the file beside the package is listed in the explanation (row 31).
+        // both files are listed in the explanation, but not as ignored
+        // (rows 31 and 85).
         let explained = try Self.run(arguments + ["--format", "explain"])
         #expect(explained.output.first == "Run all tests: README.md belongs to no target (unaffectedPaths in .affected-tests.json leaves it out).")
-        #expect(explained.output.last == "Ignored (no target): README.md, ../AR.md")
+        #expect(explained.output.last == "No target: README.md, ../AR.md")
     }
 
     @Test func aPackagesMapThatLeadsOutOfItsRepositoryIsAnError() throws {
@@ -281,7 +284,7 @@ import Testing
         #expect(!lines.contains { line in
             line.hasPrefix("warning:")
         })
-        #expect(lines.contains("Ignored (no target): README.md"))
+        #expect(lines.contains("No target: README.md"))
     }
 
     @Test func aManifestChangeRunsEverything() throws {

@@ -125,7 +125,9 @@ import Testing
     @Test func ignoredFilesInsideAndOutsideThePackageAreNamedRelativeToIt() throws {
         let s = self.select(["/pkg/README.md", "/AR.md", "/docs/guide.md"])
         #expect(s.ignoredFiles == ["README.md", "../AR.md", "../docs/guide.md"])
-        #expect(s.explanation.hasSuffix("Ignored (no target): README.md, ../AR.md, ../docs/guide.md"))
+        // The README runs everything, so none of them is called ignored
+        // (row 85).
+        #expect(s.explanation.hasSuffix("No target: README.md, ../AR.md, ../docs/guide.md"))
         let object = try JSONSerialization.jsonObject(with: Data(s.json().utf8)) as? [String: Any]
         #expect(object?["ignoredFiles"] as? [String] == ["README.md", "../AR.md", "../docs/guide.md"])
     }
