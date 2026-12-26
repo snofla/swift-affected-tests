@@ -88,13 +88,15 @@ struct AffectedTestsPlugin: CommandPlugin {
         return String(message.dropFirst(prefix.count))
     }
 
-    /// Same shape as `PackageModel` in AffectedTestsCore, with the packages
-    /// it depends on by path, directly or not (row 88).
+    /// Same shape as `ProjectModel` in AffectedTestsCore: the package as the
+    /// root, and each package it depends on by path, directly or not, as a
+    /// unit (row 88).
     func model(of package: Package) -> [String: Any] {
         let localPackages = Self.localPackages(of: package)
         let localProducts = Set(localPackages.flatMap(\.products).map(\.id))
-        let locals = localPackages.map { local in
+        let units = localPackages.map { local in
             [
+                "kind": "package",
                 "name": local.displayName,
                 "directory": local.directoryURL.path,
                 // SwiftPM lists no test targets of a dependency.
@@ -104,7 +106,7 @@ struct AffectedTestsPlugin: CommandPlugin {
         return [
             "root": package.directoryURL.path,
             "targets": self.targets(of: package, localProducts: localProducts),
-            "localPackages": locals,
+            "units": units,
         ]
     }
 
