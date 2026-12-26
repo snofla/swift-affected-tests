@@ -80,7 +80,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             // build output is: no warning, and it doesn't run everything
             // (row 76).
             return changes
-        case (nil, nil) where self.options.runAllOnUnownedFiles && Paths.isInside(file, self.model.root):
+        case (nil, nil) where self.options.runAllOnUnownedFiles && self.isInRootOnly(file):
             // Runs everything by default, since a test may read the file
             // (row 31). Keeps the reason of an earlier file that does.
             let reason = changes.runAllReason
@@ -96,26 +96,50 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         }
     }
 
-    /// True for a file in `.build/` or `.swiftpm/`.
+    /// True for a file in `.build/` or `.swiftpm/`, of the package or of a
+    /// local package.
     func isBuildOutput(_ file: String) -> Bool {
-        [".build", ".swiftpm"].contains { directory in
-            let path = Paths.join(self.model.root, directory)
-            return Paths.isInside(file, path)
+        let packages = [self.model.root] + self.model.localPackages.map(\.directory)
+        return packages.contains { package in
+            [".build", ".swiftpm"].contains { directory in
+                let path = Paths.join(package, directory)
+                return Paths.isInside(file, path)
+            }
         }
+    }
+
+    /// True for a file in the package's folder that is in no local
+    /// package's folder, such as one inside the package's own (row 88).
+    func isInRootOnly(_ file: String) -> Bool {
+        let inLocalPackage = self.model.localPackages.contains { package in
+            Paths.isInside(file, package.directory)
+        }
+        return Paths.isInside(file, self.model.root) && !inLocalPackage
     }
 
     /// The entry of `runAllFiles` that is `file`, or nil when there is none.
     /// `Package.swift` also matches a versioned manifest such as
-    /// `Package@swift-6.0.swift`.
+    /// `Package@swift-6.0.swift`, and the manifest of a local package, as
+    /// its path from the root (row 88).
     func runAllFile(matching file: String) -> String? {
-        self.options.runAllFiles.first { name in
+        let own = self.options.runAllFiles.first { name in
             let path = Paths.resolve(name, against: self.model.root)
-            return file == path || self.isVersionedManifest(file, name)
+            return file == path || self.isVersionedManifest(file, name, in: self.model.root)
+        }
+        guard own == nil, self.options.runAllFiles.contains("Package.swift") else {
+            return own
+        }
+        let local = self.model.localPackages.first { package in
+            file == Paths.join(package.directory, "Package.swift")
+                || self.isVersionedManifest(file, "Package.swift", in: package.directory)
+        }
+        return local.map { _ in
+            self.relative(file)
         }
     }
 
-    func isVersionedManifest(_ file: String, _ name: String) -> Bool {
-        let relative = self.relative(file)
+    func isVersionedManifest(_ file: String, _ name: String, in directory: String) -> Bool {
+        let relative = Paths.relative(file, to: directory)
         return name == "Package.swift"
             && relative.hasPrefix("Package@swift-")
             && relative.hasSuffix(".swift")
@@ -124,11 +148,13 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
 
     func owningTarget(of file: String) -> PackageModel.Target? {
         // The target that lists the file as a source, or else the one with the
-        // deepest directory that contains it.
-        let member = self.model.targets.first { target in
+        // deepest directory that contains it, in the package or in a local
+        // package.
+        let targets = self.model.allTargets
+        let member = targets.first { target in
             target.sources.contains(file)
         }
-        let containing = self.model.targets.filter { target in
+        let containing = targets.filter { target in
             Paths.isInside(file, target.directory)
         }
         let deepest = containing.max { $0.directory.count < $1.directory.count }
@@ -136,7 +162,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     }
 
     func reverseClosure(of changed: Set<String>) -> Set<String> {
-        let sourceTargets = self.model.targets.filter { target in
+        let sourceTargets = self.model.allTargets.filter { target in
             target.kind != .test
         }
         let edges = sourceTargets.flatMap { target in

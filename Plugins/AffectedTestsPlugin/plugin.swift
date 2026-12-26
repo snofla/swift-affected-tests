@@ -88,22 +88,62 @@ struct AffectedTestsPlugin: CommandPlugin {
         return String(message.dropFirst(prefix.count))
     }
 
-    /// Same shape as `PackageModel` in AffectedTestsCore.
+    /// Same shape as `PackageModel` in AffectedTestsCore, with the packages
+    /// it depends on by path, directly or not (row 88).
     func model(of package: Package) -> [String: Any] {
+        let localPackages = Self.localPackages(of: package)
+        let localProducts = Set(localPackages.flatMap(\.products).map(\.id))
+        let locals = localPackages.map { local in
+            [
+                "name": local.displayName,
+                "directory": local.directoryURL.path,
+                // SwiftPM lists no test targets of a dependency.
+                "targets": self.targets(of: local, localProducts: localProducts),
+            ] as [String: Any]
+        }
+        return [
+            "root": package.directoryURL.path,
+            "targets": self.targets(of: package, localProducts: localProducts),
+            "localPackages": locals,
+        ]
+    }
+
+    /// The packages that `package` depends on by path, directly or through
+    /// another, each once, in the order they are found.
+    static func localPackages(of package: Package) -> [Package] {
+        var found = [Package]()
+        var seen = Set<Package.ID>()
+        var queue = package.dependencies.map(\.package)
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard case .local = next.origin, seen.insert(next.id).inserted else {
+                continue
+            }
+            found.append(next)
+            queue += next.dependencies.map(\.package)
+        }
+        return found
+    }
+
+    /// The package's targets, in the shape of `PackageModel.Target`.
+    func targets(of package: Package, localProducts: Set<Product.ID>) -> [[String: Any]] {
         let dynamicLibraries = package.products.filter { product in
             (product as? LibraryProduct)?.kind == .dynamic
         }
         let dynamicTargets = Set(dynamicLibraries.flatMap(\.targets).map(\.name))
-        let targets = package.targets.compactMap { target in
-            self.model(of: target, isInDynamicLibrary: dynamicTargets.contains(target.name))
+        return package.targets.compactMap { target in
+            self.model(
+                of: target,
+                isInDynamicLibrary: dynamicTargets.contains(target.name),
+                localProducts: localProducts
+            )
         }
-        return ["root": package.directoryURL.path, "targets": targets]
     }
 
     /// Same shape as `PackageModel.Target` in AffectedTestsCore, or nil for a
     /// target that isn't a source module, such as a binary or system-library
     /// target, which the model leaves out.
-    func model(of target: any Target, isInDynamicLibrary: Bool) -> [String: Any]? {
+    func model(of target: any Target, isInDynamicLibrary: Bool, localProducts: Set<Product.ID>) -> [String: Any]? {
         guard let module = target as? SourceModuleTarget else {
             return nil
         }
@@ -119,8 +159,8 @@ struct AffectedTestsPlugin: CommandPlugin {
         default:
             "library"
         }
-        let dependencies = target.dependencies.compactMap { dependency in
-            Self.targetName(of: dependency)
+        let dependencies = target.dependencies.flatMap { dependency in
+            Self.targetNames(of: dependency, localProducts: localProducts)
         }
         let sources = module.sourceFiles.map { file in
             file.url.path
@@ -136,12 +176,19 @@ struct AffectedTestsPlugin: CommandPlugin {
         ]
     }
 
-    /// The name of the target a dependency names, or nil for a product.
-    static func targetName(of dependency: TargetDependency) -> String? {
-        guard case .target(let target) = dependency else {
-            return nil
+    /// The name of the target a dependency names, or the names of the
+    /// targets of a product of a local package; none for any other product.
+    static func targetNames(of dependency: TargetDependency, localProducts: Set<Product.ID>) -> [String] {
+        switch dependency {
+        case .target(let target):
+            [target.name]
+        case .product(let product) where localProducts.contains(product.id):
+            product.targets.map(\.name)
+        case .product:
+            []
+        @unknown default:
+            []
         }
-        return target.name
     }
 }
 
