@@ -1,8 +1,9 @@
 # Known issues
 
 What the tool does that costs more than it should, or that a user may trip over, with what was
-measured. swift-affected-tests' README, in [Known
-limits](https://github.com/snofla/swift-affected-tests#known-limits), says what the tool doesn't do.
+measured. [Known
+limits](https://github.com/snofla/swift-affected-tests/blob/main/Documentation/selection.md#known-limits),
+in swift-affected-tests' `Documentation/selection.md`, says what the tool doesn't do.
 swift-affected-tests-plugin keeps a copy of this file, taken from each release; its links lead to
 swift-affected-tests.
 
@@ -22,7 +23,7 @@ swift-affected-tests.
 ### Checking the map's paths
 
 `--explain`, `--format explain` and `--format json` check each path of
-[`.affected-tests.json`](https://github.com/snofla/swift-affected-tests#declaring-what-a-path-affects)
+[`.affected-tests.json`](https://github.com/snofla/swift-affected-tests/blob/main/Documentation/selection.md#declaring-what-a-path-affects)
 against the files git tracks and the changed files, and report one that matches none (row 77). Only
 those outputs check, and only when the map has `paths` or `unaffectedPaths`, so `--format args`,
 `--format regex` and `--format list` pay nothing.
