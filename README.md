@@ -57,9 +57,9 @@ and the tool selects for those in the package, and those beside it that the map
 names. Each package that should select its tests adds the plugin, and runs it on
 its own.
 
-**An app whose code lives in local packages.** The tool selects among the tests
-of each package that `swift test` can run, on macOS or Linux. The app target's
-own tests, run by Xcode, are outside its reach.
+**An Xcode project whose code lives in packages.** Each package the project
+uses, in a folder of its repository, selects its own tests, as long as `swift
+test` can run them on macOS or Linux. The project needn't change.
 
 **Tests that read files**, such as expected output or samples beside the
 package: [the map](#declare-what-a-path-affects) declares which tests they
@@ -71,8 +71,9 @@ on x86_64 and aarch64.
 
 It doesn't fit, or not yet:
 
-- **Xcode projects and workspaces**, and tests that `xcodebuild` runs: the tool
-  reads a package's `Package.swift`, and selects for `swift test`.
+- **The test targets of an Xcode project or workspace itself**, which only
+  `xcodebuild` runs: the tool reads a package's `Package.swift`, and selects for
+  `swift test`.
 - **A change in another package of the repository** that yours depends on by
   path isn't followed: inside your package's folder it runs every test; outside
   it, it's ignored unless the map names it. Keep the full run on `main` for
