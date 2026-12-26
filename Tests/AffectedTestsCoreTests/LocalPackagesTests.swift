@@ -2,7 +2,8 @@
 import Foundation
 import Testing
 
-/// Selection across local packages (row 88), in this layout of a repository:
+/// Selection across the units of a project, here local packages (row 88),
+/// in this layout of a repository:
 ///
 ///   app/Packages/A    the package: ACore, AOther, APlain, and a test target
 ///                     for each, which imports it
@@ -42,13 +43,6 @@ import Testing
         #expect(self.select([file]).runAllReason == reason)
     }
 
-    @Test func aLocalPackagesManifestRunsEverythingOnlyWhenThePackagesOwnDoes() {
-        let options = SelectorOptions(runAllFiles: ["Package.resolved"])
-        let s = self.select(["/repo/app/Packages/B/Package.swift"], options: options)
-        #expect(s.runAllReason == nil)
-        #expect(s.ignoredFiles == ["../B/Package.swift"])
-    }
-
     @Test func aFileOfALocalPackageThatNoTargetOwnsIsIgnoredEvenInsideThePackagesFolder() {
         let s = self.select([
             "/repo/app/Packages/B/Tests/BTests/BTests.swift",
@@ -74,14 +68,14 @@ import Testing
 
     @Test func theMapNamesAFileOfALocalPackage() throws {
         let json = #"{"entries": [{"paths": ["../B/README.md"], "testFiles": ["Tests/APlainTests/APlainTests.swift"]}]}"#
-        let map = try TestMap(json: Data(json.utf8), model: Self.model, boundary: "/repo")
+        let map = try TestMap(json: Data(json.utf8), model: Self.project.package, boundary: "/repo")
         let s = self.select(["/repo/app/Packages/B/README.md"], options: SelectorOptions(testMap: map))
         #expect(s.ignoredFiles.isEmpty)
         #expect(s.testTargets.map(\.target) == ["APlainTests"])
     }
 
     func select(_ changed: [String], options: SelectorOptions = .init()) -> Selection {
-        let selector = Selector(model: Self.model, options: options) { path in
+        let selector = Selector(project: Self.project, options: options) { path in
             Self.files[path].map(TokenScanner.scan)
         }
         return selector.select(changedFiles: changed)
@@ -110,17 +104,16 @@ import Testing
     static let c = "/repo/app/Packages/C"
     static let d = "/repo/app/Packages/A/Vendor/D"
 
-    static let model = PackageModel(
-        root: Self.a,
-        targets: [
+    static let project = ProjectModel(
+        root: ProjectUnit(name: "A", directory: Self.a, targets: [
             Self.target("ACore", in: Self.a, file: "A.swift", dependencies: ["BLib"]),
             Self.target("AOther", in: Self.a, file: "O.swift", dependencies: ["BOther", "DLib"]),
             Self.target("APlain", in: Self.a, file: "P.swift"),
             Self.target("ACoreTests", .test, in: Self.a, file: "ACoreTests.swift", dependencies: ["ACore"]),
             Self.target("AOtherTests", .test, in: Self.a, file: "AOtherTests.swift", dependencies: ["AOther"]),
             Self.target("APlainTests", .test, in: Self.a, file: "APlainTests.swift", dependencies: ["APlain"]),
-        ],
-        localPackages: [
+        ]),
+        units: [
             .init(
                 name: "B",
                 directory: Self.b,

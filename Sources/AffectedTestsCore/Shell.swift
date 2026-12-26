@@ -53,14 +53,17 @@ public enum Git {
 
 
 extension PackageModel {
-    /// Loads the model with `swift package describe --type json`, run in the
-    /// package's folder and in that of each local package it depends on,
-    /// which reads only their manifests (row 88).
+    /// Loads the model with `swift package describe --type json`, of the
+    /// package alone: `SwiftPackageReader` reads its local packages too.
     public static func describe(packageAt path: String) throws -> PackageModel {
-        try Self.describe(packageAt: path) { directory in
-            let output = try Shell.run(["swift", "package", "describe", "--type", "json"], in: directory)
-            return Self.json(inDescribeOutput: output)
-        }
+        try PackageModel(describeJSON: Self.describeOutput(at: path))
+    }
+
+    /// The JSON that `swift package describe --type json` writes for the
+    /// package at `path`.
+    static func describeOutput(at path: String) throws -> Data {
+        let output = try Shell.run(["swift", "package", "describe", "--type", "json"], in: path)
+        return Self.json(inDescribeOutput: output)
     }
 
     /// The JSON in what `swift package describe` printed: from its first `{`,
