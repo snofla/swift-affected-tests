@@ -1,0 +1,135 @@
+# How affected-tests selects
+
+What a change selects, and why: the four steps, the safety rules where an import says too little,
+the map in `.affected-tests.json` key by key, and what the tool doesn't do.
+
+## How it selects
+
+1. **Changed files → targets.** Each changed file is mapped to the target whose directory holds it.
+   A resource counts as a change to its target.
+2. **Targets → affected modules.** The changed source targets, and every target that depends on them,
+   transitively: change `Core`, and `Feature`, which depends on `Core`, is affected too.
+3. **Affected modules → test files.** A test file is selected when it changed, or when it `import`s,
+   or `@testable import`s, an affected module.
+4. **Test files → filter.** A selected file contributes its top-level suites, `XCTestCase` classes
+   and free `@Test` functions to the regex for `swift test --filter`.
+
+### Safety rules
+
+Where an import says too little, the tool selects more:
+
+| Change | Result |
+|---|---|
+| `Package.swift`, `Package@swift-*.swift`, `Package.resolved`, [`.affected-tests.json`](#declaring-what-a-path-affects) | run **everything** |
+| Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase`, or `func test…()` that XCTest runs: no parameters, not `static`, in a test case or an extension of one) | run the **whole test target**; when a class inherits a base class from another file, or an extension is in a file of its own, name it in the map's [`xcTestCases`](#declaring-what-a-path-affects) |
+| Test file that also declares a helper: a top-level function, variable, type or extension that holds no tests and isn't `private` or `fileprivate` | run the **whole test target**, as another file's tests may call it |
+| Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
+| Test helper file, or test file with a helper, that imports an affected module | run the **whole test target** |
+| Selected file where no suite or test names could be found | run the **whole test target** |
+| Executable target, or target of a dynamic library, that a test target declares as a dependency, changed or affected | run the **whole test target**: its tests run the program or load the library, and import neither |
+| File that the package's [`.affected-tests.json`](#declaring-what-a-path-affects) maps | run what its entry names, besides what the file's target selects |
+| File outside every target (README, fixtures, scripts, CI configuration, …) | inside the package's folder, run **everything**, or nothing with `--ignore-unowned`; outside it, ignored; anywhere in the repository, map it, or name it in `unaffectedPaths`, in [`.affected-tests.json`](#declaring-what-a-path-affects) |
+| `.build/`, `.swiftpm/` | always ignored |
+
+## Declaring what a path affects
+
+Some files change what tests check without belonging to a target those tests import: expected output
+in `golden/`, samples a test reads from `../samples/`, a target the tests run as a separate program.
+A package declares them in `.affected-tests.json` at its root, which the tool and the plugin read by
+themselves:
+
+```json
+{
+  "entries": [
+    { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
+    { "paths": ["Sources/analyze", "../samples"], "testTargets": ["Analyze*Tests"] }
+  ]
+}
+```
+
+- **A path** is relative to the package root and written as in `.gitignore`: `*` matches within one
+  name, `?` one character, `**` any number of names. A path matches what it names and everything
+  inside it.
+- **A path may leave the package with `..`, but never the git repository that holds it**, or the
+  package itself when it is in none. The part before the first wildcard is resolved, symlinks
+  included, and the tool refuses the file when that leads elsewhere. `.` and `..` after a wildcard
+  are refused too, since where they lead isn't known. A path only matches files inside that
+  boundary.
+- **An entry names** whole test targets (`testTargets`), test files (`testFiles`), or both, and each
+  is a pattern too. A target's name takes `*` and `?`: `*IntegrationTests`. A test file is a path
+  pattern relative to the package root that stays inside the package, and matches the Swift sources
+  of test targets: `Tests/KitTests/Output*Tests.swift`, or `Tests/KitTests` for all of them. A
+  pattern that matches nothing is an error, so a typo can't select nothing unnoticed. A test file
+  selects its suites and free tests, also when it declares a helper: the file didn't change, so the
+  helper widens nothing, and tests in other files that reach the paths through it need an entry of
+  their own. A file of helpers alone runs its whole target.
+- **`"testTargets": ["*"]` runs every test target** for the paths of its entry.
+- **`"unaffectedPaths": ["*.md", "../.github"]`**, beside `entries`, names files that no target
+  owns and that affect no tests, in paths written as an entry's are. A change to one doesn't run
+  everything, gets no warning, and isn't listed in `ignoredFiles`. A file that a target owns, or
+  that an entry maps, counts as such whatever it says. This repository's own
+  [`.affected-tests.json`](https://github.com/snofla/swift-affected-tests/blob/main/.affected-tests.json) names its documents, scripts and CI configuration
+  there, and maps the README, the changelog and the help documents to the tests that read them.
+- **A mapped file still counts where it is**: a source file in a target also selects that target's
+  importers. A mapped file outside every target isn't unowned, so it runs what its entries name,
+  not everything.
+- **A path that matches no file isn't an error**, since a change may delete the last file it
+  matched. In a git repository, `--explain` and `--format json` report one that matches no file git
+  tracks and no changed file, since its entry then never applies:
+  `Warning: in .affected-tests.json, the path "../dta/**" matches no file`. One `git ls-files`
+  lists the files; [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#checking-the-maps-paths) says what the check
+  costs.
+- **A test that reads a file beside it is pointed out.** `--explain` and `--format json` warn of a
+  test file that uses `#filePath` or `#file`, as such a test does, and that no entry names, by its
+  `testFiles` or by its target in `testTargets`, since a change to the file it reads selects
+  nothing for it:
+  `Warning: Tests/KitTests/GoldenTests.swift uses #filePath, and no entry of .affected-tests.json names it, so a change to a file it reads that way doesn't select it`.
+  Name it in an entry with the paths it reads. A `#filePath` that only passes a source location on,
+  as a parameter's default value (`file: StaticString = #filePath`) or an argument labelled `file`
+  or `filePath`, isn't counted. This repository's own map names its two such tests.
+- **A change to the map itself runs everything**, as one to `Package.swift` does, and so does
+  deleting it: a change that narrows the map would otherwise run nothing.
+- **A file that can't be read** is an error (exit 1), not an empty map: one that isn't JSON, an entry
+  with no paths or no tests, a pattern that matches no test target or no test file, a path out of the
+  repository.
+
+With `--explain`, each reason names the pattern that matched:
+
+```
+Tests/KitTests/OutputTests.swift: ../golden/cases/hard.stdout changed, which .affected-tests.json maps with "../golden/**/*.stdout" to it
+```
+
+The map also names XCTest test cases that a file doesn't show, in `"xcTestCases": ["BaseTestCase"]`.
+`affected-tests --help map` describes the whole file, `xcTestCases` included, and
+[Documentation/map.md](map.md) holds the same text.
+## Known limits
+
+- **Granularity is per file**, not per test: a selected file runs all its suites.
+- **Imports are a proxy.** A test file that imports `Feature` is selected when anything in `Feature`,
+  or in its dependencies, changes, whether or not the test touches the changed code.
+- **Transitive visibility.** A file importing only `Feature` that uses a type re-exported from `Core`
+  is still covered, because `Feature` depends on `Core` and so counts as affected.
+- **Macros.** A changed macro target affects the targets that depend on it, and so their importers.
+  Changes to the `Testing` library itself or to external dependencies are caught only through
+  `Package.resolved`.
+- **A test that runs a program** of the package, an executable or a dynamic library it loads from
+  the build folder, is reached through no import. Declare the target as a dependency of the test
+  target, `.testTarget(name: "ToolTests", dependencies: ["tool"])`, which SwiftPM accepts and which
+  also builds it before the tests, and a change that affects it runs the whole test target. Or name
+  the test in [`.affected-tests.json`](#declaring-what-a-path-affects).
+- **Local path dependencies**, other packages in the repository, are not followed yet; changes there
+  are ignored. A change there runs everything only when the dependency lies inside the package's
+  folder, as any file there that no target owns does. A file outside it is ignored unless
+  [`.affected-tests.json`](#declaring-what-a-path-affects) maps it.
+- **SwiftPM only.** Xcode projects and workspaces are not supported in this version.
+- **Swift scanning is syntactic.** The scanner reads each file on its own, with no types resolved
+  (see [Scanners](usage.md#scanners)). When it finds no test names, the tool runs the whole test target.
+- **Hard cases**, where a file says too little and the tool runs more tests than it needs, such as
+  an XCTest base class in another file: `affected-tests --help cases` lists each, with how to
+  resolve and check it, and [Documentation/cases.md](cases.md) holds the same text.
+
+[KNOWN-ISSUES.md](../KNOWN-ISSUES.md) says what the tool does that costs more than it should, with what
+was measured.
+
+Ideas for the next version: local path-dependency packages, and Xcode projects
+(`xcodebuild -only-testing`).
