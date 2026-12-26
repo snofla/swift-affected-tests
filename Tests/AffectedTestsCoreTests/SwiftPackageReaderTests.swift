@@ -5,14 +5,14 @@ import Testing
 
 @Suite struct SwiftPackageReaderTests {
     @Test func readsEachLocalPackageOnceAsAUnitAndResolvesTheirProducts() throws {
-        var described = [String]()
-        let reader = SwiftPackageReader { directory in
-            described.append(directory)
-            return Data(try #require(Self.localDescribes[directory]).utf8)
+        let reader = Project.SwiftPackageReader { directory in
+            guard let json = Self.localDescribes[directory] else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            return Data(json.utf8)
         }
         let project = try reader.project(at: "/repo/A")
-        #expect(described == ["/repo/A", "/repo/B", "/repo/A/Vendor/D", "/repo/E", "/repo/C"])
-        #expect(project.root == ProjectUnit(name: "A", directory: "/repo/A", targets: project.root.targets))
+        #expect(project.root == Project.Unit(name: "A", directory: "/repo/A", targets: project.root.targets))
         #expect(project.units.map(\.name) == ["B", "D", "E", "C"])
         #expect(project.units.map(\.directory) == ["/repo/B", "/repo/A/Vendor/D", "/repo/E", "/repo/C"])
         #expect(project.units.map(\.kind) == [.package, .package, .package, .package])
@@ -27,6 +27,18 @@ import Testing
         #expect(project.target(named: "DLib")?.dependencies == [])
     }
 
+    @Test func aPackageThatCannotBeDescribedFailsTheRead() {
+        let reader = Project.SwiftPackageReader { directory in
+            guard directory == "/repo/A" else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            return Data(try #require(Self.localDescribes[directory]).utf8)
+        }
+        #expect(throws: CocoaError.self) {
+            try reader.project(at: "/repo/A")
+        }
+    }
+
     @Test func readsALocalPackageWithSwiftPM() throws {
         let directory = try TemporaryDirectory()
         defer {
@@ -36,7 +48,7 @@ import Testing
         try directory.write("import BLib\n", to: "A/Sources/ACore/A.swift")
         try directory.write(Self.localManifest, to: "B/Package.swift")
         let source = try directory.write("public let b = 1\n", to: "B/Sources/BLib/B.swift")
-        let project = try SwiftPackageReader().project(at: directory.path + "/A")
+        let project = try Project.SwiftPackageReader().project(at: directory.path + "/A")
         #expect(project.root.directory == directory.path + "/A")
         #expect(project.units.map(\.directory) == [directory.path + "/B"])
         #expect(project.target(named: "ACore")?.dependencies == ["BLib"])

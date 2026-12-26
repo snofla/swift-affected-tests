@@ -56,16 +56,16 @@ public enum Command {
     }
 
     /// The project: from `--model` when given, otherwise from the reader
-    /// of the unit at the package path, `SwiftPackageReader` (row 88).
-    static func loadProject(_ options: Options, packagePath: String) throws -> ProjectModel {
+    /// of the unit at the package path, `Project.SwiftPackageReader` (row 88).
+    static func loadProject(_ options: Options, packagePath: String) throws -> Project.Model {
         guard let modelPath = options.modelPath else {
-            return try SwiftPackageReader().project(at: packagePath)
+            return try Project.SwiftPackageReader().project(at: packagePath)
         }
         guard let data = FileManager.default.contents(atPath: modelPath) else {
             throw CommandError("cannot read \(modelPath)")
         }
         do {
-            return try ProjectModel(modelFile: data)
+            return try Project.Model(modelFile: data)
         } catch let error as ModelFileError {
             throw CommandError(
                 "\(modelPath) is no package model: as the model the plugin writes, \(error.asModel); "
@@ -79,7 +79,7 @@ public enum Command {
     /// the `SyntaxScanner` trait.
     static func selection(
         _ options: Options,
-        project: ProjectModel,
+        project: Project.Model,
         testMap: TestMap,
         changedFiles: [String],
         timings: TestTimings? = nil
@@ -124,7 +124,7 @@ public enum Command {
     static func selection<Scanner: SourceScanning>(
         _ scanner: Scanner.Type,
         _ options: Options,
-        project: ProjectModel,
+        project: Project.Model,
         testMap: TestMap,
         changedFiles: [String],
         timings: TestTimings?

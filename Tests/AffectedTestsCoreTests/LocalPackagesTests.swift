@@ -104,8 +104,8 @@ import Testing
     static let c = "/repo/app/Packages/C"
     static let d = "/repo/app/Packages/A/Vendor/D"
 
-    static let project = ProjectModel(
-        root: ProjectUnit(name: "A", directory: Self.a, targets: [
+    static let project = Project.Model(
+        root: Project.Unit(name: "A", directory: Self.a, targets: [
             Self.target("ACore", in: Self.a, file: "A.swift", dependencies: ["BLib"]),
             Self.target("AOther", in: Self.a, file: "O.swift", dependencies: ["BOther", "DLib"]),
             Self.target("APlain", in: Self.a, file: "P.swift"),
