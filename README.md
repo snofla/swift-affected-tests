@@ -4,8 +4,9 @@
 [![macOS](https://github.com/snofla/swift-affected-tests/actions/workflows/macos.yml/badge.svg?event=pull_request)](https://github.com/snofla/swift-affected-tests/actions/workflows/macos.yml)
 [![Linux coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsnofla%2Fswift-affected-tests%2Fbadges%2Fcoverage-linux.json)](https://github.com/snofla/swift-affected-tests/actions/workflows/linux.yml)
 
-Run only the tests a change can affect, in a SwiftPM package that uses Swift
-Testing, XCTest or both.
+Run only the tests a change can affect, in a Swift package: any directory with a
+`Package.swift`, whether that is your whole repository or one folder of it. Its
+tests may use Swift Testing, XCTest or both.
 
 `swift package affected-tests` looks at what changed in git, works out which of
 your package's modules that touches, and prints the `swift test` arguments that
@@ -30,12 +31,52 @@ Here a change to `Core` selects the tests that import `Core`, and the tests that
 import `Feature`, which depends on it: in this small package, all three of its
 tests.
 
+- [Where it works](#where-it-works)
 - [Add it to your package](#add-it-to-your-package)
 - [Find the affected tests](#find-the-affected-tests)
 - [Run only those tests](#run-only-those-tests)
 - [Declare what a path affects](#declare-what-a-path-affects)
 - [When the selection looks wrong](#when-the-selection-looks-wrong)
 - [Documentation](#documentation)
+
+## Where it works
+
+**A package that is the whole repository**, such as a library or a server
+written in Swift: on each pull request, CI runs the tests that the branch's
+changes affect, with `--base origin/main`, and `main` keeps a full run. This
+repository works that way.
+
+**Your own changes, before you commit.** Without `--base`, the tool compares
+your uncommitted and untracked changes with `HEAD`, so `swift test` can run what
+you've touched while you work.
+
+**A package in a folder of a larger repository**, such as `Packages/Core` beside
+an app, or one of several packages side by side. Run the plugin from the
+package's folder; git names the changed files from the top of the repository,
+and the tool selects for those in the package, and those beside it that the map
+names. Each package that should select its tests adds the plugin, and runs it on
+its own.
+
+**An app whose code lives in local packages.** The tool selects among the tests
+of each package that `swift test` can run, on macOS or Linux. The app target's
+own tests, run by Xcode, are outside its reach.
+
+**Tests that read files**, such as expected output or samples beside the
+package: [the map](#declare-what-a-path-affects) declares which tests they
+affect, and the tool warns of a test that seems to read one when no entry names
+it.
+
+**Linux and macOS alike**: the plugin brings the tool prebuilt for both, Linux
+on x86_64 and aarch64.
+
+It doesn't fit, or not yet:
+
+- **Xcode projects and workspaces**, and tests that `xcodebuild` runs: the tool
+  reads a package's `Package.swift`, and selects for `swift test`.
+- **A change in another package of the repository** that yours depends on by
+  path isn't followed: inside your package's folder it runs every test; outside
+  it, it's ignored unless the map names it. Keep the full run on `main` for
+  that.
 
 ## Add it to your package
 
