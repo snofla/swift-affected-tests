@@ -4,13 +4,14 @@
 [![macOS](https://github.com/snofla/swift-affected-tests/actions/workflows/macos.yml/badge.svg?event=pull_request)](https://github.com/snofla/swift-affected-tests/actions/workflows/macos.yml)
 [![Linux coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsnofla%2Fswift-affected-tests%2Fbadges%2Fcoverage-linux.json)](https://github.com/snofla/swift-affected-tests/actions/workflows/linux.yml)
 
-Run only the tests a change can affect, in a SwiftPM package that uses Swift Testing, XCTest or
-both.
+Run only the tests a change can affect, in a SwiftPM package that uses Swift
+Testing, XCTest or both.
 
-`swift package affected-tests` looks at what changed in git, works out which of your package's
-modules that touches, and prints the `swift test` arguments that run just the tests that import
-them. It reads imports, not types, so it errs toward running more tests than needed: keep a full
-test run on `main`, or nightly, as the safety net.
+`swift package affected-tests` looks at what changed in git, works out which of
+your package's modules that touches, and prints the `swift test` arguments that
+run just the tests that import them. It reads imports, not types, so it errs
+toward running more tests than needed: keep a full test run on `main`, or
+nightly, as the safety net.
 
 ```console
 $ swift package affected-tests --explain
@@ -25,8 +26,9 @@ FeatureTests: DoubleTests
   - Tests/FeatureTests/DoubleTests.swift: imports Feature
 ```
 
-Here a change to `Core` selects the tests that import `Core`, and the tests that import `Feature`,
-which depends on it: in this small package, all three of its tests.
+Here a change to `Core` selects the tests that import `Core`, and the tests that
+import `Feature`, which depends on it: in this small package, all three of its
+tests.
 
 - [Add it to your package](#add-it-to-your-package)
 - [Find the affected tests](#find-the-affected-tests)
@@ -45,11 +47,12 @@ dependencies: [
 ],
 ```
 
-[swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin) holds the
-plugin with the tool prebuilt, so nothing is compiled. It needs Swift 6.2 or later, on macOS or on
-Linux; your package can stay on an older tools version.
-[Documentation/installing.md](Documentation/installing.md) says how to build the tool from this
-package's source instead, and how to install a release's binary.
+[swift-affected-tests-plugin](https://github.com/snofla/swift-affected-tests-plugin)
+holds the plugin with the tool prebuilt, so nothing is compiled. It needs Swift
+6.2 or later, on macOS or on Linux; your package can stay on an older tools
+version. [Documentation/installing.md](Documentation/installing.md) says how to
+build the tool from this package's source instead, and how to install a
+release's binary.
 
 ## Find the affected tests
 
@@ -73,13 +76,14 @@ The output is one `swift test` argument per line:
 | *(nothing)* | run all tests |
 | `--skip` and `.*` | nothing is affected: run no tests |
 
-With `--explain`, the reasons follow the arguments: how many of the package's test declarations
-run, which modules changed, which depend on them, and why each test was chosen. Use it to look;
-leave it out when a script reads the output.
+With `--explain`, the reasons follow the arguments: how many of the package's
+test declarations run, which modules changed, which depend on them, and why each
+test was chosen. Use it to look; leave it out when a script reads the output.
 
-When it can't tell what a change affects, the tool runs everything: after a change to
-`Package.swift`, `Package.resolved` or `.affected-tests.json`, or to a file in your package's folder
-that belongs to no target and that [the map](#declare-what-a-path-affects) doesn't name:
+When it can't tell what a change affects, the tool runs everything: after a
+change to `Package.swift`, `Package.resolved` or `.affected-tests.json`, or to a
+file in your package's folder that belongs to no target and that [the
+map](#declare-what-a-path-affects) doesn't name:
 
 ```console
 $ swift package affected-tests --explain
@@ -87,14 +91,14 @@ Run all tests: Package.swift changed.
 Test declarations selected: 3 of 3
 ```
 
-[Documentation/usage.md](Documentation/usage.md) describes every output format, the JSON, the
-warnings and every option, such as `--timings`, which says how long the selected tests took in a
-recorded run.
+[Documentation/usage.md](Documentation/usage.md) describes every output format,
+the JSON, the warnings and every option, such as `--timings`, which says how
+long the selected tests took in a recorded run.
 
 ## Run only those tests
 
-Save the output first, so that an error stops the script, then read it into an array, so that the
-shell neither splits the pattern nor expands `.*`:
+Save the output first, so that an error stops the script, then read it into an
+array, so that the shell neither splits the pattern nor expands `.*`:
 
 ```sh
 swift package affected-tests --base origin/main > affected.txt || exit 1
@@ -102,7 +106,8 @@ mapfile -t args < affected.txt   # bash 4 or later
 swift test "${args[@]}"
 ```
 
-macOS comes with bash 3.2, which has no `mapfile`. There, and in zsh, read the lines one by one:
+macOS comes with bash 3.2, which has no `mapfile`. There, and in zsh, read the
+lines one by one:
 
 ```sh
 args=(); while IFS= read -r line; do args+=("$line"); done < affected.txt
@@ -110,22 +115,24 @@ args=(); while IFS= read -r line; do args+=("$line"); done < affected.txt
 
 Two shortcuts look fine but aren't:
 
-- **Don't read the output straight from `< <(swift package affected-tests …)`.** The shell drops
-  the command's exit status, so an error looks like empty output, which means "run all tests".
-- **Don't pass `$(swift package affected-tests …)` unquoted.** The shell expands `--skip .*` into
-  the names of hidden files, and `swift test` fails.
+- **Don't read the output straight from `< <(swift package affected-tests …)`.**
+  The shell drops the command's exit status, so an error looks like empty
+  output, which means "run all tests".
+- **Don't pass `$(swift package affected-tests …)` unquoted.** The shell expands
+  `--skip .*` into the names of hidden files, and `swift test` fails.
 
-`swift package affected-tests --help ci` says how to set up a CI job around these lines, with a
-GitHub Actions workflow: which runs should select, the history the checkout needs, and how to get
-the reasons into the log. [Documentation/ci.md](Documentation/ci.md) holds the same text. This
+`swift package affected-tests --help ci` says how to set up a CI job around
+these lines, with a GitHub Actions workflow: which runs should select, the
+history the checkout needs, and how to get the reasons into the log.
+[Documentation/ci.md](Documentation/ci.md) holds the same text. This
 repository's own Linux CI runs it that way on every pull request.
 
 ## Declare what a path affects
 
-The tool follows imports, so it doesn't see a test that reads a file: expected output, samples
-beside the package. Declare those in `.affected-tests.json`, at your package's root, which the tool
-and the plugin read by themselves. Its `unaffectedPaths` names the files that affect no tests, such
-as the README:
+The tool follows imports, so it doesn't see a test that reads a file: expected
+output, samples beside the package. Declare those in `.affected-tests.json`, at
+your package's root, which the tool and the plugin read by themselves. Its
+`unaffectedPaths` names the files that affect no tests, such as the README:
 
 ```json
 {
@@ -136,7 +143,8 @@ as the README:
 }
 ```
 
-A change to the data then selects the test that reads it, and a change to the README runs nothing:
+A change to the data then selects the test that reads it, and a change to the
+README runs nothing:
 
 ```console
 $ echo 5 > ../data/expected.txt
@@ -148,50 +156,62 @@ CoreTests: matchesTheExpectedSum()
   - Tests/CoreTests/ExpectedSumTests.swift: ../data/expected.txt changed, which .affected-tests.json maps with "../data/**" to it
 ```
 
-`--explain` warns of a test file that uses `#filePath` or `#file` and that no entry names, since
-such a test usually reads a file beside it. `swift package affected-tests --help map` describes
-every key, and [Documentation/selection.md](Documentation/selection.md#declaring-what-a-path-affects)
+`--explain` warns of a test file that uses `#filePath` or `#file` and that no
+entry names, since such a test usually reads a file beside it. `swift package
+affected-tests --help map` describes every key, and
+[Documentation/selection.md](Documentation/selection.md#declaring-what-a-path-affects)
 says how each takes part in the selection. This repository's own
 [`.affected-tests.json`](.affected-tests.json) is another example.
 
 ## When the selection looks wrong
 
-**Nothing is selected, although you changed something.** Run with `--explain`. A changed file
-outside your package's folder, such as data at the top of the repository, belongs to no target and
-is ignored, with a warning: map it to the tests that read it. Without `--base`, only uncommitted
-and untracked changes count, so a change you've committed needs `--base origin/main`.
+**Nothing is selected, although you changed something.** Run with `--explain`. A
+changed file outside your package's folder, such as data at the top of the
+repository, belongs to no target and is ignored, with a warning: map it to the
+tests that read it. Without `--base`, only uncommitted and untracked changes
+count, so a change you've committed needs `--base origin/main`.
 
-**More is selected than you expected.** `--explain` says why. A test target's helper or fixture
-file, or a test file whose tests can't be named, runs that whole test target.
-`swift package affected-tests --help cases` lists the cases, and how to narrow each, as
-[Documentation/cases.md](Documentation/cases.md) does.
+**More is selected than you expected.** `--explain` says why. A test target's
+helper or fixture file, or a test file whose tests can't be named, runs that
+whole test target. `swift package affected-tests --help cases` lists the cases,
+and how to narrow each, as [Documentation/cases.md](Documentation/cases.md)
+does.
 
-**A test failed that wasn't selected.** Most often the test reads a file that no target holds, or
-runs a program of your package, and no import shows that. Map the file, and declare the program a
-dependency of the test target; `--help cases` says how, case by case.
+**A test failed that wasn't selected.** Most often the test reads a file that no
+target holds, or runs a program of your package, and no import shows that. Map
+the file, and declare the program a dependency of the test target; `--help
+cases` says how, case by case.
 
-[Documentation/selection.md](Documentation/selection.md) holds the rules, and what the tool doesn't
-do yet.
+[Documentation/selection.md](Documentation/selection.md) holds the rules, and
+what the tool doesn't do yet.
 
 ## Documentation
 
-- [`Documentation/usage.md`](Documentation/usage.md): which changes the tool reads, its output and
-  formats, the JSON, its warnings, every option, and its two scanners.
-- [`Documentation/selection.md`](Documentation/selection.md): how the tool selects, the safety rules
-  where an import says too little, the map key by key, and the known limits.
+- [`Documentation/usage.md`](Documentation/usage.md): which changes the tool
+  reads, its output and formats, the JSON, its warnings, every option, and its
+  two scanners.
+- [`Documentation/selection.md`](Documentation/selection.md): how the tool
+  selects, the safety rules where an import says too little, the map key by key,
+  and the known limits.
 - What `swift package affected-tests --help <topic>` prints, one file per topic:
   [`map`](Documentation/map.md), [`cases`](Documentation/cases.md),
-  [`model`](Documentation/model.md), the files `--model` reads, and [`ci`](Documentation/ci.md).
-- [The overview](https://snofla.github.io/swift-affected-tests/Documentation/overview.html), a page
-  with diagrams: how the tool finds what a change affects, what each way misses, and what to
-  improve first. GitHub Pages serves it from [`Documentation/overview.html`](Documentation/overview.html).
-- [`Documentation/installing.md`](Documentation/installing.md): building the tool from this
-  package's source, a release's binaries, and the tool on its own.
-- [`Documentation/development.md`](Documentation/development.md): what SwiftPM's plugins were
-  measured to do, building and testing this package, and how a release is made. Code follows
-  [CONVENTIONS.md](CONVENTIONS.md); agents also follow [AGENTS.md](AGENTS.md).
+  [`model`](Documentation/model.md), the files `--model` reads, and
+  [`ci`](Documentation/ci.md).
+- [The
+  overview](https://snofla.github.io/swift-affected-tests/Documentation/overview.html),
+  a page with diagrams: how the tool finds what a change affects, what each way
+  misses, and what to improve first. GitHub Pages serves it from
+  [`Documentation/overview.html`](Documentation/overview.html).
+- [`Documentation/installing.md`](Documentation/installing.md): building the
+  tool from this package's source, a release's binaries, and the tool on its
+  own.
+- [`Documentation/development.md`](Documentation/development.md): what SwiftPM's
+  plugins were measured to do, building and testing this package, and how a
+  release is made. Code follows [CONVENTIONS.md](CONVENTIONS.md); agents also
+  follow [AGENTS.md](AGENTS.md).
 - [`CHANGELOG.md`](CHANGELOG.md), what each release changes, and
-  [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), what costs more than it should, with what was measured.
+  [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md), what costs more than it should, with
+  what was measured.
 
 ## License
 
