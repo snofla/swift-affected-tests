@@ -11,6 +11,18 @@ Where a section names the README, a row, a pull request or a file, it means
 swift-affected-tests'; swift-affected-tests-plugin keeps a copy of this file,
 taken from each release, and its versions are the tool's.
 
+## 0.4.1
+
+A patch: an explanation that runs every test no longer calls a file
+ignored. The options, exit codes, JSON and the libraries' API are
+unchanged.
+
+- When every test runs, `--explain` and `--format explain` list the
+  changed files that no target owns as `No target: …`, not as
+  `Ignored (no target): …`: one of them may be why everything runs, as a
+  README in the package is by default since 0.4.0. A selection that
+  doesn't run everything still lists them as ignored (row 85).
+
 ## 0.4.0
 
 What a change to a file that no target owns selects, and two new reports,
