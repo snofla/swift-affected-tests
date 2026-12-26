@@ -54,7 +54,8 @@ public enum Git {
 
 extension PackageModel {
     /// Loads the model with `swift package describe --type json`, of the
-    /// package alone: `SwiftPackageReader` reads its local packages too.
+    /// package alone: `Project.SwiftPackageReader` reads its local packages
+    /// too.
     public static func describe(packageAt path: String) throws -> PackageModel {
         try PackageModel(describeJSON: Self.describeOutput(at: path))
     }

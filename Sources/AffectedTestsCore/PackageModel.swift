@@ -102,8 +102,8 @@ extension PackageModel.Target {
 
 extension PackageModel {
     /// Builds a model from the output of `swift package describe --type json`.
-    /// A dependency on a product names no target here: `SwiftPackageReader`
-    /// reads the packages that hold them (row 88).
+    /// A dependency on a product names no target here:
+    /// `Project.SwiftPackageReader` reads the packages that hold them (row 88).
     public init(describeJSON data: Data) throws {
         let describe = try Describe(data)
         self.init(root: Paths.normalize(describe.path), targets: describe.targets(products: [:]))

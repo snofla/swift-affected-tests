@@ -15,7 +15,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     ///   - scanner: the scanner the selector reads files with.
     ///   - readFile: reads a file; `Scanner.scan(fileAt:)` when nil.
     public init(
-        project: ProjectModel,
+        project: Project.Model,
         options: SelectorOptions = .init(),
         scanner: Scanner.Type,
         readFile: (@Sendable (String) -> SourceFacts?)? = nil
@@ -35,7 +35,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         scanner: Scanner.Type,
         readFile: (@Sendable (String) -> SourceFacts?)? = nil
     ) {
-        self.init(project: ProjectModel(package: model), options: options, scanner: scanner, readFile: readFile)
+        self.init(project: Project.Model(package: model), options: options, scanner: scanner, readFile: readFile)
     }
 
     /// - Parameter changedFiles: absolute paths of changed (added, modified, deleted, renamed) files.
@@ -544,7 +544,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         self.project.package
     }
 
-    public let project: ProjectModel
+    public let project: Project.Model
     public let options: SelectorOptions
     /// Reads a file; injectable for tests.
     public let readFile: @Sendable (String) -> SourceFacts?
@@ -564,7 +564,7 @@ extension Selector where Scanner == TokenScanner {
 
     /// A selector for a project with today's scanner, `TokenScanner`.
     public init(
-        project: ProjectModel,
+        project: Project.Model,
         options: SelectorOptions = .init(),
         readFile: (@Sendable (String) -> SourceFacts?)? = nil
     ) {

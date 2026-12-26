@@ -88,7 +88,7 @@ struct AffectedTestsPlugin: CommandPlugin {
         return String(message.dropFirst(prefix.count))
     }
 
-    /// Same shape as `ProjectModel` in AffectedTestsCore: the package as the
+    /// Same shape as `Project.Model` in AffectedTestsCore: the package as the
     /// root, and each package it depends on by path, directly or not, as a
     /// unit (row 88).
     func model(of package: Package) -> [String: Any] {
