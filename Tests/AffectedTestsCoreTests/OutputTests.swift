@@ -38,6 +38,15 @@ import Testing
             """)
     }
 
+    /// When every test runs, the files no target owns aren't ignored, and
+    /// one of them may be why everything runs (row 85).
+    @Test func filesThatRunEverythingAreNotCalledIgnored() {
+        let all = Self.selection(runAllReason: "README.md belongs to no target", ignoredFiles: ["README.md", "../AR.md"])
+        #expect(all.explanation == "Run all tests: README.md belongs to no target.\nNo target: README.md, ../AR.md")
+        let some = Self.selection(ignoredFiles: ["../AR.md"])
+        #expect(some.ignoredFilesLine == "Ignored (no target): ../AR.md")
+    }
+
     @Test(arguments: [1, 10])
     func explanationListsUpToTenIgnoredFilesInFull(count: Int) {
         let ignored = (1...count).map { number in

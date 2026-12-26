@@ -122,13 +122,15 @@ extension Selection {
         return groups.reversed().joined(separator: ",")
     }
 
-    /// The line that lists the ignored files, up to ten of them, or nil when
-    /// there are none.
+    /// The line that lists the files no target owns, up to ten of them, or
+    /// nil when there are none. When every test runs they aren't ignored:
+    /// one of them may be why (row 85).
     var ignoredFilesLine: String? {
         guard !self.ignoredFiles.isEmpty else {
             return nil
         }
-        return "Ignored (no target): \(self.ignoredFilesList)"
+        let label = self.runAllReason == nil ? "Ignored (no target)" : "No target"
+        return "\(label): \(self.ignoredFilesList)"
     }
 
     /// The warning that paths of the map match no file, or nil when every
