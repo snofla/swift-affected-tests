@@ -11,20 +11,31 @@ import Foundation
 /// named, as in `Selector(model: model, scanner: OtherScanner.self)`.
 public struct Selector<Scanner: SourceScanning>: Sendable {
     /// - Parameters:
+    ///   - project: the project; its root's tests are the ones selected.
     ///   - scanner: the scanner the selector reads files with.
     ///   - readFile: reads a file; `Scanner.scan(fileAt:)` when nil.
+    public init(
+        project: Project.Model,
+        options: SelectorOptions = .init(),
+        scanner: Scanner.Type,
+        readFile: (@Sendable (String) -> SourceFacts?)? = nil
+    ) {
+        self.project = project.normalized()
+        self.options = options
+        let xcTestCases = options.testMap.xcTestCases
+        self.readFile = readFile ?? { path in
+            Scanner.scan(fileAt: path, xcTestCases: xcTestCases)
+        }
+    }
+
+    /// A selector for the tests of a package that depends on no other unit.
     public init(
         model: PackageModel,
         options: SelectorOptions = .init(),
         scanner: Scanner.Type,
         readFile: (@Sendable (String) -> SourceFacts?)? = nil
     ) {
-        self.model = model.normalized()
-        self.options = options
-        let xcTestCases = options.testMap.xcTestCases
-        self.readFile = readFile ?? { path in
-            Scanner.scan(fileAt: path, xcTestCases: xcTestCases)
-        }
+        self.init(project: Project.Model(package: model), options: options, scanner: scanner, readFile: readFile)
     }
 
     /// - Parameter changedFiles: absolute paths of changed (added, modified, deleted, renamed) files.
@@ -80,7 +91,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             // build output is: no warning, and it doesn't run everything
             // (row 76).
             return changes
-        case (nil, nil) where self.options.runAllOnUnownedFiles && Paths.isInside(file, self.model.root):
+        case (nil, nil) where self.options.runAllOnUnownedFiles && self.isInRootOnly(file):
             // Runs everything by default, since a test may read the file
             // (row 31). Keeps the reason of an earlier file that does.
             let reason = changes.runAllReason
@@ -96,39 +107,46 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         }
     }
 
-    /// True for a file in `.build/` or `.swiftpm/`.
+    /// True for a file that a build of any unit writes, such as one in a
+    /// package's `.build/` or `.swiftpm/`.
     func isBuildOutput(_ file: String) -> Bool {
-        [".build", ".swiftpm"].contains { directory in
-            let path = Paths.join(self.model.root, directory)
-            return Paths.isInside(file, path)
+        let units = [self.project.root] + self.project.units
+        return units.contains { unit in
+            unit.isBuildOutput(file)
         }
+    }
+
+    /// True for a file in the root's folder that is in no other unit's
+    /// folder, such as a package's inside the root's own (row 88).
+    func isInRootOnly(_ file: String) -> Bool {
+        Paths.isInside(file, self.model.root) && self.project.unit(containing: file) == nil
     }
 
     /// The entry of `runAllFiles` that is `file`, or nil when there is none.
     /// `Package.swift` also matches a versioned manifest such as
-    /// `Package@swift-6.0.swift`.
+    /// `Package@swift-6.0.swift`. The description of another unit, such as
+    /// a local package's manifest, runs everything too, named by its path
+    /// from the root (row 88).
     func runAllFile(matching file: String) -> String? {
-        self.options.runAllFiles.first { name in
+        let own = self.options.runAllFiles.first { name in
             let path = Paths.resolve(name, against: self.model.root)
-            return file == path || self.isVersionedManifest(file, name)
+            return file == path || (name == "Package.swift" && self.project.root.isDescription(file))
         }
-    }
-
-    func isVersionedManifest(_ file: String, _ name: String) -> Bool {
-        let relative = self.relative(file)
-        return name == "Package.swift"
-            && relative.hasPrefix("Package@swift-")
-            && relative.hasSuffix(".swift")
-            && !relative.contains("/")
+        let described = self.project.units.contains { unit in
+            unit.isDescription(file)
+        }
+        return own ?? (described ? self.relative(file) : nil)
     }
 
     func owningTarget(of file: String) -> PackageModel.Target? {
         // The target that lists the file as a source, or else the one with the
-        // deepest directory that contains it.
-        let member = self.model.targets.first { target in
+        // deepest directory that contains it, in the package or in a local
+        // package.
+        let targets = self.project.allTargets
+        let member = targets.first { target in
             target.sources.contains(file)
         }
-        let containing = self.model.targets.filter { target in
+        let containing = targets.filter { target in
             Paths.isInside(file, target.directory)
         }
         let deepest = containing.max { $0.directory.count < $1.directory.count }
@@ -136,7 +154,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     }
 
     func reverseClosure(of changed: Set<String>) -> Set<String> {
-        let sourceTargets = self.model.targets.filter { target in
+        let sourceTargets = self.project.allTargets.filter { target in
             target.kind != .test
         }
         let edges = sourceTargets.flatMap { target in
@@ -165,7 +183,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     /// target name.
     func testTargetSelections(for changes: Changes, affected: Set<String>) -> [Selection.TestTargetSelection] {
         let moduleNames = affected.compactMap { name in
-            self.model.target(named: name)?.moduleName
+            self.project.target(named: name)?.moduleName
         }
         let affectedModuleNames = Set(moduleNames)
         let testTargets = self.model.targets.filter { target in
@@ -422,7 +440,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     /// run as programs of their own, without importing them: a change to
     /// one of them reaches the tests through no import (row 54).
     func programs(of target: PackageModel.Target, among affected: Set<String>) -> [PackageModel.Target] {
-        let dependencies = target.dependencies.compactMap(self.model.target(named:))
+        let dependencies = target.dependencies.compactMap(self.project.target(named:))
         return dependencies.filter { dependency in
             dependency.runsOnItsOwn && affected.contains(dependency.name)
         }
@@ -521,7 +539,12 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         Paths.relative(file, to: self.model.root)
     }
 
-    public let model: PackageModel
+    /// The project's root, as a package model.
+    public var model: PackageModel {
+        self.project.package
+    }
+
+    public let project: Project.Model
     public let options: SelectorOptions
     /// Reads a file; injectable for tests.
     public let readFile: @Sendable (String) -> SourceFacts?
@@ -537,6 +560,15 @@ extension Selector where Scanner == TokenScanner {
         readFile: (@Sendable (String) -> SourceFacts?)? = nil
     ) {
         self.init(model: model, options: options, scanner: TokenScanner.self, readFile: readFile)
+    }
+
+    /// A selector for a project with today's scanner, `TokenScanner`.
+    public init(
+        project: Project.Model,
+        options: SelectorOptions = .init(),
+        readFile: (@Sendable (String) -> SourceFacts?)? = nil
+    ) {
+        self.init(project: project, options: options, scanner: TokenScanner.self, readFile: readFile)
     }
 }
 

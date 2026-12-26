@@ -31,7 +31,8 @@ public enum Command {
     /// Selects the tests for `options` and writes them.
     static func run(_ options: Options, console: Console) throws -> Int32 {
         let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
-        let model = try Self.loadModel(options, packagePath: packagePath)
+        let project = try Self.loadProject(options, packagePath: packagePath)
+        let model = project.package
         let testMap = try TestMap.load(for: model, boundary: Self.base(ofChangedFiles: model))
         let changed = try Self.changedFiles(options, packagePath: packagePath, model: model, console: console)
         let listWarning = Self.warning(options, changedFiles: changed, model: model, testMap: testMap)
@@ -39,7 +40,7 @@ public enum Command {
             console.writeError(listWarning)
         }
         let timings = try Self.timings(options)
-        let selection = Self.selection(options, model: model, testMap: testMap, changedFiles: changed, timings: timings)
+        let selection = Self.selection(options, project: project, testMap: testMap, changedFiles: changed, timings: timings)
         if options.explain {
             console.writeError(selection.explanation)
         }
@@ -54,17 +55,17 @@ public enum Command {
         return options.format == "regex" && selection.runsNothing ? 3 : 0
     }
 
-    /// The package model: from `--model` when given, otherwise from
-    /// `swift package describe`.
-    static func loadModel(_ options: Options, packagePath: String) throws -> PackageModel {
+    /// The project: from `--model` when given, otherwise from the reader
+    /// of the unit at the package path, `Project.SwiftPackageReader` (row 88).
+    static func loadProject(_ options: Options, packagePath: String) throws -> Project.Model {
         guard let modelPath = options.modelPath else {
-            return try PackageModel.describe(packageAt: packagePath)
+            return try Project.SwiftPackageReader().project(at: packagePath)
         }
         guard let data = FileManager.default.contents(atPath: modelPath) else {
             throw CommandError("cannot read \(modelPath)")
         }
         do {
-            return try PackageModel(modelFile: data)
+            return try Project.Model(modelFile: data)
         } catch let error as ModelFileError {
             throw CommandError(
                 "\(modelPath) is no package model: as the model the plugin writes, \(error.asModel); "
@@ -78,17 +79,17 @@ public enum Command {
     /// the `SyntaxScanner` trait.
     static func selection(
         _ options: Options,
-        model: PackageModel,
+        project: Project.Model,
         testMap: TestMap,
         changedFiles: [String],
         timings: TestTimings? = nil
     ) -> Selection {
         #if SyntaxScanner
         guard options.scanner == "token" else {
-            return Self.selection(SyntaxScanner.self, options, model: model, testMap: testMap, changedFiles: changedFiles, timings: timings)
+            return Self.selection(SyntaxScanner.self, options, project: project, testMap: testMap, changedFiles: changedFiles, timings: timings)
         }
         #endif
-        return Self.selection(TokenScanner.self, options, model: model, testMap: testMap, changedFiles: changedFiles, timings: timings)
+        return Self.selection(TokenScanner.self, options, project: project, testMap: testMap, changedFiles: changedFiles, timings: timings)
     }
 
     /// The timings the `--timings` files hold, together, or nil when none is
@@ -123,13 +124,13 @@ public enum Command {
     static func selection<Scanner: SourceScanning>(
         _ scanner: Scanner.Type,
         _ options: Options,
-        model: PackageModel,
+        project: Project.Model,
         testMap: TestMap,
         changedFiles: [String],
         timings: TestTimings?
     ) -> Selection {
         let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned, testMap: testMap)
-        let selector = Selector(model: model, options: selectorOptions, scanner: scanner)
+        let selector = Selector(project: project, options: selectorOptions, scanner: scanner)
         let selection = selector.select(changedFiles: changedFiles)
         guard Self.counts(options) else {
             return selection
@@ -137,7 +138,7 @@ public enum Command {
         let counted = timings.map { timings in
             selector.timing(selector.counting(selection), with: timings)
         } ?? selector.counting(selection)
-        guard let (top, tracked) = Self.trackedFiles(model, testMap: testMap) else {
+        guard let (top, tracked) = Self.trackedFiles(project.package, testMap: testMap) else {
             return counted
         }
         return selector.checkingPaths(counted, trackedFiles: tracked, in: top, changedFiles: changedFiles)

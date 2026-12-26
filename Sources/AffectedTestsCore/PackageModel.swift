@@ -34,7 +34,10 @@ public struct PackageModel: Codable, Equatable, Sendable {
         public let directory: String
         /// Absolute paths of the target's source files.
         public let sources: [String]
-        /// Names of targets in this package that this target depends on.
+        /// Names of the targets this target depends on: in its own package,
+        /// and the targets of the products it uses from another unit of the
+        /// project (row 88). SwiftPM requires a target's name to be unique
+        /// among the packages of a build, so a name tells the target.
         public let dependencies: [String]
         /// True when a dynamic library product of the package holds the
         /// target, which a test may load from the build folder.
@@ -55,21 +58,7 @@ public struct PackageModel: Codable, Equatable, Sendable {
 
     /// The same model with every path standardised and symlinks resolved.
     public func normalized() -> PackageModel {
-        let targets = self.targets.map { target in
-            let directory = Paths.normalize(target.directory)
-            let sources = target.sources.map(Paths.normalize)
-            return Target(
-                name: target.name,
-                moduleName: target.moduleName,
-                kind: target.kind,
-                directory: directory,
-                sources: sources,
-                dependencies: target.dependencies,
-                isInDynamicLibrary: target.isInDynamicLibrary
-            )
-        }
-        let root = Paths.normalize(self.root)
-        return PackageModel(root: root, targets: targets)
+        PackageModel(root: Paths.normalize(self.root), targets: self.targets.map(\.normalized))
     }
 
     public func target(named name: String) -> Target? {
@@ -92,33 +81,32 @@ public struct PackageModel: Codable, Equatable, Sendable {
 }
 
 
+extension PackageModel.Target {
+    /// The same target with its directory and sources standardised, and
+    /// symlinks resolved.
+    var normalized: Self {
+        Self(
+            name: self.name,
+            moduleName: self.moduleName,
+            kind: self.kind,
+            directory: Paths.normalize(self.directory),
+            sources: self.sources.map(Paths.normalize),
+            dependencies: self.dependencies,
+            isInDynamicLibrary: self.isInDynamicLibrary
+        )
+    }
+}
+
+
 // MARK: - `swift package describe --type json`
 
 extension PackageModel {
     /// Builds a model from the output of `swift package describe --type json`.
+    /// A dependency on a product names no target here:
+    /// `Project.SwiftPackageReader` reads the packages that hold them (row 88).
     public init(describeJSON data: Data) throws {
-        let describe = try JSONDecoder().decode(Describe.self, from: data)
-        let root = Paths.normalize(describe.path)
-        let dynamicLibraries = (describe.products ?? []).filter(\.isDynamicLibrary)
-        let dynamicTargets = Set(dynamicLibraries.flatMap(\.targets))
-        self.root = root
-        self.targets = describe.targets.map { target in
-            let directory = Paths.resolve(target.path, against: root)
-            let moduleName = target.c99name ?? target.name.replacingOccurrences(of: "-", with: "_")
-            let sourcePaths = target.sources ?? []
-            let sources = sourcePaths.map { source in
-                Paths.resolve(source, against: directory)
-            }
-            return Target(
-                name: target.name,
-                moduleName: moduleName,
-                kind: Kind(describeType: target.type),
-                directory: directory,
-                sources: sources,
-                dependencies: target.target_dependencies ?? [],
-                isInDynamicLibrary: dynamicTargets.contains(target.name)
-            )
-        }
+        let describe = try Describe(data)
+        self.init(root: Paths.normalize(describe.path), targets: describe.targets(products: [:]))
     }
 }
 
@@ -202,7 +190,9 @@ public struct ModelFileError: Error, Equatable, Sendable {
 
 
 extension PackageModel {
-    private struct Describe: Decodable {
+    /// What `swift package describe --type json` writes, as far as the model
+    /// needs it.
+    struct Describe: Decodable {
         struct Target: Decodable {
             let name: String
             let c99name: String?
@@ -210,6 +200,14 @@ extension PackageModel {
             let path: String
             let sources: [String]?
             let target_dependencies: [String]?
+            let product_dependencies: [String]?
+        }
+
+        /// A package it depends on: `type` is `fileSystem`, with a `path`,
+        /// for one it depends on by path.
+        struct Dependency: Decodable {
+            let type: String
+            let path: String?
         }
 
         /// A product: its `type` is `{"library": ["dynamic"]}` for a
@@ -220,13 +218,59 @@ extension PackageModel {
                 return library?.contains("dynamic") ?? false
             }
 
+            let name: String
             let targets: [String]
             let type: [String: [String]?]
+        }
+
+        init(_ data: Data) throws {
+            self = try JSONDecoder().decode(Self.self, from: data)
         }
 
         let path: String
         let targets: [Target]
         let products: [Product]?
+        let dependencies: [Dependency]?
+        // After the path and the targets, so that a file that is no
+        // package model says first that it has neither.
+        let name: String
+
+        /// The normalized folders of the packages it depends on by path.
+        var localDependencies: [String] {
+            let dependencies = self.dependencies ?? []
+            return dependencies.compactMap { dependency in
+                dependency.type == "fileSystem" ? dependency.path.map(Paths.normalize) : nil
+            }
+        }
+
+        /// Its targets, with the targets of the products they use, which
+        /// `products` gives by the product's name.
+        func targets(products: [String: [String]]) -> [PackageModel.Target] {
+            let root = Paths.normalize(self.path)
+            let dynamicLibraries = (self.products ?? []).filter(\.isDynamicLibrary)
+            let dynamicTargets = Set(dynamicLibraries.flatMap(\.targets))
+            return self.targets.map { target in
+                let directory = Paths.resolve(target.path, against: root)
+                let moduleName = target.c99name ?? target.name.replacingOccurrences(of: "-", with: "_")
+                let sourcePaths = target.sources ?? []
+                let sources = sourcePaths.map { source in
+                    Paths.resolve(source, against: directory)
+                }
+                let productDependencies = target.product_dependencies ?? []
+                let productTargets = productDependencies.flatMap { product in
+                    products[product] ?? []
+                }
+                return PackageModel.Target(
+                    name: target.name,
+                    moduleName: moduleName,
+                    kind: PackageModel.Kind(describeType: target.type),
+                    directory: directory,
+                    sources: sources,
+                    dependencies: (target.target_dependencies ?? []) + productTargets,
+                    isInDynamicLibrary: dynamicTargets.contains(target.name)
+                )
+            }
+        }
     }
 }
 
