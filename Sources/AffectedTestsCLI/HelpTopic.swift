@@ -274,7 +274,7 @@ enum HelpTopic: String, CaseIterable, Equatable {
     THE TOOL IN CI
 
     Select on pull requests only. A push to the main branch, and a release, run every test: what the
-    tool can't see, such as a local path dependency, is caught there.
+    tool can't see, such as a file a test reads that the map doesn't name, is caught there.
 
     1. GIVE THE CHECKOUT ITS HISTORY
       --base origin/main compares with the merge base of HEAD and origin/main, so the clone needs both,
