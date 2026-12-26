@@ -185,6 +185,136 @@ import Testing
         }
     }
 
+    @Test func describeFollowsLocalPackagesEachOnceAndResolvesTheirProducts() throws {
+        var described = [String]()
+        let model = try PackageModel.describe(packageAt: "/repo/A") { directory in
+            described.append(directory)
+            return Data(try #require(Self.localDescribes[directory]).utf8)
+        }
+        #expect(described == ["/repo/A", "/repo/B", "/repo/A/Vendor/D", "/repo/C"])
+        #expect(model.root == "/repo/A")
+        #expect(model.localPackages.map(\.name) == ["B", "D", "C"])
+        #expect(model.localPackages.map(\.directory) == ["/repo/B", "/repo/A/Vendor/D", "/repo/C"])
+        #expect(model.target(named: "ACore")?.dependencies == ["APlain", "BLib", "DLib"])
+        #expect(model.target(named: "BLib")?.dependencies == ["CLib"])
+        #expect(model.target(named: "BLib")?.directory == "/repo/B/Sources/BLib")
+        #expect(model.target(named: "BLib")?.isInDynamicLibrary == true)
+        // A local package's test targets are left out, and a product of a
+        // package fetched from a URL names no target.
+        #expect(model.target(named: "BTests") == nil)
+        #expect(model.target(named: "DLib")?.dependencies == [])
+    }
+
+    @Test func aModelFileWithoutLocalPackagesHasNone() throws {
+        let json = #"{"root": "/pkg", "targets": []}"#
+        let model = try PackageModel(modelFile: Data(json.utf8))
+        #expect(model.localPackages.isEmpty)
+    }
+
+    @Test func aModelWithLocalPackagesEncodesAndDecodesThem() throws {
+        let local = PackageModel.LocalPackage(name: "B", directory: "/B", targets: [Self.target("BLib", in: "/B")])
+        let model = PackageModel(root: "/A", targets: [Self.target("ACore", in: "/A")], localPackages: [local])
+        let decoded = try PackageModel(modelFile: try JSONEncoder().encode(model))
+        #expect(decoded == model)
+        #expect(decoded.allTargets.map(\.name) == ["ACore", "BLib"])
+        #expect(decoded.target(named: "BLib") == local.targets[0])
+    }
+
+    @Test func normalizedStandardizesTheLocalPackagesPaths() {
+        let local = PackageModel.LocalPackage(name: "B", directory: "/A/../B/", targets: [Self.target("BLib", in: "/A/../B")])
+        let model = PackageModel(root: "/A", targets: [], localPackages: [local]).normalized()
+        #expect(model.localPackages[0].directory == "/B")
+        #expect(model.localPackages[0].targets[0].directory == "/B/Sources/BLib")
+        #expect(model.localPackages[0].targets[0].sources == ["/B/Sources/BLib/BLib.swift"])
+    }
+
+    @Test func describeReadsALocalPackageWithSwiftPM() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        try directory.write(Self.dependingManifest, to: "A/Package.swift")
+        try directory.write("import BLib\n", to: "A/Sources/ACore/A.swift")
+        try directory.write(Self.localManifest, to: "B/Package.swift")
+        let source = try directory.write("public let b = 1\n", to: "B/Sources/BLib/B.swift")
+        let model = try PackageModel.describe(packageAt: directory.path + "/A")
+        #expect(model.localPackages.map(\.directory) == [directory.path + "/B"])
+        #expect(model.target(named: "ACore")?.dependencies == ["BLib"])
+        #expect(model.target(named: "BLib")?.sources == [source])
+    }
+
+    static func target(_ name: String, in package: String) -> PackageModel.Target {
+        .init(
+            name: name,
+            moduleName: name,
+            kind: .library,
+            directory: "\(package)/Sources/\(name)",
+            sources: ["\(package)/Sources/\(name)/\(name).swift"],
+            dependencies: []
+        )
+    }
+
+    /// What `swift package describe` gives in each folder: A depends on B and
+    /// on D, inside its own folder, by path; both depend on C, and D on a
+    /// package fetched from a URL.
+    static let localDescribes: [String: String] = [
+        "/repo/A": """
+            {"name": "A", "path": "/repo/A",
+             "dependencies": [{"identity": "b", "type": "fileSystem", "path": "/repo/B"},
+                              {"identity": "d", "type": "fileSystem", "path": "/repo/A/Vendor/./D"}],
+             "targets": [
+               {"name": "ACore", "type": "library", "path": "Sources/ACore", "sources": ["A.swift"],
+                "target_dependencies": ["APlain"], "product_dependencies": ["BLib", "DLib"]},
+               {"name": "APlain", "type": "library", "path": "Sources/APlain", "sources": ["P.swift"]}]}
+            """,
+        "/repo/B": """
+            {"name": "B", "path": "/repo/B",
+             "dependencies": [{"identity": "c", "type": "fileSystem", "path": "/repo/C"}],
+             "products": [{"name": "BLib", "targets": ["BLib"], "type": {"library": ["dynamic"]}}],
+             "targets": [
+               {"name": "BLib", "type": "library", "path": "Sources/BLib", "sources": ["B.swift"],
+                "product_dependencies": ["CLib"]},
+               {"name": "BTests", "type": "test", "path": "Tests/BTests", "sources": ["T.swift"],
+                "target_dependencies": ["BLib"]}]}
+            """,
+        "/repo/A/Vendor/D": """
+            {"name": "D", "path": "/repo/A/Vendor/D",
+             "dependencies": [{"identity": "c", "type": "fileSystem", "path": "/repo/C"},
+                              {"identity": "numerics", "type": "sourceControl", "url": "https://example.com/numerics"}],
+             "products": [{"name": "DLib", "targets": ["DLib"], "type": {"library": ["automatic"]}}],
+             "targets": [
+               {"name": "DLib", "type": "library", "path": "Sources/DLib", "sources": ["D.swift"],
+                "product_dependencies": ["Numerics"]}]}
+            """,
+        "/repo/C": """
+            {"name": "C", "path": "/repo/C",
+             "products": [{"name": "CLib", "targets": ["CLib"], "type": {"library": ["automatic"]}}],
+             "targets": [{"name": "CLib", "type": "library", "path": "Sources/CLib", "sources": ["C.swift"]}]}
+            """,
+    ]
+
+    static let dependingManifest = """
+        // swift-tools-version:5.9
+        import PackageDescription
+
+        let package = Package(
+            name: "A",
+            dependencies: [.package(path: "../B")],
+            targets: [.target(name: "ACore", dependencies: [.product(name: "BLib", package: "B")])]
+        )
+        """
+
+    static let localManifest = """
+        // swift-tools-version:5.9
+        import PackageDescription
+
+        let package = Package(
+            name: "B",
+            products: [.library(name: "BLib", targets: ["BLib"])],
+            targets: [.target(name: "BLib")]
+        )
+        """
+
     static let describeJSON = """
         {
           "name": "Sample",
