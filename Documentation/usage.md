@@ -129,12 +129,12 @@ all, some or no tests run, or run the tool directly.
 The tool warns on standard error, and keeps its output and exit status, in two cases.
 
 **Changed files outside the package were ignored because no target owns them.** A changed file
-inside the package that no target owns runs every test, since a test may read it, unless
-[the map](selection.md#declaring-what-a-path-affects) names it. One outside the package, such as
-`../golden/hard.stdout` beside it in the repository, is ignored, and so is one inside with `--ignore-unowned`. The warning names them, up to
-ten: a test that reads such a file isn't selected, whether or not other changes select some tests.
-When nothing is selected, it says so first, so that "no test depends on this" and "the tool doesn't
-know these files" read differently:
+inside the package that no target owns runs every test, since a test may read it, unless [the
+map](selection.md#declaring-what-a-path-affects) names it. One outside the package, such as
+`../golden/hard.stdout` beside it in the repository, is ignored, and so is one inside with
+`--ignore-unowned`. The warning names them, up to ten: a test that reads such a file isn't selected,
+whether or not other changes select some tests. When nothing is selected, it says so first, so that
+"no test depends on this" and "the tool doesn't know these files" read differently:
 
 ```
 warning: 1 changed file belongs to no target and was ignored: ../golden/hard.stdout
