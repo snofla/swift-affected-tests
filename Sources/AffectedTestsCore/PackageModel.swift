@@ -184,16 +184,14 @@ extension PackageModel {
         let products = locals.flatMap { local in
             local.products ?? []
         }
-        let productTargets = Dictionary(grouping: products) { product in
-            product.name ?? ""
-        }.mapValues { products in
+        let productTargets = Dictionary(grouping: products, by: \.name).mapValues { products in
             products.flatMap(\.targets)
         }
         let localPackages = locals.map { local in
             let targets = local.targets(products: productTargets).filter { target in
                 target.kind != .test
             }
-            return LocalPackage(name: local.name ?? "", directory: Paths.normalize(local.path), targets: targets)
+            return LocalPackage(name: local.name, directory: Paths.normalize(local.path), targets: targets)
         }
         return PackageModel(
             root: Paths.normalize(root.path),
@@ -309,7 +307,7 @@ extension PackageModel {
                 return library?.contains("dynamic") ?? false
             }
 
-            let name: String?
+            let name: String
             let targets: [String]
             let type: [String: [String]?]
         }
@@ -318,11 +316,13 @@ extension PackageModel {
             self = try JSONDecoder().decode(Self.self, from: data)
         }
 
-        let name: String?
         let path: String
         let targets: [Target]
         let products: [Product]?
         let dependencies: [Dependency]?
+        // After the path and the targets, so that a file that is no
+        // package model says first that it has neither.
+        let name: String
 
         /// The normalized folders of the packages it depends on by path.
         var localDependencies: [String] {
