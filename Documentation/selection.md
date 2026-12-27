@@ -23,6 +23,8 @@ doesn't do.
 Where an import says too little, the tool selects more. Where the build graph
 can't be read for sure, it runs every test of the ambiguous subgraph, and warns
 on every run: the Maintainer prefers that to a guess.
+[`--check`](usage.md#checking-the-project) lists those parts of the graph,
+whatever changed.
 
 | Change | Result |
 |---|---|

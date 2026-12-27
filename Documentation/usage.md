@@ -186,7 +186,61 @@ warning: the product Shared, which ACore uses, is in more than one local package
 
 [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages) shows
 the case. Through the plugin, which knows each product's package, a product name
-never warns.
+never warns. [`--check`](#checking-the-project) lists each such dependency,
+whatever changed, with the test targets it runs whole.
+
+## Checking the project
+
+`--check` reads the project and selects nothing. Whatever changed, it lists:
+
+- the units it reads the project as, with their targets: the package, and each
+  package it depends on by path;
+- each dependency it can't tell for sure, with the targets it may depend on, its
+  subgraph, which is the ambiguous target and every target that depends on it,
+  directly or not, and the test targets that run whole when a change reaches it,
+  as [Warnings](#warnings) says;
+- the paths of [`.affected-tests.json`](map.md) that match no file git tracks,
+  which aren't checked outside git;
+- the test files that use `#filePath` or `#file` and that no entry of the map
+  names.
+
+It exits with **4** when it finds an ambiguous dependency or a path that matches
+no file, and with 0 otherwise; the hidden inputs are listed, and fail nothing. A
+CI step fails on the pull request that brings one, rather than every run after
+it taking longer. On the sample of
+[KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages), with
+a map whose path matches no file, and with the line of the tool's own package
+left out, which the sample depends on to run the plugin:
+
+```
+$ affected-tests --check
+Project, read with swift package describe:
+  . (package A): ACoreTests, ACore
+  ../B (package B): BShared
+  ../C (package C): CShared
+Ambiguous dependencies: 1
+  ACore: the product Shared, which ACore uses, is in more than one local package (../B, ../C), so which one it uses is unknown
+    may depend on: BShared, CShared
+    subgraph: ACore
+    test targets that run whole when a change reaches it: ACoreTests
+Paths of .affected-tests.json that match no file: 1
+  "Fixtures/**"
+Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names: 1
+  Tests/ACoreTests/PlainTests.swift: #filePath
+Check failed: 1 ambiguous dependency, 1 path that matches no file.
+```
+
+`--format json` gives the same as one object: `units`, `ambiguities`, each with
+its `target`, `candidates`, `reason`, `subgraph` and `testTargets`,
+`unmatchedPaths`, absent when they weren't checked, `hiddenInputs`, `source`,
+which names what read the project, and `passed`.
+
+`--check` takes `--package-path`, `--model`, `--scanner` and `--format json`. An
+option that only selecting uses, and `--format regex`, are an error (exit 1),
+rather than ignored. The warnings of every run are left out: the output lists
+them. Through the plugin, which knows each product's package, a product name in
+two local packages is no ambiguity, and SwiftPM exits with 1 for the 4, as for
+the 3 of `--format regex`; its error line names the 4.
 
 ## Options
 
@@ -204,12 +258,13 @@ never warns.
 | `--format args`, `regex`, `json`, `explain` | The output, as [Other formats](#other-formats) says. |
 | `--explain` | Also write the explanation on standard error. |
 | `--timings <file>` | With `json`, `explain` or `--explain`, also say how long the selected tests took in a recorded run, from a file that `swift test --xunit-output` wrote; once for each file. |
+| `--check` | Check the project instead of selecting, as [Checking the project](#checking-the-project) says. |
 | `--version` | Print the version. |
 | `-h`, `--help` | Print the usage. |
 | `--help map`, `--help cases`, `--help model`, `--help ci` | Print a topic: [the map](map.md), [the hard cases](cases.md), [the `--model` formats](model.md), [the tool in CI](ci.md). |
 
-The exit status is 0 for success, 1 for an error, and 3 when `--format regex`
-has nothing to run.
+The exit status is 0 for success, 1 for an error, 3 when `--format regex` has
+nothing to run, and 4 when `--check` finds a problem.
 
 **`--changed-files`** takes the paths your CI provider gives. Relative paths are
 read from the top level of the git repository that holds the package, as `git
