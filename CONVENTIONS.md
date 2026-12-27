@@ -503,13 +503,10 @@ static func checker(_ options: Options, project: Project.Model, testMap: TestMap
 }
 ```
 
-**Check:** prints each bare `Selector` named as a type outside its module, and
-nothing when every one is written in full. It needs a `grep` with `-P`, such
-as GNU grep, as on Linux:
-
-```sh
-grep -rnP '(->|:|<|\[)\s*Selector\b(?!\()' Sources Tests Plugins --include=*.swift | grep -v '^Sources/AffectedTestsCore/'
-```
+**Check:** the compiler, in CI's macOS build. `macOS` runs on every pull
+request that changes code, and fails with "'Selector' is ambiguous for type
+lookup in this context" where a bare `Selector` names a type. A pull request is
+ready only when `macOS` is green, as AGENTS.md says.
 
 ## Comments
 
