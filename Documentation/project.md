@@ -21,12 +21,32 @@ it builds.
 A unit has four things:
 
 - **a folder**, which holds its description and, usually, its files;
-- **a description**, the files that define its targets, such as `Package.swift`.
-  A change there can change any of its targets, so it runs every test;
+- **a description**, the files that define its targets, its manifest:
+  `Package.swift` for a package. A change there can change any of its targets,
+  so it runs every test;
 - **build output**, the files that its build writes, which never count as a
   change;
 - **targets**, the modules it builds, each with its files and the targets it
   depends on, in its own unit or in another.
+
+**The description** is the file or files that say what a unit's targets are,
+which files each target has, and what each depends on. Everything else the
+model knows about the unit is read from them. SwiftPM calls them the manifest:
+`Package.swift` imports `PackageDescription`, and `swift package describe`
+reads it. The model says description rather than manifest because the word has
+to fit every kind of unit, and Xcode doesn't call its project file a manifest.
+For each kind:
+
+| Kind | Its description | `Project.Unit.isDescription(_:)` |
+|---|---|---|
+| `package` | `Package.swift`, and a versioned manifest beside it such as `Package@swift-6.0.swift` | true for those files in the unit's folder, not in a subfolder |
+| Xcode project (row 87, not yet) | `project.pbxproj`, and probably its schemes and test plans, which decide which tests run | |
+
+`Package.resolved` is not a package's description: it pins the versions of the
+packages fetched from a URL, and doesn't define a target. The root's
+`Package.resolved` runs every test all the same, as a file of its own, since
+the root's build uses those versions. A local package's `Package.resolved`
+isn't used when the root is built.
 
 So a unit sits between the other two levels:
 
