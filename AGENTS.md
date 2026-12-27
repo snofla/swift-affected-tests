@@ -125,9 +125,8 @@ one lives on GitHub, at `snofla/swift-affected-tests`, so:
 - **The issue is closed once its work is merged**, not before. The pull
   request says `Closes #<number>` for each issue it finishes, so that GitHub
   closes it with the merge; a session closes one that stays open after the
-  merge, with a comment that names the merge commit. An issue that is decided
-  against is closed with a comment that says why, and its row, if it has one,
-  says the same. Decided by the Maintainer on 2026-12-27.
+  merge, with a comment that names the merge commit. Decided by the
+  Maintainer on 2026-12-27.
 
 ## Worktrees
 
