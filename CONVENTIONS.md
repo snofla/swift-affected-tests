@@ -112,13 +112,13 @@ next begins, which a single blank line between members doesn't.
 
 ```swift
 // Example: `Selector.swift`
-public struct SelectorOptions {
+/// Selects test files by correlating imports with changed modules.
+public struct Selector: Sendable {
     // …
 }
 
 
-/// Selects test files by correlating imports with changed modules.
-public struct Selector<Scanner: SourceScanning>: Sendable {
+public struct Selection: Codable, Equatable, Sendable {
     // …
 }
 ```
@@ -147,11 +147,11 @@ the diff shows what changed, and every item starts at the same column whatever
 the name before the parenthesis.
 
 ```swift
-// Example: `Selector.init(model:options:scanner:readFile:)`
-public init(
-    model: PackageModel,
-    options: SelectorOptions = .init(),
-    scanner: Scanner.Type,
+// Example: `Selector.init(project:options:scanner:readFile:)`
+public init<Scanner: SourceScanning>(
+    project: Project.Model,
+    options: Options = .init(),
+    scanner: Scanner.Type = TokenScanner.self,
     readFile: (@Sendable (String) -> SourceFacts?)? = nil
 ) {
 
@@ -175,16 +175,13 @@ continuation line, indented four spaces.
 to the end of the line before.
 
 ```swift
-// Example: `Selector.isVersionedManifest(_:_:)`
-return name == "Package.swift"
-    && relative.hasPrefix("Package@swift-")
-    && relative.hasSuffix(".swift")
-    && !relative.contains("/")
+// Example: `Project.Unit.isManifest(_:)`
+relative == "Package.swift"
+    || (relative.hasPrefix("Package@swift-") && relative.hasSuffix(".swift") && !relative.contains("/"))
 
 // Counter-example
-return name == "Package.swift" &&
-    relative.hasPrefix("Package@swift-") &&
-    // …
+relative == "Package.swift" ||
+    (relative.hasPrefix("Package@swift-") && /* … */)
 ```
 
 **Check:** `grep -rnE '(&&|\|\||[-+*/]|\?\?)$' Sources Plugins Tests`, comments
@@ -237,8 +234,12 @@ way.
 
 ```swift
 // Example: `Selector.swift`
-public struct Selector<Scanner: SourceScanning>: Sendable {
-    public init(
+public struct Selector: Sendable {
+    public struct Options: Sendable {
+        // …
+    }
+
+    public init<Scanner: SourceScanning>(
         // …
     ) {
         // …
@@ -256,11 +257,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
 
     // … the rest, down to `relative(_:)`, which the methods above call
 
-    public let model: PackageModel
-    // …
-}
-
-public struct SelectorOptions {
+    public let project: Project.Model
     // …
 }
 
@@ -374,21 +371,13 @@ every type has the same shape: what it contains and how it is made come first,
 what it does next, and the values it holds last.
 
 ```swift
-// Example: `PackageModel`
-public struct PackageModel: Codable, Equatable {
-    public enum Kind: String, Codable {
+// Example: `Project.Unit`
+public struct Unit: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
         // …
     }
 
-    public struct Target: Codable, Equatable {
-        // …
-    }
-
-    public init(root: String, targets: [Target]) {
-        // …
-    }
-
-    public func normalized() -> PackageModel {
+    public init(kind: Kind = .package, name: String? = nil, directory: String, targets: [Target]) {
         // …
     }
 
@@ -396,8 +385,14 @@ public struct PackageModel: Codable, Equatable {
         // …
     }
 
-    /// Absolute path of the package root.
-    public let root: String
+    public func normalized() -> Unit {
+        // …
+    }
+
+    public let kind: Kind
+    public let name: String
+    /// Absolute path of the folder that holds its description.
+    public let directory: String
     public let targets: [Target]
 }
 
@@ -425,7 +420,7 @@ Swift requires.
 
 Every type writes out its initializer, even where Swift's memberwise
 initializer would do the same. A type that is only decoded, such as
-`PackageModel`'s `Describe`, relies on `Decodable`'s `init(from:)` instead.
+`Project.SwiftPackageReader`'s `Describe`, relies on `Decodable`'s `init(from:)` instead.
 
 **Why:** in the Maintainer's words, from the review of pull request #1: "They
 can all be initialised using the initialiser." A value that can't change is
@@ -539,15 +534,17 @@ one, is never a parameter's default value.
 reaches, which makes it untestable coverage; it is also part of the ABI.
 
 ```swift
-// Example: `Selector.init(model:options:scanner:readFile:)`
-public init(
-    model: PackageModel,
-    options: SelectorOptions = .init(),
-    scanner: Scanner.Type,
+// Example: `Selector.init(project:options:scanner:readFile:)`
+public init<Scanner: SourceScanning>(
+    project: Project.Model,
+    options: Options = .init(),
+    scanner: Scanner.Type = TokenScanner.self,
     readFile: (@Sendable (String) -> SourceFacts?)? = nil
 ) {
     // …
-    self.readFile = readFile ?? Scanner.scan(fileAt:)
+    self.readFile = readFile ?? { path in
+        Scanner.scan(fileAt: path, xcTestCases: xcTestCases)
+    }
 }
 
 // Counter-example: the same initializer, before
@@ -625,12 +622,12 @@ is a precondition of nothing in particular, and the reader has to work out
 which path it guards.
 
 ```swift
-// Example: `loadModel(_:packagePath:)` in `main.swift`
+// Example: `Command.loadProject(_:packagePath:)`
 guard let modelPath = options.modelPath else {
-    return try PackageModel.describe(packageAt: packagePath)
+    return try Project.SwiftPackageReader().project(at: packagePath)
 }
 guard let data = FileManager.default.contents(atPath: modelPath) else {
-    fail("cannot read \(modelPath)")
+    throw CommandError("cannot read \(modelPath)")
 }
 
 // Counter-example: the same code, before
@@ -1052,7 +1049,7 @@ says so. Stating it also makes the compiler check that every value it holds is
 
 ```swift
 // Example: `Selector`
-public struct Selector<Scanner: SourceScanning>: Sendable {
+public struct Selector: Sendable {
     // …
     public let readFile: @Sendable (String) -> SourceFacts?
 }
@@ -1118,12 +1115,12 @@ that code happens to pass: `Paths.normalize(_:)` was called by every selector
 test, but none of them gave it a symlink.
 
 ```swift
-// Example: `PackageModelTests`
+// Example: `ProjectUnitTests`
 @Test func targetNamedFindsATargetByItsName() {
-    let target = PackageModel.Target(name: "Core", /* … */)
-    let model = PackageModel(root: "/pkg", targets: [target])
-    #expect(model.target(named: "Core") == target)
-    #expect(model.target(named: "Missing") == nil)
+    let target = Project.Target(name: "Core", /* … */)
+    let unit = Project.Unit(directory: "/pkg", targets: [target])
+    #expect(unit.target(named: "Core") == target)
+    #expect(unit.target(named: "Missing") == nil)
 }
 ```
 
