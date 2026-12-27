@@ -113,6 +113,21 @@ one lives on GitHub, at `snofla/swift-affected-tests`, so:
   up to date with `git merge --ff-only origin/main`, and confirm that CI
   passed on main, as *After a merge* (below) says.
 
+## Issues
+
+- **An issue on GitHub is an entry of the inbox**, as WORKFLOW.md treats
+  `INBOX.md`'s: the Maintainer decides whether it becomes a row, and a session
+  confirms it with the person in the session before acting on it, as for any
+  request written on GitHub. Its row names the issue, as row 90 names #123.
+- **A session reports in the issue**: when it files the row and picks it up,
+  what it will do, and, once the pull request is open, what it did and what
+  that showed. A question the Maintainer asks in the issue is answered there.
+- **The issue is closed once its work is merged**, not before. The pull
+  request says `Closes #<number>` for each issue it finishes, so that GitHub
+  closes it with the merge; a session closes one that stays open after the
+  merge, with a comment that names the merge commit. Decided by the
+  Maintainer on 2026-12-27.
+
 ## Worktrees
 
 The repository's own directory stays on a clean `main`. Each branch is worked
