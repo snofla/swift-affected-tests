@@ -225,6 +225,18 @@ runs yet, which is where a new test starts. `--help` says the rest.
   `--disable-default-traits`, and `python3 Docs/check-rows.py`; the scripts
   must exit 0.
 
+## What the tool selects
+
+- **Where the tool can't evaluate the build graph precisely, it runs every
+  test of the ambiguous subgraph, and warns on every run.** Every test of that
+  subgraph, not of the whole project: the subgraph is the ambiguous target and
+  every target that depends on it, directly or not, and the test targets that
+  depend on it run whole, with the reason. The warning matters: a team
+  whose runs take long finds why in it. A guess, even one that runs more tests,
+  is not enough. Decided by the Maintainer on 2026-12-27, for a product name
+  that two local packages have (row 88); it holds for every case where the
+  graph would otherwise be guessed.
+
 ## Tests
 
 - **Tests that operate on one domain go in a suite of their own**, named for

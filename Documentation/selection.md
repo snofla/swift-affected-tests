@@ -20,7 +20,9 @@ doesn't do.
 
 ### Safety rules
 
-Where an import says too little, the tool selects more:
+Where an import says too little, the tool selects more. Where the build graph
+can't be read for sure, it runs every test of the ambiguous subgraph, and warns
+on every run: the Maintainer prefers that to a guess.
 
 | Change | Result |
 |---|---|
@@ -36,6 +38,7 @@ Where an import says too little, the tool selects more:
 | File outside every target (README, fixtures, scripts, CI configuration, …) | inside the package's folder, run **everything**, or nothing with `--ignore-unowned`; outside it, ignored; anywhere in the repository, map it, or name it in `unaffectedPaths`, in [`.affected-tests.json`](#declaring-what-a-path-affects) |
 | File of a package it depends on by path that no target owns, that package's own tests included | ignored, with a warning, unless the map names it: no test of the package can see it |
 | `.build/`, `.swiftpm/`, of the package or of a package it depends on by path | always ignored |
+| Change that reaches a dependency the tool can't tell for sure: a product name that two local packages have, which `describe` gives without its package, or a target name that two packages have, as module aliases allow | run the **whole test targets** that depend on the ambiguous target, and [warn](usage.md#warnings) on every run |
 
 ## Declaring what a path affects
 
@@ -142,11 +145,11 @@ same text.
   [project.md](project.md#how-the-selector-uses-it) says: their targets join the
   package's, and a change there selects the tests that import what it affects.
   When two local packages have a product of the same name, the standalone tool
-  takes a dependency on either for one on both, and a change in the other
-  selects tests that don't use it, as
+  can't tell which one a target uses, and runs the tests that depend on it
+  whole, as
   [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages)
-  shows. Module aliases, which let two packages have a target of the same name,
-  are not supported.
+  shows; so does a target name that two packages have, which module aliases
+  allow.
 - **SwiftPM only.** Xcode projects and workspaces are not supported in this
   version.
 - **Swift scanning is syntactic.** The scanner reads each file on its own, with

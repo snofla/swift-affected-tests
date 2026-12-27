@@ -164,6 +164,11 @@ Project.Target               a module, its files, and what it depends on
 Project.Reader               reads a project from its root's folder
 └── Project.SwiftPackageReader   the reader for a Swift package
 
+Project.Ambiguity            a dependency whose target can't be told for sure
+├── target                   the target whose dependency is ambiguous
+├── candidates               the targets it may depend on
+└── reason                   why, as the warning says it
+
 Project.ModelFileError       a file that --model names holds no project
 ```
 
@@ -243,6 +248,16 @@ The changed source targets, and every target that depends on them, through any
 unit, are the affected targets. The root's tests that import an affected module
 are selected, as for a package alone.
 
+**Where the graph can't be read for sure, every test of that subgraph runs.**
+The model's `allAmbiguities` lists each dependency whose target can't be told:
+one on a product name that two local packages have, which the reader finds, and
+one on a target name that two units have, as module aliases allow. The graph
+follows every candidate. When a change reaches a candidate, the ambiguous
+subgraph is the ambiguous target and every target that depends on it, directly
+or not, and every test target that depends on the subgraph runs whole, with the
+reason, and the command warns of each ambiguity on every run. The Maintainer
+prefers that to a guess, and a warning to a silent full run.
+
 ## An example
 
 ```text
@@ -310,14 +325,14 @@ unit, and never names a kind's files itself.
 
 ## What it assumes
 
-- **A target's name is unique across the project.** SwiftPM requires that, but
-  a module alias lets two packages have targets of the same name. That was not
+- **A target's name tells the target.** SwiftPM requires target names to be
+  unique, but a module alias lets two packages have targets of the same name.
+  The model then has an ambiguity, as above; module aliases themselves were not
   tried.
-- **A product name that two local packages both have** makes a target depend on
-  the targets of both, when `SwiftPackageReader` reads the project. `describe`
-  gives a product dependency by its name alone; the plugin knows the package.
-  More tests run, and none is missed, as
+- **A product name that two local packages both have** is an ambiguity when
+  `SwiftPackageReader` reads the project: `describe` gives a product dependency
+  by its name alone. The plugin knows the package.
   [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages)
-  says.
+  shows the case.
 - **A local package's file that no target owns is ignored, with a warning.** It
   does not run every test, as a file of the root's does.

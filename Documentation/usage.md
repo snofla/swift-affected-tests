@@ -136,7 +136,7 @@ tool directly.
 
 ## Warnings
 
-The tool warns on standard error, and keeps its output and exit status, in two
+The tool warns on standard error, and keeps its output and exit status, in three
 cases.
 
 **Changed files outside the package were ignored because no target owns them.**
@@ -172,6 +172,22 @@ warning: no path in the --changed-files list (3 read) is inside the package at /
 Such a list gets only this warning. The files git reports never get it: git
 names them from its own top level, so they can't miss the package by being
 relative to another directory.
+
+**A dependency can't be told for sure.** Two local packages have a product of
+the same name, which `swift package describe` gives without its package, or two
+packages have a target of the same name, as module aliases allow. A change that
+reaches it runs every test target that depends on the ambiguous target whole,
+and the warning comes on every run, whatever changed, so that a team whose runs
+take long finds why:
+
+```
+warning: the product Shared, which ACore uses, is in more than one local package (../B, ../C), so which one it uses is unknown: a change that reaches it runs every test target that depends on ACore whole
+```
+
+[KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages) shows
+the case. Through the plugin, which knows each product's package, a product name
+never warns.
+
 ## Options
 
 | Option | What it does |

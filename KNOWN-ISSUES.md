@@ -57,13 +57,14 @@ Measured on Linux in Docker, with a release build and the token scanner, in a gi
 
 ### A product name in two local packages
 
-When two packages that a package depends on by path each have a product of the same name, a target
-that uses one of them depends, for the standalone tool, on the targets of both. A change in the
-other package's product then selects that target's tests as well: more tests run, and none is
-missed. The plugin knows which package the product comes from, and selects exactly.
+When two packages that a package depends on by path each have a product of the same name, the
+standalone tool can't tell which one a target uses. A change that reaches either product then runs
+every test target that depends on that target whole, and the tool warns of it on every run. The
+plugin knows which package the product comes from, and selects as usual.
 
 The scenario: A depends by path on B and on C, which each have a library product named `Shared`,
-and A's `ACore` uses B's:
+and A's `ACore` uses B's. `ACoreTests` has two files: one imports `ACore`, the other imports
+nothing of A.
 
 ```text
 Packages/
@@ -80,15 +81,30 @@ Packages/
 
 | Changed | The plugin | The standalone tool |
 |---|---|---|
-| `../B/Sources/BShared/B.swift` | `ACoreTests` | `ACoreTests` |
-| `../C/Sources/CShared/C.swift` | no test: `ACore` doesn't use C | `ACoreTests`, one target too many |
+| `../B/Sources/BShared/BShared.swift` | `ACoreTests`: the file that imports `ACore`, 1 of 2 tests | `ACoreTests` whole, 2 of 2 |
+| `../C/Sources/CShared/CShared.swift` | no test: `ACore` doesn't use C | `ACoreTests` whole, 2 of 2 |
+
+On every run, whatever changed, the standalone tool warns:
+
+```
+warning: the product Shared, which ACore uses, is in more than one local package (../B, ../C), so which one it uses is unknown: a change that reaches it runs every test target that depends on ACore whole
+```
+
+and `--explain` gives the reason under the test target:
+
+```
+ACoreTests: all tests
+  - the product Shared, which ACore uses, is in more than one local package (../B, ../C), so which one it uses is unknown; running the whole target
+```
 
 The manifest names the package, `package: "B"`, but `swift package describe --type json`, which the
 standalone tool reads, and `--model` with its output, gives the product's name alone:
-`"product_dependencies" : ["Shared"]`. So the tool looks the name up among the local packages'
-products, finds two, and takes the targets of both.
+`"product_dependencies" : ["Shared"]`. Rather than guess, the tool runs every test of the ambiguous
+subgraph, `ACore` and the targets that depend on it, and warns, so that a team whose runs take long
+finds why: the Maintainer's decision on 2026-12-27 (row 88). Renaming one of the products, or
+using the plugin, ends it. A target name that two packages have, which module aliases allow, is
+treated the same way, with a warning that names the target.
 
 Measured with Swift 6.2 on Linux: SwiftPM builds this package, whether `ACore` uses B's product
 alone or both, and `describe` gives `["Shared"]` for it; the table is what the tool and the plugin
-selected for each change, with `--explain`. Kept so, rather than reading
-`Package.swift` a second way, by the Maintainer's decision on 2026-12-27 (row 88).
+selected for each change, with `--explain`.
