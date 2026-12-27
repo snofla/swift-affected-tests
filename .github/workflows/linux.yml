@@ -81,12 +81,6 @@ jobs:
             base="$(git merge-base origin/main HEAD)"
           fi
           Scripts/ci-changes.sh "$base" >> "$GITHUB_OUTPUT"
-      - name: Check how the selector type is named
-        # On macOS, Foundation's Objective-C Selector makes a bare Selector
-        # where a type is named ambiguous, which a build here doesn't show:
-        # CONVENTIONS.md says so. Before the build, so that it fails first.
-        if: steps.changes.outputs.code == 'true'
-        run: Scripts/check-selector-type.sh
       - name: Build, warnings as errors
         if: steps.changes.outputs.code == 'true'
         run: swift build -Xswiftc -warnings-as-errors

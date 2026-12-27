@@ -503,14 +503,10 @@ static func checker(_ options: Options, project: Project.Model, testMap: TestMap
 }
 ```
 
-**Check:** `Scripts/check-selector-type.sh` lists each bare `Selector` named as
-a type outside its module, and exits 1 when there is one; CI's Linux job runs
-it before the build. It needs a `grep` with `-P`, such as GNU grep, as on
-Linux, and exits 2 without one:
-
-```sh
-Scripts/check-selector-type.sh
-```
+**Check:** the compiler, in CI's macOS build. `macOS` runs on every pull
+request that changes code, and fails with "'Selector' is ambiguous for type
+lookup in this context" where a bare `Selector` names a type. A pull request is
+ready only when `macOS` is green, as AGENTS.md says.
 
 ## Comments
 
