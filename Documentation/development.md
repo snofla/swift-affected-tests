@@ -31,8 +31,8 @@ Swift 6.2.4 on Linux, where `--skip .*` ran no tests and exited 0.
 ## Development
 
 ```sh
-swift test             # 277 Swift Testing tests
-swift test --disable-default-traits    # 278: the tool without SyntaxScanner
+swift test             # 297 Swift Testing tests
+swift test --disable-default-traits    # 298: the tool without SyntaxScanner
 Scripts/coverage.sh    # coverage of the whole package; --help for options
 Scripts/coverage.sh --uncovered    # and, per file, what no test runs yet
 ```
