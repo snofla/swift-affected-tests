@@ -117,6 +117,26 @@ import Testing
         // package fetched from a URL names no target.
         #expect(project.target(named: "BTests") == nil)
         #expect(project.target(named: "DLib")?.dependencies == [])
+        #expect(project.ambiguities.isEmpty)
+    }
+
+    /// `describe` gives a product dependency by its name alone, as measured
+    /// with Swift 6.2: which of two products of that name a target uses is
+    /// unknown, and the project says so.
+    @Test(arguments: [
+        (["Shared"], ["BShared", "CShared"], [Self.sharedAmbiguity]),
+        ([], [], []),
+    ])
+    func aProductNameInTwoLocalPackagesThatATargetUsesIsAnAmbiguity(used: [String], dependencies: [String], ambiguities: [Project.Ambiguity]) throws {
+        let reader = Project.SwiftPackageReader { directory in
+            guard let json = Self.sharedDescribes(using: used)[directory] else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            return Data(json.utf8)
+        }
+        let project = try reader.project(at: "/repo/A")
+        #expect(project.ambiguities == ambiguities)
+        #expect(project.target(named: "ACore")?.dependencies == dependencies)
     }
 
     @Test func aPackageThatCannotBeDescribedFailsTheRead() {
@@ -177,6 +197,35 @@ import Testing
     /// What `swift package describe` gives in each folder: A depends on B and
     /// on D, inside its own folder, and on E, which has no products, by path;
     /// B and D depend on C, and D on a package fetched from a URL.
+    static let sharedAmbiguity = Project.Ambiguity(
+        target: "ACore",
+        candidates: ["BShared", "CShared"],
+        reason: "the product Shared, which ACore uses, is in more than one local package (../B, ../C), so which one it uses is unknown"
+    )
+
+    /// A depends on B and C, which each have a product named Shared, and
+    /// ACore uses the products named in `used`.
+    static func sharedDescribes(using used: [String]) -> [String: String] {
+        let products = used.map { name in
+            "\"\(name)\""
+        }
+        let shared = { (name: String) in
+            """
+            {"name": "\(name)", "path": "/repo/\(name)",
+             "products": [{"name": "Shared", "targets": ["\(name)Shared"], "type": {"library": ["automatic"]}}],
+             "targets": [{"name": "\(name)Shared", "type": "library", "path": "Sources/\(name)Shared"}]}
+            """
+        }
+        let a = """
+            {"name": "A", "path": "/repo/A",
+             "dependencies": [{"identity": "b", "type": "fileSystem", "path": "/repo/B"},
+                              {"identity": "c", "type": "fileSystem", "path": "/repo/C"}],
+             "targets": [{"name": "ACore", "type": "library", "path": "Sources/ACore",
+                          "product_dependencies": [\(products.joined(separator: ", "))]}]}
+            """
+        return ["/repo/A": a, "/repo/B": shared("B"), "/repo/C": shared("C")]
+    }
+
     static let localDescribes: [String: String] = [
         "/repo/A": """
             {"name": "A", "path": "/repo/A",

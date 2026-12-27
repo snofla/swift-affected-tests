@@ -95,10 +95,31 @@ import Testing
         #expect(project.unit(containing: file)?.name == unit)
     }
 
+    @Test func aProjectWithoutAmbiguitiesOrSharedTargetNamesHasNone() {
+        #expect(Self.project.allAmbiguities.isEmpty)
+    }
+
+    /// Module aliases let two packages have a target of the same name.
+    @Test func aTargetNameInTwoUnitsIsAnAmbiguityAfterTheReaders() {
+        let other = Project.Unit(name: "C", directory: "/C", targets: [Self.target("BLib", in: "/C")])
+        let project = Project.Model(root: Self.project.root, units: Self.project.units + [other], ambiguities: [Self.ambiguity])
+        let reason = "the target name BLib is in more than one unit (../B, ../C), so which one a dependency names is unknown"
+        #expect(project.allAmbiguities == [Self.ambiguity, Project.Ambiguity(target: "BLib", candidates: ["BLib"], reason: reason)])
+    }
+
+    /// The plugin, which writes the file, knows each product's package.
+    @Test func aModelFileHoldsNoAmbiguities() throws {
+        let project = Project.Model(root: Self.project.root, units: Self.project.units, ambiguities: [Self.ambiguity])
+        let decoded = try Project.Model(modelFile: try JSONEncoder().encode(project))
+        #expect(decoded.ambiguities.isEmpty)
+        #expect(decoded == Self.project)
+    }
+
     @Test func normalizedStandardizesEveryUnitsPaths() {
         let unit = Project.Unit(name: "B", directory: "/A/../B/", targets: [Self.target("BLib", in: "/A/../B")])
-        let project = Project.Model(root: Project.Unit(name: "A", directory: "/A/./", targets: []), units: [unit]).normalized()
+        let project = Project.Model(root: Project.Unit(name: "A", directory: "/A/./", targets: []), units: [unit], ambiguities: [Self.ambiguity]).normalized()
         #expect(project.root.directory == "/A")
+        #expect(project.ambiguities == [Self.ambiguity])
         #expect(project.units[0].directory == "/B")
         #expect(project.units[0].targets[0].directory == "/B/Sources/BLib")
     }
@@ -113,6 +134,8 @@ import Testing
             dependencies: []
         )
     }
+
+    static let ambiguity = Project.Ambiguity(target: "ACore", candidates: ["BLib", "DLib"], reason: "first")
 
     /// A, which depends on B, and on D inside its own folder.
     static let project = Project.Model(

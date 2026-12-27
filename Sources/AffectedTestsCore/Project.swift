@@ -6,6 +6,7 @@ import Foundation
 /// - `Model`: the units of a project, and the one whose tests are selected.
 /// - `Unit`: a set of targets with its own description, of a `Unit.Kind`.
 /// - `Target`: a target of a unit, of a `Target.Kind`.
+/// - `Ambiguity`: a dependency whose target can't be told for sure.
 /// - `Reader`: reads a project from its root's folder, one reader for each
 ///   kind of root: `SwiftPackageReader` for a Swift package.
 /// - `ModelFileError`: a file that `--model` names holds no project.
@@ -15,9 +16,12 @@ public enum Project {
     /// another unit: their targets join the graph that a change is followed
     /// through, and their tests are not run.
     public struct Model: Equatable, Sendable {
-        public init(root: Unit, units: [Unit] = []) {
+        /// - Parameter ambiguities: the dependencies the reader couldn't tell
+        ///   for sure.
+        public init(root: Unit, units: [Unit] = [], ambiguities: [Ambiguity] = []) {
             self.root = root
             self.units = units
+            self.ambiguities = ambiguities
         }
 
         /// The target named `name`, in any unit.
@@ -39,17 +43,47 @@ public enum Project {
         /// The same project with every path standardised and symlinks
         /// resolved.
         public func normalized() -> Model {
-            Model(root: self.root.normalized(), units: self.units.map { $0.normalized() })
+            Model(root: self.root.normalized(), units: self.units.map { $0.normalized() }, ambiguities: self.ambiguities)
         }
 
         /// The unit whose tests are selected.
         public let root: Unit
         /// The units the root depends on, directly or not, each once.
         public let units: [Unit]
+        /// The dependencies the reader couldn't tell for sure, such as one on
+        /// a product name that two local packages have.
+        public let ambiguities: [Ambiguity]
 
         /// The targets of the root, then those of the other units.
         public var allTargets: [Target] {
             self.root.targets + self.units.flatMap(\.targets)
+        }
+
+        /// Every dependency of the project that can't be told for sure: those
+        /// its reader found, and one on a target name that two units have,
+        /// which module aliases allow. A change that reaches one runs every
+        /// test that depends on it, which the Maintainer prefers to a guess
+        /// (row 88).
+        public var allAmbiguities: [Ambiguity] {
+            let units = [self.root] + self.units
+            let owners = units.flatMap { unit in
+                unit.targets.map { target in
+                    (name: target.name, directory: unit.directory)
+                }
+            }
+            let shared = Dictionary(grouping: owners, by: \.name).filter { _, owners in
+                owners.count > 1
+            }
+            let sharedNames = shared.keys.sorted().compactMap { name in
+                shared[name].map { owners in
+                    let folders = owners.map { owner in
+                        Paths.relative(owner.directory, to: self.root.directory)
+                    }
+                    let reason = "the target name \(name) is in more than one unit (\(folders.joined(separator: ", "))), so which one a dependency names is unknown"
+                    return Ambiguity(target: name, candidates: [name], reason: reason)
+                }
+            }
+            return self.ambiguities + sharedNames
         }
     }
 
@@ -128,6 +162,26 @@ public enum Project {
         /// Its targets; a unit other than the root has no test targets,
         /// which a build of the root doesn't run.
         public let targets: [Target]
+    }
+
+
+    /// A dependency whose target can't be told for sure: `target` depends on
+    /// one of `candidates`, or on several, and the graph follows all of them.
+    /// A change that reaches a candidate runs every test that depends on
+    /// `target`, whole (row 88).
+    public struct Ambiguity: Equatable, Sendable {
+        public init(target: String, candidates: [String], reason: String) {
+            self.target = target
+            self.candidates = candidates
+            self.reason = reason
+        }
+
+        /// The target whose dependency is ambiguous.
+        public let target: String
+        /// The targets it may depend on.
+        public let candidates: [String]
+        /// Why, as the warning and the explanation say it.
+        public let reason: String
     }
 
 
@@ -287,7 +341,8 @@ extension Project.Model: Codable {
 
     /// Reads a project as `--model` gives it: the root unit's folder and
     /// targets, and the other units beside them, which a model written
-    /// before row 88 leaves out.
+    /// before row 88 leaves out. The file holds no ambiguities: the plugin,
+    /// which writes it, knows which package each product comes from.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let root = Project.Unit(

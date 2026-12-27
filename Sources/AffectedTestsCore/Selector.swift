@@ -206,13 +206,15 @@ public struct Selector: Sendable {
         let testTargets = self.project.root.targets.filter { target in
             target.kind == .test
         }
+        let subgraphs = self.ambiguousSubgraphs(among: affected)
         let selected = testTargets.compactMap { target in
             self.selection(
                 for: target,
                 changedFiles: changes.testFiles[target.name] ?? [],
                 mappedTests: changes.mappedTests[target.name] ?? [],
                 affectedTargets: affected,
-                affectedModules: affectedModuleNames
+                affectedModules: affectedModuleNames,
+                ambiguousSubgraphs: subgraphs
             )
         }
         return selected.sorted { $0.target < $1.target }
@@ -226,14 +228,21 @@ public struct Selector: Sendable {
         changedFiles: [String],
         mappedTests: [Mapping],
         affectedTargets: Set<String>,
-        affectedModules: Set<String>
+        affectedModules: Set<String>,
+        ambiguousSubgraphs: [AmbiguousSubgraph]
     ) -> Selection.TestTargetSelection? {
         let empty = Selection.TestTargetSelection(target: target)
         let programs = self.programs(of: target, among: affectedTargets)
         let running = programs.reduce(empty) { selection, program in
             selection.runningAll(because: Self.reason(dependingOn: program))
         }
-        let mapped = mappedTests.reduce(running) { selection, mapping in
+        let ambiguous = ambiguousSubgraphs.filter { subgraph in
+            !subgraph.targets.isDisjoint(with: target.dependencies)
+        }
+        let whole = ambiguous.reduce(running) { selection, subgraph in
+            selection.runningAll(because: "\(subgraph.reason); running the whole target")
+        }
+        let mapped = mappedTests.reduce(whole) { selection, mapping in
             self.including(mapping, in: selection)
         }
         let changed = changedFiles.reduce(mapped) { selection, file in
@@ -460,6 +469,19 @@ public struct Selector: Sendable {
         let dependencies = target.dependencies.compactMap(self.project.target(named:))
         return dependencies.filter { dependency in
             dependency.runsOnItsOwn && affected.contains(dependency.name)
+        }
+    }
+
+    /// The subgraphs of the project's targets that the change reaches through
+    /// a dependency that can't be told for sure: the ambiguous target and
+    /// every target that depends on it, directly or not, each with why. A test
+    /// target that depends on one runs whole (row 88).
+    func ambiguousSubgraphs(among affected: Set<String>) -> [AmbiguousSubgraph] {
+        let reached = self.project.allAmbiguities.filter { ambiguity in
+            !affected.isDisjoint(with: ambiguity.candidates)
+        }
+        return reached.map { ambiguity in
+            AmbiguousSubgraph(targets: self.reverseClosure(of: [ambiguity.target]), reason: ambiguity.reason)
         }
     }
 
@@ -722,6 +744,19 @@ public struct Selection: Codable, Equatable, Sendable {
 
 
 extension Selector {
+    /// A subgraph of the project's targets that a change reaches through an
+    /// ambiguous dependency: the ambiguous target and the targets that depend
+    /// on it, directly or not.
+    struct AmbiguousSubgraph {
+        init(targets: Set<String>, reason: String) {
+            self.targets = targets
+            self.reason = reason
+        }
+
+        let targets: Set<String>
+        let reason: String
+    }
+
     /// The changed files, sorted by what they belong to.
     struct Changes {
         init(

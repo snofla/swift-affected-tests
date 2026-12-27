@@ -21,6 +21,27 @@ import Testing
         #expect(s.testTargets.map(\.target) == ["ACoreTests"])
     }
 
+    /// The Maintainer prefers every test of the ambiguous part to a guess.
+    @Test func aChangeThatReachesAnAmbiguityRunsTheTestTargetsThatDependOnItWhole() throws {
+        let s = self.select(["/repo/app/Packages/C/Sources/CLib/C.swift"], project: Self.impreciseProject)
+        #expect(s.runAllReason == nil)
+        let selection = try #require(s.testTargets.first)
+        #expect(s.testTargets.map(\.target) == ["ACoreTests"])
+        #expect(selection.all)
+        #expect(selection.reasons.contains("which BLib ACore uses is unknown; running the whole target"))
+    }
+
+    @Test(arguments: [
+        ("/repo/app/Packages/B/Sources/BOther/O.swift", "AOtherTests"),
+        ("/repo/app/Packages/A/Tests/ACoreTests/ACoreTests.swift", "ACoreTests"),
+    ])
+    func aChangeThatReachesNoAmbiguityIsSelectedAsAlways(file: String, testTarget: String) throws {
+        let imprecise = self.select([file], project: Self.impreciseProject)
+        #expect(imprecise == self.select([file]))
+        #expect(imprecise.testTargets.map(\.target) == [testTarget])
+        #expect(try #require(imprecise.testTargets.first).all == false)
+    }
+
     @Test func aChangeInALocalPackageSelectsOnlyTheTestsOfWhatUsesIt() {
         let s = self.select(["/repo/app/Packages/B/Sources/BOther/O.swift"])
         #expect(s.affectedModules == ["AOther", "BOther"])
@@ -74,8 +95,12 @@ import Testing
         #expect(s.testTargets.map(\.target) == ["APlainTests"])
     }
 
-    func select(_ changed: [String], options: AffectedTestsCore.Selector.Options = .init()) -> Selection {
-        let selector = Selector(project: Self.project, options: options) { path in
+    func select(
+        _ changed: [String],
+        options: AffectedTestsCore.Selector.Options = .init(),
+        project: Project.Model = Self.project
+    ) -> Selection {
+        let selector = Selector(project: project, options: options) { path in
             Self.files[path].map(TokenScanner.scan)
         }
         return selector.select(changedFiles: changed)
@@ -98,6 +123,13 @@ import Testing
             dependencies: dependencies
         )
     }
+
+    /// The project, where which BLib ACore uses is unknown.
+    static let impreciseProject = Project.Model(
+        root: Self.project.root,
+        units: Self.project.units,
+        ambiguities: [Project.Ambiguity(target: "ACore", candidates: ["BLib"], reason: "which BLib ACore uses is unknown")]
+    )
 
     static let a = "/repo/app/Packages/A"
     static let b = "/repo/app/Packages/B"

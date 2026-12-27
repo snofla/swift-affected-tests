@@ -32,6 +32,9 @@ public enum Command {
     static func run(_ options: Options, console: Console) throws -> Int32 {
         let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
         let project = try Self.loadProject(options, packagePath: packagePath)
+        for projectWarning in Self.warnings(about: project) {
+            console.writeError(projectWarning)
+        }
         let root = project.root
         let testMap = try TestMap.load(for: root, boundary: Self.base(ofChangedFiles: root))
         let changed = try Self.changedFiles(options, packagePath: packagePath, root: root, console: console)
@@ -199,6 +202,16 @@ public enum Command {
         }
         let base = Self.base(ofChangedFiles: root)
         return "warning: no path in the --changed-files list (\(changedFiles.count) read) is inside the package at \(root.directory); relative paths are read from \(base)"
+    }
+
+    /// A warning, on every run, for each dependency of the project that
+    /// can't be told for sure: a change that reaches it runs whole every
+    /// test target that depends on it, and a team that wonders why its runs
+    /// take long finds the cause (row 88).
+    static func warnings(about project: Project.Model) -> [String] {
+        project.allAmbiguities.map { ambiguity in
+            "warning: \(ambiguity.reason): a change that reaches it runs every test target that depends on \(ambiguity.target) whole"
+        }
     }
 
     /// The selection's warning about ignored files, unless the explanation

@@ -116,7 +116,8 @@ extension Project {
         /// - A dependency on a product of a local package is one on the
         ///   product's targets. The product is looked up by its name, which
         ///   is all that `describe` gives: when two local packages have a
-        ///   product of that name, a target depends on the targets of both.
+        ///   product of that name, the target depends on the targets of all of
+        ///   them, and the project says so in its `ambiguities`.
         public func project(at path: String) throws -> Model {
             let root = try Describe(self.describe(path))
             var seen = Set([Paths.normalize(root.path)])
@@ -132,10 +133,33 @@ extension Project {
                 queue += local.localDependencies
             }
             let products = locals.flatMap { local in
-                local.products ?? []
+                (local.products ?? []).map { product in
+                    (product: product, directory: Paths.normalize(local.path))
+                }
             }
-            let productTargets = Dictionary(grouping: products, by: \.name).mapValues { products in
-                products.flatMap(\.targets)
+            let byName = Dictionary(grouping: products, by: \.product.name)
+            let productTargets = byName.mapValues { products in
+                products.flatMap(\.product.targets)
+            }
+            let rootDirectory = Paths.normalize(root.path)
+            // A local package's test targets are left out of its unit.
+            let described = root.targets + locals.flatMap { local in
+                local.targets.filter { target in
+                    target.type != "test"
+                }
+            }
+            let ambiguities = described.flatMap { target in
+                (target.product_dependencies ?? []).compactMap { name -> Ambiguity? in
+                    // A product of a package fetched from a URL is in none.
+                    guard let products = byName[name], Set(products.map(\.directory)).count > 1 else {
+                        return nil
+                    }
+                    let packages = Set(products.map(\.directory)).sorted().map { folder in
+                        Paths.relative(folder, to: rootDirectory)
+                    }
+                    let reason = "the product \(name), which \(target.name) uses, is in more than one local package (\(packages.joined(separator: ", "))), so which one it uses is unknown"
+                    return Ambiguity(target: target.name, candidates: products.flatMap(\.product.targets), reason: reason)
+                }
             }
             let units = locals.map { local in
                 let targets = local.targets(products: productTargets).filter { target in
@@ -143,8 +167,8 @@ extension Project {
                 }
                 return Unit(name: local.name, directory: Paths.normalize(local.path), targets: targets)
             }
-            let rootUnit = Unit(directory: Paths.normalize(root.path), targets: root.targets(products: productTargets))
-            return Model(root: rootUnit, units: units)
+            let rootUnit = Unit(directory: rootDirectory, targets: root.targets(products: productTargets))
+            return Model(root: rootUnit, units: units, ambiguities: ambiguities)
         }
 
         /// The unit of one package from the output of `swift package describe
