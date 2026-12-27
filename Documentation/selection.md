@@ -141,10 +141,12 @@ same text.
 - **Local path dependencies** are followed, as
   [project.md](project.md#how-the-selector-uses-it) says: their targets join the
   package's, and a change there selects the tests that import what it affects.
-  SwiftPM gives a dependency on another package's product by the product's name
-  alone, so when two local packages have a product of the same name, a target
-  depends on the targets of both. Module aliases, which let two packages have a
-  target of the same name, are not supported.
+  When two local packages have a product of the same name, the standalone tool
+  takes a dependency on either for one on both, and a change in the other
+  selects tests that don't use it, as
+  [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages)
+  shows. Module aliases, which let two packages have a target of the same name,
+  are not supported.
 - **SwiftPM only.** Xcode projects and workspaces are not supported in this
   version.
 - **Swift scanning is syntactic.** The scanner reads each file on its own, with

@@ -52,3 +52,43 @@ Measured on Linux in Docker, with a release build and the token scanner, in a gi
   run from the same program, best of 5, which is why the check asks git. On swift-affected-tests, 78
   files, the walk took 6 ms and git 53 ms; on swift-syntax's checkout, 843 files, 53 ms and 54 ms.
   A package in no git repository gets no report.
+
+## Selection
+
+### A product name in two local packages
+
+When two packages that a package depends on by path each have a product of the same name, a target
+that uses one of them depends, for the standalone tool, on the targets of both. A change in the
+other package's product then selects that target's tests as well: more tests run, and none is
+missed. The plugin knows which package the product comes from, and selects exactly.
+
+The scenario: A depends by path on B and on C, which each have a library product named `Shared`,
+and A's `ACore` uses B's:
+
+```text
+Packages/
+├── A/   ACore, ACoreTests        .package(path: "../B"), .package(path: "../C")
+├── B/   BShared                  .library(name: "Shared", targets: ["BShared"])
+└── C/   CShared                  .library(name: "Shared", targets: ["CShared"])
+```
+
+```swift
+// A's Package.swift
+.target(name: "ACore", dependencies: [.product(name: "Shared", package: "B")]),
+.testTarget(name: "ACoreTests", dependencies: ["ACore"]),
+```
+
+| Changed | The plugin | The standalone tool |
+|---|---|---|
+| `../B/Sources/BShared/B.swift` | `ACoreTests` | `ACoreTests` |
+| `../C/Sources/CShared/C.swift` | no test: `ACore` doesn't use C | `ACoreTests`, one target too many |
+
+The manifest names the package, `package: "B"`, but `swift package describe --type json`, which the
+standalone tool reads, and `--model` with its output, gives the product's name alone:
+`"product_dependencies" : ["Shared"]`. So the tool looks the name up among the local packages'
+products, finds two, and takes the targets of both.
+
+Measured with Swift 6.2 on Linux: SwiftPM builds this package, whether `ACore` uses B's product
+alone or both, and `describe` gives `["Shared"]` for it; the table is what the tool and the plugin
+selected for each change, with `--explain`. Kept so, rather than reading
+`Package.swift` a second way, by the Maintainer's decision on 2026-12-27 (row 88).

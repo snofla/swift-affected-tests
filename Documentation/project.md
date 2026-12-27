@@ -314,6 +314,10 @@ unit, and never names a kind's files itself.
   a module alias lets two packages have targets of the same name. That was not
   tried.
 - **A product name that two local packages both have** makes a target depend on
-  the targets of both. `describe` gives a product dependency by its name alone.
+  the targets of both, when `SwiftPackageReader` reads the project. `describe`
+  gives a product dependency by its name alone; the plugin knows the package.
+  More tests run, and none is missed, as
+  [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages)
+  says.
 - **A local package's file that no target owns is ignored, with a warning.** It
   does not run every test, as a file of the root's does.
