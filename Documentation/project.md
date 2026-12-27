@@ -50,6 +50,24 @@ Project.Model    one selection: which tests to run for a change
   `isBuildOutput(_:)`, so a new kind of unit brings its own answers, and the
   selection doesn't change.
 
+**A unit is not a product.** A SwiftPM product is a named set of targets that
+a package exports, as a library or an executable, for other packages to depend
+on. A package may declare several products, or none, and a product is no
+separate build: it names targets that are built anyway. A unit is the scope of
+one description: its folder, its `Package.swift`, its build output, and all its
+targets, including the ones that no product exports, such as internal targets
+and tests. It can be handed to a build tool, as `swift build` in its folder,
+but what is built are its targets, and products only expose them. Xcode is the
+same: a project is no product, each of its targets makes one, such as an `.app`
+or a `.framework`.
+
+The selection works with targets, not products. A test imports a module, and a
+module is a target, so a product is too coarse for the imports. And a change in
+a target that no product exports must still be followed to the tests. So when a
+target depends on another package's product, the reader puts the product's
+targets in its place, and from then on the model holds only targets, grouped
+into units.
+
 ## How it relates to other project models
 
 Other build systems split a project in a similar way. The unit is the level
