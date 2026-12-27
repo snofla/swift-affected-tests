@@ -84,9 +84,9 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             guard let block = item.decl.as(IfConfigDeclSyntax.self) else {
                 return [item.decl]
             }
-            return block.clauses.flatMap { clause -> [DeclSyntax] in
-                clause.elements?.as(MemberBlockItemListSyntax.self).map(Self.members(of:)) ?? []
-            }
+            return block.clauses.compactMap { clause in
+                clause.elements?.as(MemberBlockItemListSyntax.self)
+            }.flatMap(Self.members(of:))
         }
     }
 

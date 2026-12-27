@@ -395,10 +395,8 @@ public struct Selector: Sendable {
         let tests = self.options.testMap.entries.flatMap(\.tests)
         let all = files.flatMap(\.files) + helpers
         let reached = Self.reached(through: all)
-        let macros = Dictionary(all.map { file in
-            (file.path, file.facts.declarations.flatMap(\.pathMacros))
-        }) { first, _ in
-            first
+        let macros = all.reduce(into: [String: [String]]()) { macros, file in
+            macros[file.path, default: []] += file.facts.declarations.flatMap(\.pathMacros)
         }
         let inputs = files.flatMap { target, files in
             files.filter { file in
@@ -426,7 +424,7 @@ public struct Selector: Sendable {
         let through = uses.reduce(into: Set<String>()) { files, name in
             files.formUnion(reached[name] ?? [])
         }.subtracting([file.path]).sorted()
-        let found = file.facts.pathMacros + through.flatMap { macros[$0] ?? [] }
+        let found = file.facts.pathMacros + through.compactMap { macros[$0] }.flatMap { $0 }
         let unique = found.enumerated().filter { index, macro in
             found.firstIndex(of: macro) == index
         }.map(\.element)

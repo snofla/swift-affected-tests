@@ -90,6 +90,7 @@ import Testing
             "let url = URL(fileURLWithPath: \"x\", file: #file)",
             "let url = URL(filePath: x, more: f(filePath: #filePath))",
             "f(URL.self, filePath: #filePath)",
+            "let url = make()(filePath: #filePath)",
         ]
         for line in passedOn {
             #expect(scanner.scan(line + "\n").pathMacros.isEmpty, "\(line)")
