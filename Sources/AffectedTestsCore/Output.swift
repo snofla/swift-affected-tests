@@ -143,9 +143,9 @@ extension Selection {
         }
     }
 
-    /// The warning of the test files that use `#filePath` or `#file` and that
-    /// no entry of the map names, up to ten of them, or nil when there are
-    /// none (row 83).
+    /// The warning of the test files that use `#filePath` or `#file`,
+    /// themselves or through another file, and that no entry of the map
+    /// names, up to ten of them, or nil when there are none (rows 83 and 91).
     var hiddenInputsLine: String? {
         guard let inputs = self.hiddenInputs, let first = inputs.first else {
             return nil
@@ -153,11 +153,13 @@ extension Selection {
         let map = "no entry of .affected-tests.json names"
         guard inputs.count > 1 else {
             let macros = first.macros.joined(separator: " and ")
-            return "Warning: \(first.file) uses \(macros), and \(map) it, so a change to a file it reads that way doesn't select it"
+            let through = first.through.map { " through \($0.joined(separator: ", "))" } ?? ""
+            return "Warning: \(first.file) uses \(macros)\(through), and \(map) it, so a change to a file it reads that way doesn't select it"
         }
         let shown = inputs.prefix(10).map(\.file).joined(separator: ", ")
         let more = inputs.count > 10 ? " and \(inputs.count - 10) more" : ""
-        return "Warning: \(inputs.count) test files use #filePath or #file, and \(map) them, so a change to a file they read that way doesn't select them: \(shown)\(more)"
+        let helpers = inputs.contains { $0.through != nil } ? ", themselves or through another file," : ","
+        return "Warning: \(inputs.count) test files use #filePath or #file\(helpers) and \(map) them, so a change to a file they read that way doesn't select them: \(shown)\(more)"
     }
 
     /// The warning that names in the map's `xcTestCases` match nothing, or

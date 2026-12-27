@@ -26,9 +26,12 @@ import Testing
         @Suite struct CoreTests {}
         @Test func free() {}
         """)
-        let declarations = TestDeclarations(topLevelTypes: ["CoreTests"], freeTestFunctions: ["free"], declaresTests: true)
+        let declarations = TokenScanner.testDeclarations(in: parsed)
         #expect(TokenScanner.imports(in: parsed) == ["Testing", "Core"])
-        #expect(TokenScanner.testDeclarations(in: parsed) == declarations)
+        #expect(declarations.topLevelTypes == ["CoreTests"])
+        #expect(declarations.freeTestFunctions == ["free"])
+        #expect(declarations.declaresTests)
+        #expect(declarations.declarations.map(\.names) == [["CoreTests"], ["free"]])
     }
 
     @Test func anAtSignAtTheEndNamesNoAttribute() {

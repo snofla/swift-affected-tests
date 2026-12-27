@@ -106,7 +106,7 @@ import Testing
             "Names in xcTestCases of .affected-tests.json that match no class or extension: 2",
             "  \"Missing*\"",
             "  \"UI?\"",
-            "Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names: 1",
+            "Test files with hidden inputs (#filePath or #file, themselves or through another file), which no entry of .affected-tests.json names: 1",
             "  Tests/ACoreTests/Golden.swift: #filePath, #file",
             "Check failed: 2 ambiguous dependencies, 2 paths that match no file, 2 xcTestCases names that match nothing.",
         ])

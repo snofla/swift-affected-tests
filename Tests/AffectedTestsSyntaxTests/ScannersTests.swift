@@ -96,6 +96,40 @@ import Testing
         }
     }
 
+    /// Each top-level declaration other files can reach by a name gives its
+    /// names, its own path macros and the names it uses: an extension its
+    /// members', and its type's when it declares an initializer (row 91).
+    @Test(arguments: Scanner.allCases)
+    func findsTheDeclarationsANameReaches(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import Foundation
+        infix operator <~>
+        public enum Files {
+            public static let data = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        }
+        extension Bundle {
+            static var fixtures: URL { Files.data }
+            #if DEBUG
+            class var debugFixtures: URL { Files.data }
+            #endif
+            init(fixture: String) { self.init(path: fixture)! }
+        }
+        extension String { func trimmed() -> String { self } }
+        func check(file: StaticString = #filePath) {}
+        let (left, right) = (1, 2)
+        let _ = #file
+        typealias Path = String
+        func <~> (a: Int, b: Int) -> Int { a }
+        """)
+        let declarations = facts.declarations
+        #expect(declarations.map(\.names) == [
+            ["Files"], ["fixtures", "debugFixtures", "Bundle"], ["trimmed"], ["check"], ["left", "right"], ["Path"],
+        ])
+        #expect(declarations.map(\.pathMacros) == [["#filePath"], [], [], [], [], []])
+        #expect(declarations[1].uses.isSuperset(of: ["Files", "data", "fixtures", "URL"]))
+        #expect(!declarations[2].uses.contains("Files"))
+    }
+
     /// A suite nested in a type, and an extension of it by its dotted name,
     /// give only the top-level type, whose alternative in the filter runs
     /// their tests (rows 51 and 52).
@@ -213,9 +247,12 @@ import Testing
         defer {
             directory.remove()
         }
-        let path = try directory.write("import Core\n@Test func checks() {}\n", to: "Checks.swift")
-        let expected = SourceFacts(imports: ["Core"], topLevelTypes: [], freeTestFunctions: ["checks"], declaresTests: true)
-        #expect(scanner.scan(fileAt: path) == expected)
+        let source = "import Core\n@Test func checks() {}\n"
+        let path = try directory.write(source, to: "Checks.swift")
+        let facts = scanner.scan(fileAt: path)
+        #expect(facts == scanner.scan(source))
+        #expect(facts?.imports == ["Core"])
+        #expect(facts?.freeTestFunctions == ["checks"])
     }
 
     // MARK: Where the token scanner once differed (row 27)

@@ -35,8 +35,78 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             declaresHelpers: Self.declaresHelpers(declarations, in: file),
             testCounts: Self.testCounts(in: declarations, of: file),
             xcTestTypes: file.types(Self.xcTestMethodCount(in:)),
-            pathMacros: Self.pathMacros(in: Syntax(source))
+            pathMacros: Self.pathMacros(in: Syntax(source)),
+            declarations: declarations.compactMap(Self.namedDeclaration)
         )
+    }
+
+    // MARK: Following names
+
+    /// `declaration`, as `TestDeclarations.declarations` says (row 91), or
+    /// nil for an import, an operator and a precedence group, or for one that
+    /// names nothing.
+    static func namedDeclaration(_ declaration: DeclSyntax) -> NamedDeclaration? {
+        let names = Self.declaredNames(declaration)
+        guard !names.isEmpty else {
+            return nil
+        }
+        let uses = Self.identifiers(in: Syntax(declaration))
+        return NamedDeclaration(names: names, pathMacros: Self.pathMacros(in: Syntax(declaration)), uses: Set(uses))
+    }
+
+    /// The names `declaration` declares, as `NamedDeclaration.names` says.
+    static func declaredNames(_ declaration: DeclSyntax) -> [String] {
+        guard let extended = declaration.as(ExtensionDeclSyntax.self) else {
+            return Self.memberNames(declaration)
+        }
+        let members = Self.members(of: extended.memberBlock.members)
+        let names = members.flatMap(Self.memberNames)
+        let type = Self.typeName(declaredBy: declaration).map { [$0] } ?? []
+        let initializes = members.contains { member in
+            member.is(InitializerDeclSyntax.self)
+        }
+        return Self.removingRepeats(names + (initializes ? type : []))
+    }
+
+    /// The identifiers under `node`, in source order.
+    static func identifiers(in node: Syntax) -> [String] {
+        node.tokens(viewMode: .sourceAccurate).filter { token in
+            if case .identifier = token.tokenKind {
+                return true
+            }
+            return false
+        }.map(\.text)
+    }
+
+    /// The members of a type's body, those in `#if` blocks included.
+    static func members(of list: MemberBlockItemListSyntax) -> [DeclSyntax] {
+        list.flatMap { item -> [DeclSyntax] in
+            guard let block = item.decl.as(IfConfigDeclSyntax.self) else {
+                return [item.decl]
+            }
+            return block.clauses.flatMap { clause -> [DeclSyntax] in
+                clause.elements?.as(MemberBlockItemListSyntax.self).map(Self.members(of:)) ?? []
+            }
+        }
+    }
+
+    /// The names a declaration that is no extension declares: a type's, a
+    /// function's, a type alias's, and the variables' of a `let` or `var`.
+    /// An operator's, a precedence group's and an operator function's name
+    /// is no identifier, and is left out, and so is `_`, which names
+    /// nothing.
+    static func memberNames(_ declaration: DeclSyntax) -> [String] {
+        if let named = declaration.asProtocol(NamedDeclSyntax.self) {
+            return Self.identifiers(in: Syntax(named.name)).filter { _ in
+                !declaration.is(PrecedenceGroupDeclSyntax.self)
+            }
+        }
+        if let variables = declaration.as(VariableDeclSyntax.self) {
+            return variables.bindings.flatMap { binding in
+                Self.identifiers(in: Syntax(binding.pattern))
+            }
+        }
+        return []
     }
 
     // MARK: Path macros

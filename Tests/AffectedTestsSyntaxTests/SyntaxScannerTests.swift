@@ -24,9 +24,12 @@ import Testing
         @Suite struct CoreTests {}
         @Test func free() {}
         """)
-        let declarations = TestDeclarations(topLevelTypes: ["CoreTests"], freeTestFunctions: ["free"], declaresTests: true)
+        let declarations = SyntaxScanner.testDeclarations(in: parsed)
         #expect(SyntaxScanner.imports(in: parsed) == ["Testing", "Core"])
-        #expect(SyntaxScanner.testDeclarations(in: parsed) == declarations)
+        #expect(declarations.topLevelTypes == ["CoreTests"])
+        #expect(declarations.freeTestFunctions == ["free"])
+        #expect(declarations.declaresTests)
+        #expect(declarations.declarations.map(\.names) == [["CoreTests"], ["free"]])
     }
 
     @Test func everyBranchOfAnIfBlockIsAtTheTopLevel() {
