@@ -200,14 +200,15 @@ whatever changed, with the test targets it runs whole.
   directly or not, and the test targets that run whole when a change reaches it,
   as [Warnings](#warnings) says;
 - the paths of [`.affected-tests.json`](map.md) that match no file git tracks,
-  which aren't checked outside git;
+  which aren't checked outside git, and the names of its `xcTestCases` that
+  match no class, superclass or extension of the test targets;
 - the test files that use `#filePath` or `#file` and that no entry of the map
   names.
 
-It exits with **4** when it finds an ambiguous dependency or a path that matches
-no file, and with 0 otherwise; the hidden inputs are listed, and fail nothing. A
-CI step fails on the pull request that brings one, rather than every run after
-it taking longer. On the sample of
+It exits with **4** when it finds an ambiguous dependency, or a path or a name
+of the map that matches nothing, and with 0 otherwise; the hidden inputs are
+listed, and fail nothing. A CI step fails on the pull request that brings one,
+rather than every run after it taking longer. On the sample of
 [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages), with
 a map whose path matches no file, and with the line of the tool's own package
 left out, which the sample depends on to run the plugin:
@@ -225,6 +226,7 @@ Ambiguous dependencies: 1
     test targets that run whole when a change reaches it: ACoreTests
 Paths of .affected-tests.json that match no file: 1
   "Fixtures/**"
+Names in xcTestCases of .affected-tests.json that match no class or extension: none
 Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names: 1
   Tests/ACoreTests/PlainTests.swift: #filePath
 Check failed: 1 ambiguous dependency, 1 path that matches no file.
@@ -232,8 +234,8 @@ Check failed: 1 ambiguous dependency, 1 path that matches no file.
 
 `--format json` gives the same as one object: `units`, `ambiguities`, each with
 its `target`, `candidates`, `reason`, `subgraph` and `testTargets`,
-`unmatchedPaths`, absent when they weren't checked, `hiddenInputs`, `source`,
-which names what read the project, and `passed`.
+`unmatchedPaths`, absent when they weren't checked, `unusedXCTestCases`,
+`hiddenInputs`, `source`, which names what read the project, and `passed`.
 
 `--check` takes `--package-path`, `--model`, `--scanner` and `--format json`. An
 option that only selecting uses, and `--format regex`, are an error (exit 1),

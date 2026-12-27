@@ -223,8 +223,8 @@ whole test target. `swift package affected-tests --help cases` lists the cases,
 and how to narrow each, as [Documentation/cases.md](Documentation/cases.md)
 does. `swift package affected-tests --check` lists, whatever changed, what
 makes a selection run more or miss tests: each dependency the tool can't tell
-for sure, with the test targets it runs whole, and each path of the map that
-matches no file.
+for sure, with the test targets it runs whole, and each path or `xcTestCases`
+name of the map that matches nothing.
 
 **A test failed that wasn't selected.** Most often the test reads a file that no
 target holds, or runs a program of your package, and no import shows that. Map
