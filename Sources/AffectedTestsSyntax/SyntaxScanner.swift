@@ -63,7 +63,8 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     }
 
     /// True when `macro` only passes a source location on: as a parameter's
-    /// default value, or as an argument labelled `file` or `filePath`.
+    /// default value, or as an argument labelled `file` or `filePath`; not
+    /// as `filePath:` in a call that makes a URL (row 90).
     static func passesSourceLocationOn(_ macro: MacroExpansionExprSyntax) -> Bool {
         if let initializer = macro.parent?.as(InitializerClauseSyntax.self) {
             return initializer.parent?.is(FunctionParameterSyntax.self) == true
@@ -72,7 +73,32 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         guard let argument = macro.parent?.as(LabeledExprSyntax.self), let label = argument.label?.text else {
             return false
         }
-        return ["file", "filePath"].contains(label)
+        let call = argument.parent?.parent?.as(FunctionCallExprSyntax.self)
+        let makesURL = label == "filePath" && call.map(Self.makesURL) == true
+        return ["file", "filePath"].contains(label) && !makesURL
+    }
+
+    /// True when `call` makes a URL, whose argument `filePath:` is a path to
+    /// read from (row 90): `URL(…)`, also as `Foundation.URL(…)`,
+    /// `URL.init(…)`, or `.init(…)` where the type is inferred. `.init(…)` of
+    /// any other type, as `FilePath.init(…)`, isn't.
+    static func makesURL(_ call: FunctionCallExprSyntax) -> Bool {
+        Self.namesURL(call.calledExpression)
+    }
+
+    /// True when `expression` names the type `URL`, `Foundation.URL`, its
+    /// initializer, or an initializer whose type is inferred.
+    static func namesURL(_ expression: ExprSyntax) -> Bool {
+        if let reference = expression.as(DeclReferenceExprSyntax.self) {
+            return reference.baseName.text == "URL"
+        }
+        guard let member = expression.as(MemberAccessExprSyntax.self) else {
+            return false
+        }
+        guard member.declName.baseName.text == "init" else {
+            return member.declName.baseName.text == "URL"
+        }
+        return member.base.map(Self.namesURL) ?? true
     }
 
     // MARK: Counting tests

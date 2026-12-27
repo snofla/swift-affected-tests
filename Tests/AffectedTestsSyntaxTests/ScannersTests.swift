@@ -69,6 +69,33 @@ import Testing
         #expect(scanner.scan("let path = \"\\(#file)\"\n").pathMacros == ["#file"])
     }
 
+    /// `#filePath` as the argument `filePath:` of a call that makes a URL
+    /// counts, since the test reads beside itself; in any other call it
+    /// passes a source location on (row 90).
+    @Test(arguments: Scanner.allCases)
+    func aURLMadeFromTheFilesPathCounts(scanner: Scanner) {
+        let counted = [
+            "let url = URL(filePath: #filePath)",
+            "let url = URL.init(filePath: #filePath).deletingLastPathComponent()",
+            "let url: URL = .init(filePath: #filePath)",
+            "let url = Foundation.URL(filePath: #file, directoryHint: .notDirectory)",
+            "let url = Foundation.URL.init(filePath: #filePath)",
+        ]
+        for line in counted {
+            #expect(scanner.scan(line + "\n").pathMacros.count == 1, "\(line)")
+        }
+        let passedOn = [
+            "check(filePath: #filePath)",
+            "let path = FilePath.init(filePath: #filePath)",
+            "let url = URL(fileURLWithPath: \"x\", file: #file)",
+            "let url = URL(filePath: x, more: f(filePath: #filePath))",
+            "f(URL.self, filePath: #filePath)",
+        ]
+        for line in passedOn {
+            #expect(scanner.scan(line + "\n").pathMacros.isEmpty, "\(line)")
+        }
+    }
+
     /// A suite nested in a type, and an extension of it by its dotted name,
     /// give only the top-level type, whose alternative in the filter runs
     /// their tests (rows 51 and 52).

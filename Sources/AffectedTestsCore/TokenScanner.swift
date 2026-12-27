@@ -137,21 +137,25 @@ public struct TokenScanner: SourceScanning, Sendable {
     /// The macros among `tokens` that give the file's own path, as
     /// `TestDeclarations.pathMacros` says: `#filePath` and `#file`, but for
     /// one in parentheses after `=`, a parameter's default value, or after
-    /// the label `file:` or `filePath:` (row 83).
+    /// the label `file:` or `filePath:` (row 83). After `filePath:` in a call
+    /// that makes a URL, `URL(filePath: #filePath)`, it counts (row 90).
     static func pathMacros(inTokens tokens: [String]) -> [String] {
-        var open: [String] = []
+        var open: [Int] = []
         var macros: [String] = []
         for index in tokens.indices {
             let token = tokens[index]
             switch token {
             case "(", "[", "{":
-                open.append(token)
+                open.append(index)
             case ")", "]", "}":
                 _ = open.popLast()
             case "#" where ["filePath", "file"].contains(Self.token(at: index + 1, in: tokens)):
                 let previous = Self.token(at: index - 1, in: tokens)
                 let label = Self.token(at: index - 2, in: tokens)
-                let passedOn = open.last == "(" && (previous == "=" || (previous == ":" && ["file", "filePath"].contains(label)))
+                let parenthesis = open.last.flatMap { tokens[$0] == "(" ? $0 : nil }
+                let labelled = previous == ":" && ["file", "filePath"].contains(label)
+                let makesURL = label == "filePath" && parenthesis.map { Self.makesURL(callAt: $0, in: tokens) } == true
+                let passedOn = parenthesis != nil && (previous == "=" || (labelled && !makesURL))
                 let macro = "#" + Self.token(at: index + 1, in: tokens)
                 if !passedOn, !macros.contains(macro) {
                     macros.append(macro)
@@ -161,6 +165,20 @@ public struct TokenScanner: SourceScanning, Sendable {
             }
         }
         return macros
+    }
+
+    /// True when the `(` at `index` opens a call that makes a URL, whose
+    /// argument `filePath:` is a path to read from (row 90): `URL(…)`, also
+    /// as `Foundation.URL(…)`, `URL.init(…)`, or `.init(…)` where the type
+    /// is inferred. `.init(…)` after any other name, as `FilePath.init(…)`,
+    /// isn't.
+    static func makesURL(callAt index: Int, in tokens: [String]) -> Bool {
+        let callee = Self.token(at: index - 1, in: tokens)
+        guard callee == "init", Self.token(at: index - 2, in: tokens) == "." else {
+            return callee == "URL"
+        }
+        let type = Self.token(at: index - 3, in: tokens)
+        return type == "URL" || !Self.isIdentifier(type)
     }
 
     /// True when the `func` at `index` declares a method that XCTest would
