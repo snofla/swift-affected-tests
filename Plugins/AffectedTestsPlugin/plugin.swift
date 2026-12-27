@@ -31,12 +31,13 @@ struct AffectedTestsPlugin: CommandPlugin {
         switch process.terminationStatus {
         case 0:
             Self.pass(errors: errorText)
-        case 3:
-            // `--format regex` found nothing to run.
+        case 3, 4:
+            // `--format regex` found nothing to run, or `--check` found a
+            // problem, which its output lists (row 89).
             // - SwiftPM exits with 1 for any plugin that fails, whatever its
             //   status, so only this error's message tells it from an error.
             Self.pass(errors: errorText)
-            throw ExitCode(3)
+            throw ExitCode(process.terminationStatus)
         case let status:
             Self.report(errors: errorText)
             throw ExitCode(status)

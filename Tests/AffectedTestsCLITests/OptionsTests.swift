@@ -136,6 +136,44 @@ import Testing
         #expect(error?.description == "--run-all-on-unowned and --ignore-unowned can't be given together")
     }
 
+    /// --check takes the options that say which project to read, how, and
+    /// in which format to write (row 89).
+    @Test func checkIsReadWithTheOptionsItTakes() throws {
+        let arguments = BuiltIn.scannerArguments + ["--check", "--package-path", "/pkg", "--model", "model.json", "--format", "json"]
+        guard case .run(let options) = try Options.parse(arguments) else {
+            Issue.record("--check didn't parse as a run")
+            return
+        }
+        #expect(options.check)
+        #expect(options.modelPath == "model.json")
+        #expect(options.format == "json")
+        guard case .run(let selecting) = try Options.parse(BuiltIn.scannerArguments) else {
+            Issue.record("no arguments didn't parse as a run")
+            return
+        }
+        #expect(!selecting.check)
+    }
+
+    /// --check refuses an option that only selecting uses, naming the first
+    /// one given, rather than ignore it.
+    @Test(arguments: [
+        ["--base", "origin/main"], ["--include-uncommitted"], ["--changed-files", "-"], ["--run-all-on-unowned"],
+        ["--ignore-unowned"], ["--explain"], ["--timings", "t.xml"],
+    ])
+    func checkRefusesTheOptionsOfSelecting(_ selecting: [String]) {
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse(BuiltIn.scannerArguments + selecting + ["--check", "--explain"])
+        }
+        #expect(error?.description == "--check reads no change and selects nothing, so \(selecting[0]) can't be given with it")
+    }
+
+    @Test func checkRefusesTheRegexFormat() {
+        let error = #expect(throws: CommandError.self) {
+            try Options.parse(BuiltIn.scannerArguments + ["--format", "regex", "--check"])
+        }
+        #expect(error?.description == "--check prints text, or JSON with --format json, so --format regex can't be given with it")
+    }
+
     @Test func anOptionWithoutItsValueIsAnError() {
         let error = #expect(throws: CommandError.self) {
             try Options.parse(["--base"])

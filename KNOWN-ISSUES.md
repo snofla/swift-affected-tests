@@ -105,6 +105,10 @@ finds why: the Maintainer's decision on 2026-12-27 (row 88). Renaming one of the
 using the plugin, ends it. A target name that two packages have, which module aliases allow, is
 treated the same way, with a warning that names the target.
 
+`affected-tests --check` lists the ambiguity, whatever changed, with its subgraph, `ACore`, and
+the test target it runs whole, `ACoreTests`, and exits with 4; through the plugin it lists none
+(row 89).
+
 Measured with Swift 6.2 on Linux: SwiftPM builds this package, whether `ACore` uses B's product
 alone or both, and `describe` gives `["Shared"]` for it; the table is what the tool and the plugin
 selected for each change, with `--explain`.

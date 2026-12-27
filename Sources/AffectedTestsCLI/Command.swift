@@ -9,7 +9,7 @@ import AffectedTestsSyntax
 public enum Command {
     /// Runs the command with `arguments`, the program's name left out, and
     /// returns its exit status: 0 for success, 1 for an error, 3 when
-    /// `--format regex` has nothing to run.
+    /// `--format regex` has nothing to run, 4 when `--check` finds a problem.
     public static func run(_ arguments: [String], console: Console) -> Int32 {
         do {
             switch try Options.parse(arguments) {
@@ -28,10 +28,14 @@ public enum Command {
         }
     }
 
-    /// Selects the tests for `options` and writes them.
+    /// Selects the tests for `options` and writes them, or checks the
+    /// project with `--check`.
     static func run(_ options: Options, console: Console) throws -> Int32 {
         let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
         let project = try Self.loadProject(options, packagePath: packagePath)
+        guard !options.check else {
+            return try Self.check(options, project: project, console: console)
+        }
         for projectWarning in Self.warnings(about: project) {
             console.writeError(projectWarning)
         }
@@ -56,6 +60,37 @@ public enum Command {
         // Exits with 3 when `--format regex` has nothing to run, so a script
         // can tell "nothing" from "everything", which both print nothing.
         return options.format == "regex" && selection.runsNothing ? 3 : 0
+    }
+
+    /// Checks the project and writes what it found, as JSON with `--format
+    /// json` and as text otherwise; returns 4 when it found a problem (row
+    /// 89). The warnings of every run are left out: the output lists them.
+    static func check(_ options: Options, project: Project.Model, console: Console) throws -> Int32 {
+        let testMap = try TestMap.load(for: project.root, boundary: Self.base(ofChangedFiles: project.root))
+        let checker = Self.checker(options, project: project, testMap: testMap)
+        let check = checker.check(source: Self.source(options))
+        let checked = Self.trackedFiles(project.root, testMap: testMap).map { top, files in
+            checker.checkingPaths(check, trackedFiles: files, in: top)
+        } ?? check
+        console.write(options.format == "json" ? try checked.json() : checked.text)
+        return checked.passed ? 0 : 4
+    }
+
+    /// What read the project, as `--check` names it.
+    static func source(_ options: Options) -> String {
+        options.modelPath.map { path in
+            "the model in \(path)"
+        } ?? "swift package describe"
+    }
+
+    /// A selector for the check, with the scanner `--scanner` names.
+    static func checker(_ options: Options, project: Project.Model, testMap: TestMap) -> AffectedTestsCore.Selector {
+        #if SyntaxScanner
+        guard options.scanner == "token" else {
+            return Selector(project: project, options: .init(testMap: testMap), scanner: SyntaxScanner.self)
+        }
+        #endif
+        return Selector(project: project, options: .init(testMap: testMap), scanner: TokenScanner.self)
     }
 
     /// The project: from `--model` when given, otherwise from the reader
