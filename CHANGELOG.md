@@ -11,6 +11,54 @@ Where a section names the README, a row, a pull request or a file, it means
 swift-affected-tests'; swift-affected-tests-plugin keeps a copy of this file,
 taken from each release, and its versions are the tool's.
 
+## 0.5.0
+
+A project of several packages, and a check of what the tool can't read for
+sure. A minor version, since a change selects differently: a change in a
+package that the package depends on by path selects the tests it affects,
+where 0.4.1 ran every test for one inside the package's folder and ignored
+one outside it. The libraries' API breaks: `PackageModel` gives way to the
+`Project` namespace, and `SelectorOptions` to `Selector.Options`. The command
+gains an option and an exit code, and the JSON a format of its own for it.
+
+- A package's local path dependencies, `.package(path:)`, directly or not,
+  are followed: a changed file in one maps to its target, the targets that
+  depend on it across packages are affected, and the root's test files that
+  import any of them are selected. A change to such a package's
+  `Package.swift` runs every test, as the package's own does. Its files that
+  no target owns, its tests included, are ignored with a warning unless the
+  map names them, also for a package inside the root's folder. The tool
+  reads each package with `swift package describe`; the plugin writes them
+  into its model, as `units`, and a model file without them still reads
+  (row 88).
+- Where the tool can't tell a dependency's target for sure, a product name
+  that two local packages have or a target name that two packages have, a
+  change that reaches it runs whole every test target that depends on the
+  ambiguous target, and the tool warns of it on every run. Through the
+  plugin, which knows each product's package, a product name is never
+  ambiguous. `KNOWN-ISSUES.md` shows the case (row 88).
+- `--check` reads the project and selects nothing: its units, each
+  ambiguous dependency with the test targets it runs whole, the paths and
+  `xcTestCases` names of `.affected-tests.json` that match nothing, and the
+  test files with hidden inputs, as text or with `--format json`. It exits
+  with 4 when it finds an ambiguity, or a path or name that matches
+  nothing; the hidden inputs fail nothing. It refuses the options that only
+  selecting uses. Through the plugin, SwiftPM exits with 1 and names the 4
+  (row 89).
+- AffectedTestsCore: the project is `Project.Model`, of `Project.Unit`s with
+  their `Project.Target`s, read by a `Project.Reader` such as
+  `Project.SwiftPackageReader`, with `Project.Ambiguity`; `Selector` is no
+  longer generic, takes its scanner in its initializer and its options as
+  `Selector.Options`; `TestMap` takes the unit it belongs to; and `Check` is
+  new, with `Selector.check(source:)` and
+  `Selector.checkingPaths(_:trackedFiles:in:)`. `Documentation/project.md`
+  describes the model.
+- The README is written for the tool's users, as swift-affected-tests-plugin's
+  is, and its reference moved into `Documentation/usage.md`,
+  `selection.md`, `installing.md` and `development.md` (row 86).
+  swift-affected-tests-plugin's README has a section on
+  `.affected-tests.json` (row 80).
+
 ## 0.4.1
 
 A patch: an explanation that runs every test no longer calls a file
