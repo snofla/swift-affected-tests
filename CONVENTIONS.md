@@ -35,6 +35,7 @@ finds what breaks a rule, where one can; run it from the repository root.
 - [Types](#types)
   - [A type lays out its members in groups](#a-type-lays-out-its-members-in-groups)
   - [A stored property is a `let`, set by an initializer the type writes out](#a-stored-property-is-a-let-set-by-an-initializer-the-type-writes-out)
+  - [`Selector` is written in full where a type is named, outside its module](#selector-is-written-in-full-where-a-type-is-named-outside-its-module)
 - [Comments](#comments)
   - [A comment says what the code does first](#a-comment-says-what-the-code-does-first)
 - [Members and `self`](#members-and-self)
@@ -472,6 +473,43 @@ mutating func runAll(because reason: String) {
 `grep -rnE '^\s*(public |private |fileprivate |internal |static )*var \w+: [^{=]+$' Sources Plugins Tests`
 finds no stored `var` declared without a value; one declared with a value, as
 `var x = 0`, is told from a local variable by reading.
+
+### `Selector` is written in full where a type is named, outside its module
+
+Outside `AffectedTestsCore`, a type annotation, a return type, a generic
+argument or an array's element type names the selector as
+`AffectedTestsCore.Selector`, and its nested types as
+`AffectedTestsCore.Selector.Options`. A call, `Selector(…)`, may stay short.
+Inside `AffectedTestsCore` the module's own `Selector` is meant, and nothing
+needs the module's name.
+
+**Why:** on macOS, Foundation brings in Objective-C's `Selector` type, so a
+bare `Selector` where a type is named is ambiguous in a file that imports both
+Foundation and `AffectedTestsCore`. Linux has no such type, so a build there
+passes, and only the macOS build fails: #117's did, with "'Selector' is
+ambiguous for type lookup in this context". A call still resolves on macOS, by
+its labels.
+
+```swift
+// Example: `Command.checker`, after #117's fix
+static func checker(_ options: Options, project: Project.Model, testMap: TestMap) -> AffectedTestsCore.Selector {
+    // …
+    return Selector(project: project, options: .init(testMap: testMap), scanner: TokenScanner.self)
+}
+
+// Counter-example: the same, as #117 first pushed it
+static func checker(_ options: Options, project: Project.Model, testMap: TestMap) -> Selector {
+    // …
+}
+```
+
+**Check:** prints each bare `Selector` named as a type outside its module, and
+nothing when every one is written in full. It needs a `grep` with `-P`, such
+as GNU grep, as on Linux:
+
+```sh
+grep -rnP '(->|:|<|\[)\s*Selector\b(?!\()' Sources Tests Plugins --include=*.swift | grep -v '^Sources/AffectedTestsCore/'
+```
 
 ## Comments
 
