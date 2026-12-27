@@ -503,12 +503,13 @@ static func checker(_ options: Options, project: Project.Model, testMap: TestMap
 }
 ```
 
-**Check:** prints each bare `Selector` named as a type outside its module, and
-nothing when every one is written in full. It needs a `grep` with `-P`, such
-as GNU grep, as on Linux:
+**Check:** `Scripts/check-selector-type.sh` lists each bare `Selector` named as
+a type outside its module, and exits 1 when there is one; CI's Linux job runs
+it before the build. It needs a `grep` with `-P`, such as GNU grep, as on
+Linux, and exits 2 without one:
 
 ```sh
-grep -rnP '(->|:|<|\[)\s*Selector\b(?!\()' Sources Tests Plugins --include=*.swift | grep -v '^Sources/AffectedTestsCore/'
+Scripts/check-selector-type.sh
 ```
 
 ## Comments

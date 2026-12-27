@@ -192,6 +192,8 @@ runs yet, which is where a new test starts. `--help` says the rest.
 - **Continuous integration** runs the same checks on GitHub.
   `.github/workflows/linux.yml` runs on every push, as `Linux (push)`, and on
   every pull request, as `Linux`, in the `swift:6.2` image:
+  `Scripts/check-selector-type.sh`, which catches a bare `Selector` type that
+  only the macOS build would fail on, as CONVENTIONS.md says,
   `swift build -Xswiftc -warnings-as-errors`, `Scripts/coverage.sh`, both
   again with `--disable-default-traits`, and
   `python3 Docs/check-rows.py --base origin/main` (a checkout has main only
