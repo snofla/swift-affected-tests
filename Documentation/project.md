@@ -1,0 +1,257 @@
+# The project model
+
+How test selection sees the code it selects tests for: a project made of
+units, each with its own targets. This is for a reader of the source, and for
+a Swift program that uses `AffectedTestsCore` itself. The file that `--model`
+reads holds the same model, as [model.md](model.md) shows.
+
+The types are in the namespace `Project`, an enum without cases, in
+`Sources/AffectedTestsCore/Project.swift` and
+`Sources/AffectedTestsCore/SwiftPackageReader.swift`. They came with row 88,
+which follows a change into the packages that a package depends on by path.
+
+## What a unit is
+
+A **unit** is a part of a project that has a description of its own. It is the
+smallest thing that the selection asks "which of your files describe you, and
+which did your build write?". A Swift package is one: its `Package.swift`
+describes it, `.build/` holds what its build wrote, and its targets are what
+it builds.
+
+A unit has four things:
+
+- **a folder**, which holds its description and, usually, its files;
+- **a description**, the files that define its targets, such as `Package.swift`.
+  A change there can change any of its targets, so it runs every test;
+- **build output**, the files that its build writes, which never count as a
+  change;
+- **targets**, the modules it builds, each with its files and the targets it
+  depends on, in its own unit or in another.
+
+So a unit sits between the other two levels:
+
+```text
+Project.Model    one selection: which tests to run for a change
+  └── Unit       one description: a package, later an Xcode project (row 87)
+        └── Target   one module: its files and what it depends on
+```
+
+- **A target belongs to one unit**, and depends on targets of any unit. Those
+  dependencies are what joins the units into one graph, which a change is
+  followed through.
+- **A project has one root unit**, whose tests are selected and run, and the
+  units the root depends on. The project is the root's view: read from B, the
+  same folders give a project whose root is B, with only C as a unit.
+- **A unit doesn't contain units.** Two units' folders can nest, as
+  `Vendor/D` sits inside `A` below, but each file belongs to the deepest unit
+  whose folder holds it, and the units stay side by side in the model.
+- **What a kind of unit means for its files is the unit's business**, not the
+  selector's. The selector asks each unit `isDescription(_:)` and
+  `isBuildOutput(_:)`, so a new kind of unit brings its own answers, and the
+  selection doesn't change.
+
+## How it relates to other project models
+
+Other build systems split a project in a similar way. The unit is the level
+that has its own description file, and the model is the set of units one
+build sees:
+
+| | `Project.Model` | `Project.Unit` | `Project.Target` |
+|---|---|---|---|
+| **SwiftPM** | the root package and its package graph | a package: `Package.swift` | a target |
+| **Xcode** (row 87, not yet) | a workspace, or a project alone | a project: `project.pbxproj`, and a package the workspace holds | a target |
+| **Cargo** | a workspace | a package: `Cargo.toml` | a crate target: lib, bin, test |
+| **Gradle** | a build | a project: `build.gradle` | a source set |
+
+The comparison is a guide, not a promise. Only SwiftPM is read today.
+
+- **SwiftPM's products are not in the model.** A product is a name that other
+  packages depend on, and it stands for some of its package's targets. The
+  readers resolve it to those targets, so a dependency always names a target.
+- **SwiftPM's package graph also holds packages fetched from a URL.** They are
+  not units. Their files are not in the checkout, so no change can be in them;
+  a change of version shows in `Package.resolved`, which runs every test.
+- **An Xcode workspace** would be the closest thing to a whole
+  `Project.Model`: it holds projects, and packages by path, side by side. A
+  project's schemes and test plans would be part of its description, since they
+  decide which tests run.
+- **Bazel and Buck** model targets, and the files of each, in the build
+  itself. They can already answer which tests a change affects, with a query
+  over the graph, so they are not a kind of unit here.
+
+## The types
+
+```text
+Project.Model                the units of a project
+├── root: Project.Unit       the unit whose tests are selected
+└── units: [Project.Unit]    the units it depends on, directly or not, each once
+
+Project.Unit                 a part with its own description and its own targets
+├── kind: Unit.Kind          what describes it: so far only .package
+├── name                     its name; its folder's when not given
+├── directory                the folder that holds its description
+└── targets: [Project.Target]
+
+Project.Target               a module, its files, and what it depends on
+├── name, moduleName         as Package.swift writes it; as an import spells it
+├── kind: Target.Kind        library, executable, test, macro, plugin, snippet or other
+├── directory, sources       absolute paths
+├── dependencies             names of the targets it depends on, in any unit
+└── isInDynamicLibrary       true when a dynamic library product holds it
+
+Project.Reader               reads a project from its root's folder
+└── Project.SwiftPackageReader   the reader for a Swift package
+
+Project.ModelFileError       a file that --model names holds no project
+```
+
+**`Project.Model`** is a root and the units it depends on. Only the root's
+tests are selected. The other units' targets join the graph that a change is
+followed through, and their tests are not run: a build of the root doesn't
+build them. `target(named:)` and `allTargets` look across every unit, the
+root's targets first. `unit(containing:)` gives the unit other than the root
+whose folder holds a file, the deepest one when one unit's folder is inside
+another's, as `Vendor/D` is inside `A` in the example below.
+
+**`Project.Unit`** knows what its kind means for its files:
+
+| Asked | `.package` answers |
+|---|---|
+| `isDescription(_:)`: does this file describe the unit, so that its change can change any target? | `Package.swift`, or a versioned manifest such as `Package@swift-6.0.swift`, in the unit's folder |
+| `isBuildOutput(_:)`: did a build of the unit write this file? | anything in its `.build/` or `.swiftpm/` |
+| `contains(_:)`: is the file in the unit's folder? | the same for every kind |
+
+A unit other than the root has no test targets: SwiftPM lists none for a
+dependency, and the reader leaves them out.
+
+**`Project.Target`** is a target as the selection needs it. Its
+`dependencies` are target names: those in its own unit, and, for a product it
+uses from another unit, the product's targets. Names are enough to tell targets
+apart, since SwiftPM requires a target's name to be unique among all the
+packages of a build. `runsOnItsOwn` is true for an executable target or one in
+a dynamic library: a test can run such code without importing it (row 54).
+
+**`Project.Reader`** is a protocol with one method, `project(at:)`, which
+reads the project whose root is in a folder. There is a reader for each kind
+of root.
+
+## Where a project comes from
+
+There are three ways, and all three give the same project for the same
+package.
+
+1. **`Project.SwiftPackageReader`**, which the command uses by default. It runs
+   `swift package describe --type json` in the root's folder, then in the
+   folder of each package that the output lists as a `fileSystem` dependency,
+   breadth first, and each folder once. `describe` reads only the manifest:
+   offline, with no side effects, in about 0.3 s per package. It names a
+   product dependency only by the product's name, so the reader looks the name
+   up among the local packages' products, and a target depends on the
+   product's targets. A package fetched from a URL is not described, and its
+   products name no targets, as before row 88.
+2. **The plugin**, which builds the project from SwiftPM's own context.
+   `context.package.dependencies` lists the local packages, transitively, with
+   their targets and files. It writes the project to a file and passes it to the
+   tool with `--model`.
+3. **`--model <file>`**, which reads the file, in the format that the plugin
+   writes, or as `describe`'s output for a package alone. The file's format is
+   in [model.md](model.md), and `Project.Model` is `Codable` in that format.
+
+## How the selector uses it
+
+`Selector(project:options:scanner:readFile:)` takes a `Project.Model`. For each
+changed file, in this order:
+
+1. **Build output** of any unit is left out.
+2. **A file that runs everything** does so. That is the root's description,
+   `Package.resolved`, the map `.affected-tests.json`, and the description of
+   any other unit, named by its path from the root, such as
+   `Run all tests: ../B/Package.swift changed.`
+3. **The owning target** is looked up in every unit: the target that lists the
+   file as a source, or else the one with the deepest folder that holds it.
+4. **A file that no target owns** goes to the tests that the map maps it to,
+   when the map names it, or is left out when the map's `unaffectedPaths` names
+   it. Otherwise:
+   - in the root's own folder, outside every other unit's, it runs everything,
+     unless `--ignore-unowned` is given, since a test may read it;
+   - in another unit's folder, it is ignored, with a warning: no test of the
+     root can see it. That includes the other unit's own tests and README.
+
+The changed source targets, and every target that depends on them, through any
+unit, are the affected targets. The root's tests that import an affected module
+are selected, as for a package alone.
+
+## An example
+
+```text
+app/Packages/
+├── A/              the root: ACore, ACoreTests, AOther, AOtherTests
+│   └── Vendor/D/   a local package inside A's folder: DLib
+├── B/              BLib, which uses C's product
+└── C/              CLib
+```
+
+A depends on `../B` and `Vendor/D`, and B depends on `../C`. Read from A, the
+project's root is A, and its units are B, D and C, without their tests. Run on
+Linux with Swift 6.2, through the tool and through the plugin:
+
+| Changed | Selected |
+|---|---|
+| `../C/Sources/CLib/C.swift` | `ACoreTests`, since `CLib` changed, and `BLib` and `ACore` depend on it |
+| `Vendor/D/Sources/DLib/D.swift` | `AOtherTests` alone |
+| `../B/Package.swift` | every test: `../B/Package.swift changed.` |
+| `../B/Tests/BTests/BTests.swift` | no test, and the file is ignored: `Ignored (no target)` |
+
+## From Swift
+
+```swift
+import AffectedTestsCore
+
+let project = try Project.SwiftPackageReader().project(at: "/repo/app/Packages/A")
+let selector = Selector(project: project)
+let selection = selector.select(changedFiles: ["/repo/app/Packages/C/Sources/CLib/C.swift"])
+```
+
+A project can also be made by hand, as the tests do:
+
+```swift
+let core = Project.Target(
+    name: "Core",
+    moduleName: "Core",
+    kind: .library,
+    directory: "/pkg/Sources/Core",
+    sources: ["/pkg/Sources/Core/Core.swift"],
+    dependencies: []
+)
+let project = Project.Model(root: Project.Unit(directory: "/pkg", targets: [core]))
+```
+
+`Selector` uses `TokenScanner` unless the `scanner:` argument names another,
+such as `SyntaxScanner` from `AffectedTestsSyntax`. On macOS, Foundation also
+has a type named `Selector`, from Objective-C. In a file that imports
+Foundation, name the type in full in a type position:
+`AffectedTestsCore.Selector`.
+
+## A new kind of unit
+
+Row 87 would add an Xcode project's own test targets. In the model that is:
+
+- a case of `Project.Unit.Kind`, with its answers to `isDescription(_:)` (for
+  an Xcode project, `project.pbxproj`, its schemes and test plans) and to
+  `isBuildOutput(_:)`;
+- a reader, such as a `Project.XcodeProjectReader`, for a root of that kind;
+- for a root of that kind, an output for the runner that runs its tests, such
+  as `xcodebuild -only-testing:`.
+
+The selection between the files and the tests stays as it is: it asks each
+unit, and never names a kind's files itself.
+
+## What it assumes
+
+- **A target's name is unique across the project.** SwiftPM requires that, but
+  a module alias lets two packages have targets of the same name. That was not
+  tried.
+- **A product name that two local packages both have** makes a target depend on
+  the targets of both. `describe` gives a product dependency by its name alone.
+- **A local package's file that no target owns is ignored, with a warning.** It
+  does not run every test, as a file of the root's does.

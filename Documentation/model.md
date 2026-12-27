@@ -2,6 +2,9 @@
 
 `affected-tests --help model` prints this: the formats of the file `--model` reads. Through the plugin, `swift package affected-tests --help model` prints the same. A test keeps this copy equal to what the tool prints.
 
+What the model means, the units and their targets, and how the selection uses
+them, is in [project.md](project.md).
+
 ```text
 THE MODEL: --model <file>
 
