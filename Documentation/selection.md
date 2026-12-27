@@ -162,9 +162,12 @@ same text.
   allow.
 - **A test that reads a file by a relative path** isn't pointed out. `swift
   test` runs the tests in the package's folder, so `String(contentsOfFile:
-  "data/answer.txt")` reads a file there with no `#filePath`, and a change to it
-  selects nothing for the test unless the map names it. Run every test with the
-  data files taken away after the build to find such tests, as
+  "data/answer.txt")` reads a file there with no `#filePath`. By default a
+  change to such a file still runs the test, since a file in the package that
+  no target owns runs everything, and one in a test target's folder runs that
+  target whole; with `--ignore-unowned`, `unaffectedPaths`, or an entry that
+  maps the file to other tests, it doesn't. Run every test with the data files
+  taken away after the build to find such tests, as
   [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-test-that-reads-a-file-by-a-relative-path)
   shows (row 92).
 - **SwiftPM only.** Xcode projects and workspaces are not supported in this

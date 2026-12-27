@@ -115,11 +115,24 @@ selected for each change, with `--explain`.
 
 ### A test that reads a file by a relative path
 
-`swift test` runs the tests in the package's folder, so a test can read a file there by a relative
-path, with no `#filePath` or `#file`. The check for hidden inputs looks for those two macros only,
-in a test file or in a declaration it uses through another file (rows 83, 90 and 91), so such a
-test isn't reported, and a change to the file it reads selects nothing for it unless
-`.affected-tests.json` names it.
+`swift test` runs the tests in the package's folder, so a test can read a fixture there by a
+relative path, with no `#filePath` or `#file`, and the test works. The check for hidden inputs looks
+for those two macros only, in a test file or in a declaration it uses through another file (rows
+83, 90 and 91), so such a test isn't reported. By default that costs nothing in safety: a changed
+fixture in the package's folder that no target owns runs every test, and one in a test target's
+folder runs that target whole. The test is left out where a change to the fixture runs less than
+that, and the report would have told you to name it:
+
+| A change to `data/answer.txt`, which `RelativeTests` reads | Selected |
+|---|---|
+| By default, with `{}` as the map | every test, 4 of 4 |
+| In the test target's folder instead, `Tests/KitTests/Fixtures/` | the whole test target |
+| With `--ignore-unowned` | nothing, with a warning |
+| With an entry that maps `data/**` to `OlderTests.swift` alone | `older()`, 1 of 4 |
+| With `data/**` in `unaffectedPaths` | nothing |
+
+A fixture outside the package's folder is ignored with a warning unless the map maps it, and one in
+another target's folder selects what that target's change selects; neither reaches such a test.
 
 ```swift
 // Tests/KitTests/RelativeTests.swift: not reported
@@ -142,4 +155,6 @@ mv /tmp/data-away data
 Measured with Swift 6.2 on Linux, on a package with `data/answer.txt` and four tests that read it:
 through `URL(fileURLWithPath: #filePath)`, `URL(filePath: #filePath)`, a helper of a support target,
 and the relative path above. `affected-tests --check` reports the first three, with either
-scanner; with `data/` taken away after the build, all four fail.
+scanner; with `data/` taken away after the build, all four fail. The table is what
+`affected-tests --explain --include-uncommitted` selected with `data/answer.txt` changed, and with
+the fixture moved into the test target's folder and changed there.
