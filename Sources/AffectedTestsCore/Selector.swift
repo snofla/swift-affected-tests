@@ -434,7 +434,8 @@ public struct Selector: Sendable {
     /// What `--check` finds in the project, whatever changed, with
     /// `source`, what read it (row 89): its units, each dependency that
     /// can't be told for sure, with its subgraph and the test targets that
-    /// run whole when a change reaches it, and the test files with hidden
+    /// run whole when a change reaches it, the names of the map's
+    /// `xcTestCases` that match no test type, and the test files with hidden
     /// inputs. The map's paths are left unchecked, as nil, unless the map
     /// has none: `checkingPaths(_:trackedFiles:in:)` checks them.
     public func check(source: String) -> Check {
@@ -468,6 +469,7 @@ public struct Selector: Sendable {
             units: units,
             ambiguities: ambiguities,
             unmatchedPaths: self.options.testMap.hasPaths ? nil : [],
+            unusedXCTestCases: self.unusedXCTestCases(in: files.flatMap { $0 }.map(\.facts)) ?? [],
             hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files))) ?? []
         )
     }

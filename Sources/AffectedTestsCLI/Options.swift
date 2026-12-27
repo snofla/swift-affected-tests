@@ -241,9 +241,10 @@ struct Options: Equatable {
     CHECK
       --check                   Check the project instead of selecting: list its units, each
                                 dependency the tool can't tell for sure with the test targets
-                                it runs whole, the paths of .affected-tests.json that match no
-                                file, and the test files with hidden inputs. Exits 4 when it
-                                finds an ambiguous dependency or a path that matches no file.
+                                it runs whole, the paths and xcTestCases names of
+                                .affected-tests.json that match nothing, and the test files
+                                with hidden inputs. Exits 4 when it finds an ambiguous
+                                dependency, or a path or name that matches nothing.
                                 Takes --package-path, --model, --scanner and --format json.
 
     OTHER

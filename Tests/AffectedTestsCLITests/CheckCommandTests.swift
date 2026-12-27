@@ -20,8 +20,9 @@ import Testing
             "  . (package \(Self.name(of: package))): Core, CoreTests",
             "Ambiguous dependencies: none",
             "Paths of .affected-tests.json that match no file: none",
+            "Names in xcTestCases of .affected-tests.json that match no class or extension: none",
             "Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names: none",
-            "Check passed: the build graph is read for sure, and every path of .affected-tests.json matches a file.",
+            "Check passed: the build graph is read for sure, and everything .affected-tests.json names exists.",
         ])
         #expect(run.errors.isEmpty)
     }
@@ -73,6 +74,18 @@ import Testing
         #expect(inGit.status == 4)
         #expect(inGit.output.contains(#"  "dta/**""#))
         #expect(inGit.output.last == "Check failed: 1 path that matches no file.")
+    }
+
+    @Test func aNameOfXCTestCasesThatMatchesNothingFailsTheCheck() throws {
+        let package = try CommandTests.package()
+        defer {
+            package.remove()
+        }
+        try package.write(#"{"entries": [], "xcTestCases": ["Missing*"]}"#, to: ".affected-tests.json")
+        let run = try CommandTests.run(["--model", package.path(of: "model.json"), "--check"])
+        #expect(run.status == 4)
+        #expect(run.output.contains(#"  "Missing*""#))
+        #expect(run.output.last == "Check failed: 1 xcTestCases name that matches nothing.")
     }
 
     /// A test file with hidden inputs is listed, and passes, with each

@@ -3,9 +3,10 @@ import Foundation
 /// What `--check` finds in a project, whatever changed (row 89): the units it
 /// is read as, the dependencies whose target can't be told for sure, each
 /// with the test targets it runs whole when a change reaches it, the paths of
-/// the package's map that match no file, and the test files with hidden
-/// inputs. The ambiguities and the paths are its problems; the hidden inputs
-/// are listed, and are none.
+/// the package's map that match no file, the names of its `xcTestCases` that
+/// match no test type, and the test files with hidden inputs. The ambiguities,
+/// the paths and the names are its problems; the hidden inputs are listed,
+/// and are none.
 public struct Check: Codable, Equatable, Sendable {
     /// A unit of the project, as the check lists it.
     public struct Unit: Codable, Equatable, Sendable {
@@ -55,12 +56,14 @@ public struct Check: Codable, Equatable, Sendable {
         units: [Unit],
         ambiguities: [Ambiguity],
         unmatchedPaths: [String]?,
+        unusedXCTestCases: [String],
         hiddenInputs: [Selection.HiddenInput]
     ) {
         self.source = source
         self.units = units
         self.ambiguities = ambiguities
         self.unmatchedPaths = unmatchedPaths
+        self.unusedXCTestCases = unusedXCTestCases
         self.hiddenInputs = hiddenInputs
     }
 
@@ -71,6 +74,7 @@ public struct Check: Codable, Equatable, Sendable {
             units: self.units,
             ambiguities: self.ambiguities,
             unmatchedPaths: unmatchedPaths,
+            unusedXCTestCases: self.unusedXCTestCases,
             hiddenInputs: self.hiddenInputs
         )
     }
@@ -83,14 +87,17 @@ public struct Check: Codable, Equatable, Sendable {
     /// The paths of the map that match no file git tracks, or nil when they
     /// weren't checked, since the package is in no git repository.
     public let unmatchedPaths: [String]?
+    /// The names in the map's `xcTestCases` that match no class, superclass
+    /// or extension of the test targets, as row 71 finds them.
+    public let unusedXCTestCases: [String]
     /// The test files that use `#filePath` or `#file` and that no entry of
     /// the map names, as row 83 finds them.
     public let hiddenInputs: [Selection.HiddenInput]
 
-    /// How many problems the check found: each ambiguity, and each path that
-    /// matches no file.
+    /// How many problems the check found: each ambiguity, each path that
+    /// matches no file, and each name of `xcTestCases` that matches nothing.
     public var problems: Int {
-        self.ambiguities.count + (self.unmatchedPaths?.count ?? 0)
+        self.ambiguities.count + (self.unmatchedPaths?.count ?? 0) + self.unusedXCTestCases.count
     }
 
     /// True when the check found no problem.
@@ -120,7 +127,10 @@ extension Check {
     /// The check as text, one section each, and a last line that says
     /// whether it passed.
     public var text: String {
-        let sections = [self.unitsSection, self.ambiguitiesSection, self.unmatchedPathsSection, self.hiddenInputsSection]
+        let sections = [
+            self.unitsSection, self.ambiguitiesSection, self.unmatchedPathsSection, self.unusedXCTestCasesSection,
+            self.hiddenInputsSection,
+        ]
         return (sections.flatMap { $0 } + [self.summary]).joined(separator: "\n")
     }
 
@@ -165,6 +175,17 @@ extension Check {
         }
     }
 
+    /// The names of the map's `xcTestCases` that match no test type.
+    var unusedXCTestCasesSection: [String] {
+        let label = "Names in xcTestCases of .affected-tests.json that match no class or extension"
+        guard !self.unusedXCTestCases.isEmpty else {
+            return ["\(label): none"]
+        }
+        return ["\(label): \(self.unusedXCTestCases.count)"] + self.unusedXCTestCases.map { name in
+            "  \"\(name)\""
+        }
+    }
+
     /// The test files with hidden inputs, each with its macros.
     var hiddenInputsSection: [String] {
         let label = "Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names"
@@ -179,11 +200,12 @@ extension Check {
     /// Whether the check passed, and what it found when it didn't.
     var summary: String {
         guard !self.passed else {
-            return "Check passed: the build graph is read for sure, and every path of .affected-tests.json matches a file."
+            return "Check passed: the build graph is read for sure, and everything .affected-tests.json names exists."
         }
         let ambiguities = Self.counted(self.ambiguities.count, "ambiguous dependency", "ambiguous dependencies")
         let paths = Self.counted(self.unmatchedPaths?.count ?? 0, "path that matches no file", "paths that match no file")
-        let found = [ambiguities, paths].compactMap { $0 }.joined(separator: ", ")
+        let names = Self.counted(self.unusedXCTestCases.count, "xcTestCases name that matches nothing", "xcTestCases names that match nothing")
+        let found = [ambiguities, paths, names].compactMap { $0 }.joined(separator: ", ")
         return "Check failed: \(found)."
     }
 }

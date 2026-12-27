@@ -360,8 +360,9 @@ enum HelpTopic: String, CaseIterable, Equatable {
 
     CHECKING THE PROJECT
       affected-tests --check exits with 4 when a dependency can't be told for sure, which runs whole
-      every test target that depends on it, or when a path of .affected-tests.json matches no file,
-      and lists them. As a step of its own on pull requests, it stops the one that brings either:
+      every test target that depends on it, or when a path or an xcTestCases name of
+      .affected-tests.json matches nothing, and lists them. As a step of its own on pull requests, it
+      stops the one that brings one:
         swift package affected-tests --check
       Through the plugin, SwiftPM exits with 1 and names the 4. The plugin knows which package each
       product comes from, so only the tool run directly finds a product name that two local packages

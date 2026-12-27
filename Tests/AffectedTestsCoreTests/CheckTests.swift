@@ -17,9 +17,10 @@ import Testing
         ])
         #expect(check.ambiguities.isEmpty)
         #expect(check.unmatchedPaths == [])
+        #expect(check.unusedXCTestCases.isEmpty)
         #expect(check.hiddenInputs.isEmpty)
         #expect(check.passed)
-        #expect(check.text.hasSuffix("\nCheck passed: the build graph is read for sure, and every path of .affected-tests.json matches a file."))
+        #expect(check.text.hasSuffix("\nCheck passed: the build graph is read for sure, and everything .affected-tests.json names exists."))
     }
 
     /// The subgraph is the ambiguous target and every target that depends on
@@ -54,6 +55,23 @@ import Testing
         #expect(all.passed)
     }
 
+    /// A name of the map's `xcTestCases` that matches no class, superclass or
+    /// extension of the test targets is a problem.
+    @Test func aNameOfXCTestCasesThatMatchesNothingFailsTheCheck() {
+        let file = "\(LocalPackagesTests.a)/Tests/ACoreTests/ACoreTests.swift"
+        let files = LocalPackagesTests.files.merging([file: "import XCTest\nimport ACore\nfinal class ACoreTests: XCTestCase {\n    func testA() {}\n}\n"]) { _, new in
+            new
+        }
+        let map = TestMap(entries: [], xcTestCases: XCTestCases(["XCTestCase", "Missing*"]))
+        let selector = Selector(project: LocalPackagesTests.project, options: .init(testMap: map)) { path in
+            files[path].map(TokenScanner.scan)
+        }
+        let check = selector.check(source: "swift package describe")
+        #expect(check.unusedXCTestCases == ["Missing*"])
+        #expect(!check.passed)
+        #expect(check.text.hasSuffix("\nCheck failed: 1 xcTestCases name that matches nothing."))
+    }
+
     /// A test file with hidden inputs is listed, and is no problem.
     @Test func hiddenInputsAreListedAndDontFailTheCheck() {
         let file = "\(LocalPackagesTests.a)/Tests/ACoreTests/ACoreTests.swift"
@@ -85,25 +103,28 @@ import Testing
             "Paths of .affected-tests.json that match no file: 2",
             "  \"data\"",
             "  \"golden/**\"",
+            "Names in xcTestCases of .affected-tests.json that match no class or extension: 2",
+            "  \"Missing*\"",
+            "  \"UI?\"",
             "Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names: 1",
             "  Tests/ACoreTests/Golden.swift: #filePath, #file",
-            "Check failed: 2 ambiguous dependencies, 2 paths that match no file.",
+            "Check failed: 2 ambiguous dependencies, 2 paths that match no file, 2 xcTestCases names that match nothing.",
         ])
     }
 
     @Test func theSummaryCountsEachKindOfProblem() {
         let path = Self.failing.with(unmatchedPaths: ["data"])
-        #expect(path.text.hasSuffix("\nCheck failed: 2 ambiguous dependencies, 1 path that matches no file."))
+        #expect(path.text.hasSuffix("\nCheck failed: 2 ambiguous dependencies, 1 path that matches no file, 2 xcTestCases names that match nothing."))
         let unchecked = Self.failing.with(unmatchedPaths: nil)
-        #expect(unchecked.text.hasSuffix("\nCheck failed: 2 ambiguous dependencies."))
-        #expect(unchecked.problems == 2)
-        let noAmbiguity = Check(source: "x", units: [], ambiguities: [], unmatchedPaths: ["a", "b"], hiddenInputs: [])
+        #expect(unchecked.text.hasSuffix("\nCheck failed: 2 ambiguous dependencies, 2 xcTestCases names that match nothing."))
+        #expect(unchecked.problems == 4)
+        let noAmbiguity = Check(source: "x", units: [], ambiguities: [], unmatchedPaths: ["a", "b"], unusedXCTestCases: [], hiddenInputs: [])
         #expect(noAmbiguity.text.hasSuffix("\nCheck failed: 2 paths that match no file."))
         #expect(noAmbiguity.problems == 2)
     }
 
     @Test func pathsThatWerentCheckedSaySo() {
-        let check = Check(source: "x", units: [], ambiguities: [], unmatchedPaths: nil, hiddenInputs: [])
+        let check = Check(source: "x", units: [], ambiguities: [], unmatchedPaths: nil, unusedXCTestCases: [], hiddenInputs: [])
         #expect(check.text.contains("\nPaths of .affected-tests.json that match no file: not checked, since the package is in no git repository\n"))
         #expect(check.passed)
     }
@@ -115,7 +136,7 @@ import Testing
         #expect(json.contains(#""passed" : false"#))
         #expect(json.contains(#""source" : "the model in /tmp/model.json""#))
         #expect(try JSONDecoder().decode(Check.self, from: Data(json.utf8)) == Self.failing)
-        let passing = Check(source: "x", units: [], ambiguities: [], unmatchedPaths: nil, hiddenInputs: [])
+        let passing = Check(source: "x", units: [], ambiguities: [], unmatchedPaths: nil, unusedXCTestCases: [], hiddenInputs: [])
         let passed = try passing.json()
         #expect(passed.contains(#""passed" : true"#))
         #expect(!passed.contains("unmatchedPaths"))
@@ -143,6 +164,7 @@ import Testing
             .init(target: "AOther", candidates: ["BOther"], reason: "which Other AOther uses is unknown", subgraph: ["AOther"], testTargets: []),
         ],
         unmatchedPaths: ["data", "golden/**"],
+        unusedXCTestCases: ["Missing*", "UI?"],
         hiddenInputs: [.init(file: "Tests/ACoreTests/Golden.swift", macros: ["#filePath", "#file"])]
     )
 }
