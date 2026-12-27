@@ -85,7 +85,7 @@ one lives on GitHub, at `snofla/swift-affected-tests`, so:
 - **A branch that conflicts with main is rebased onto `origin/main`**, never
   merged with it. The rebase only moves the branch in the timeline, so that it
   starts from main as it is now, and the conflicts are resolved on the way.
-  Run the checks after a merge (below) on the rebased branch, then push it
+  Run the full checks (below) on the rebased branch, then push it
   with `git push --force-with-lease`. That is the only forced push allowed,
   and only to an unmerged branch the session opened itself; never to `main`
   or `badges`. Decided by the Maintainer on 2026-12-20.
@@ -110,8 +110,8 @@ one lives on GitHub, at `snofla/swift-affected-tests`, so:
   commit keeps its tag; a rebase makes no merge commit, and drops any merge
   commit the branch had.
 - **When the Maintainer has merged**, bring the repository's own directory
-  up to date with `git merge --ff-only origin/main`, then run the checks after
-  a merge (below) there.
+  up to date with `git merge --ff-only origin/main`, and confirm that CI
+  passed on main, as *After a merge* (below) says.
 
 ## Worktrees
 
@@ -213,17 +213,29 @@ runs yet, which is where a new test starts. `--help` says the rest.
   runner: two documentation-only pull requests each waited 15 minutes for
   one, and were cancelled (row 50). A pull request compares with main, a push
   to another branch with where it left main. A pattern is proposed to the
-  Maintainer and accepted one at a time, like a coverage exclusion. The
-  checks after a merge (below) still run in full.
+  Maintainer and accepted one at a time, like a coverage exclusion. A merge
+  into main compares with main before it, so a documentation-only merge isn't
+  built either: its code is main's as it was checked. A document that a test
+  reads, such as the README, which `VersionTests` reads, is not documentation
+  in that list.
 - **The `badges` branch holds only `coverage-linux.json`**, the README's
   coverage badge. After each push to main, the Linux workflow's second job
   commits it there with `Scripts/publish-badge.sh`; it is the only job whose
   token may write. Nobody works on that branch, and it reaches no pull request.
-- **After a merge, run the checks on main:** `swift build` with no errors or
-  warnings, `swift test` with every test passing, `Scripts/coverage.sh`
-  (`--docker` in a Claude session), each also with
-  `--disable-default-traits`, and `python3 Docs/check-rows.py`; the scripts
-  must exit 0.
+- **The full checks:** `swift build` with no errors or warnings, `swift test`
+  with every test passing, `Scripts/coverage.sh` (`--docker` in a Claude
+  session), each also with `--disable-default-traits`, and
+  `python3 Docs/check-rows.py`; the scripts must exit 0.
+- **After a merge, CI checks main, and a session doesn't run the full checks
+  again.** `Linux (push)` on the merge commit runs them, in the `swift:6.2`
+  image, and a session's run in Docker repeated it. The session confirms that
+  the run passed:
+  `gh api repos/snofla/swift-affected-tests/commits/<merge commit>/check-runs`
+  lists `Linux (push)` with `success`. It runs the full checks on main itself
+  only when that run failed or is missing, and reports to the Maintainer what
+  it found. Neither checks macOS, which runs on pull requests only. Decided by
+  the Maintainer on 2026-12-27; it replaces WORKFLOW.md's checks after a
+  merge.
 
 ## What the tool selects
 
