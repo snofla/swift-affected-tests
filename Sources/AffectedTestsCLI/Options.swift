@@ -22,7 +22,8 @@ struct Options: Equatable {
         format: String,
         explain: Bool,
         scanner: String,
-        timingsPaths: [String] = []
+        timingsPaths: [String] = [],
+        check: Bool = false
     ) {
         self.base = base
         self.includeUncommitted = includeUncommitted
@@ -34,6 +35,7 @@ struct Options: Equatable {
         self.explain = explain
         self.scanner = scanner
         self.timingsPaths = timingsPaths
+        self.check = check
     }
 
     /// What `arguments` ask for: the usage whenever `-h` or `--help` is among
@@ -77,7 +79,7 @@ struct Options: Equatable {
                 // Given once for each file: Swift Testing and XCTest write
                 // one each (row 84).
                 timings.append(try value(argument))
-            case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain":
+            case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain", "--check":
                 flags.insert(argument)
             default:
                 throw CommandError("unknown argument \(argument)\n\n\(Self.usage)")
@@ -87,6 +89,9 @@ struct Options: Equatable {
         // accepted; --ignore-unowned brings back what was the default.
         guard !flags.isSuperset(of: ["--run-all-on-unowned", "--ignore-unowned"]) else {
             throw CommandError("--run-all-on-unowned and --ignore-unowned can't be given together")
+        }
+        if flags.contains("--check") {
+            try Self.checkAllows(arguments, format: values["--format"])
         }
         let options = Options(
             base: values["--base"],
@@ -98,9 +103,26 @@ struct Options: Equatable {
             format: values["--format"] ?? "args",
             explain: flags.contains("--explain"),
             scanner: try Self.builtInScanner(values["--scanner"] ?? "syntax"),
-            timingsPaths: timings
+            timingsPaths: timings,
+            check: flags.contains("--check")
         )
         return .run(options)
+    }
+
+    /// Throws when `arguments`, which hold `--check`, also hold an option
+    /// that only selecting uses, the first of them named, or `--format
+    /// regex`, which prints a selection: `--check` reads no change and
+    /// selects nothing, and an option it ignored would surprise (row 89).
+    static func checkAllows(_ arguments: [String], format: String?) throws {
+        let selecting = arguments.first { argument in
+            Self.selectingOptions.contains(argument)
+        }
+        if let selecting {
+            throw CommandError("--check reads no change and selects nothing, so \(selecting) can't be given with it")
+        }
+        guard format != "regex" else {
+            throw CommandError("--check prints text, or JSON with --format json, so --format regex can't be given with it")
+        }
     }
 
     /// The value of `--format`, when it names a format the tool knows.
@@ -144,8 +166,9 @@ struct Options: Equatable {
     let scanner: String
     /// The files `--timings` names, in the order given.
     let timingsPaths: [String]
+    /// True for `--check`, which checks the project instead of selecting.
+    let check: Bool
 
-    /// The scanners the tool is built with.
     /// The topic that the first of `arguments`, the words after `--help`,
     /// names, or nil when there is none or it is an option.
     static func topic(after arguments: ArraySlice<String>) throws -> HelpTopic? {
@@ -158,6 +181,13 @@ struct Options: Equatable {
         return topic
     }
 
+    /// The options that only selecting uses, which `--check` refuses.
+    static let selectingOptions = [
+        "--base", "--include-uncommitted", "--changed-files", "--run-all-on-unowned", "--ignore-unowned",
+        "--explain", "--timings",
+    ]
+
+    /// The scanners the tool is built with.
     #if SyntaxScanner
     static let builtInScanners = ["syntax", "token"]
     #else
@@ -208,6 +238,14 @@ struct Options: Equatable {
                                 `swift test --xunit-output` wrote; once for each file. Record the
                                 run with --no-parallel: a parallel run's times include waiting.
 
+    CHECK
+      --check                   Check the project instead of selecting: list its units, each
+                                dependency the tool can't tell for sure with the test targets
+                                it runs whole, the paths of .affected-tests.json that match no
+                                file, and the test files with hidden inputs. Exits 4 when it
+                                finds an ambiguous dependency or a path that matches no file.
+                                Takes --package-path, --model, --scanner and --format json.
+
     OTHER
       --version                 Print the version.
       -h, --help [<topic>]      Print this usage, or a topic below.
@@ -222,6 +260,7 @@ struct Options: Equatable {
                                 errors, the reasons in the log.
 
     EXIT CODES
-      0 success, 1 error, 3 (only with --format regex) nothing to run.
+      0 success, 1 error, 3 (only with --format regex) nothing to run, 4 (only with --check)
+      the check found a problem.
     """
 }

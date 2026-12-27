@@ -268,15 +268,7 @@ public struct Selector: Sendable {
         let testTargets = self.project.root.targets.filter { target in
             target.kind == .test
         }
-        let files = testTargets.map { target in
-            target.sources.filter { file in
-                file.hasSuffix(".swift")
-            }.compactMap { file in
-                self.readFile(file).map { facts in
-                    (path: file, facts: facts)
-                }
-            }
-        }
+        let files = self.swiftFiles(of: testTargets)
         let facts = files.map { files in
             files.map(\.facts)
         }
@@ -301,6 +293,20 @@ public struct Selector: Sendable {
             unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 }),
             hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files)))
         )
+    }
+
+    /// The Swift files of each of `targets` that can be read, with what
+    /// they hold.
+    func swiftFiles(of targets: [Project.Target]) -> [[(path: String, facts: SourceFacts)]] {
+        targets.map { target in
+            target.sources.filter { file in
+                file.hasSuffix(".swift")
+            }.compactMap { file in
+                self.readFile(file).map { facts in
+                    (path: file, facts: facts)
+                }
+            }
+        }
     }
 
     /// `selection` with the time its tests took in `timings`, a recorded
@@ -421,6 +427,57 @@ public struct Selector: Sendable {
             hiddenInputs: selection.hiddenInputs,
             unmatchedPaths: self.options.testMap.unmatchedPaths(among: files, relativeTo: base)
         )
+    }
+
+    // MARK: Checking the project
+
+    /// What `--check` finds in the project, whatever changed, with
+    /// `source`, what read it (row 89): its units, each dependency that
+    /// can't be told for sure, with its subgraph and the test targets that
+    /// run whole when a change reaches it, and the test files with hidden
+    /// inputs. The map's paths are left unchecked, as nil, unless the map
+    /// has none: `checkingPaths(_:trackedFiles:in:)` checks them.
+    public func check(source: String) -> Check {
+        let units = ([self.project.root] + self.project.units).map { unit in
+            Check.Unit(
+                name: unit.name,
+                kind: unit.kind.rawValue,
+                directory: Paths.relative(unit.directory, to: self.project.root.directory),
+                targets: unit.targets.map(\.name)
+            )
+        }
+        let testTargets = self.project.root.targets.filter { target in
+            target.kind == .test
+        }
+        let ambiguities = self.project.allAmbiguities.map { ambiguity in
+            let subgraph = self.reverseClosure(of: [ambiguity.target])
+            let running = testTargets.filter { target in
+                !subgraph.isDisjoint(with: target.dependencies)
+            }
+            return Check.Ambiguity(
+                target: ambiguity.target,
+                candidates: ambiguity.candidates,
+                reason: ambiguity.reason,
+                subgraph: subgraph.sorted(),
+                testTargets: running.map(\.name).sorted()
+            )
+        }
+        let files = self.swiftFiles(of: testTargets)
+        return Check(
+            source: source,
+            units: units,
+            ambiguities: ambiguities,
+            unmatchedPaths: self.options.testMap.hasPaths ? nil : [],
+            hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files))) ?? []
+        )
+    }
+
+    /// `check` with the paths of the map that match none of `trackedFiles`,
+    /// the files git tracks, relative to `top`, the top level of its working
+    /// tree.
+    public func checkingPaths(_ check: Check, trackedFiles: [String], in top: String) -> Check {
+        let unmatched = self.options.testMap.unmatchedPaths(among: trackedFiles, relativeTo: Paths.normalize(top))
+        return check.with(unmatchedPaths: unmatched ?? [])
     }
 
     /// The names in the map's `xcTestCases` that match no class, superclass
