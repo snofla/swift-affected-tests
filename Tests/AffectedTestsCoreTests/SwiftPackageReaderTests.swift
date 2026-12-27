@@ -4,6 +4,98 @@ import TestSupport
 import Testing
 
 @Suite struct SwiftPackageReaderTests {
+    @Test func aDescriptionMakesPathsAbsoluteAndKeepsDependencies() throws {
+        let unit = try Project.SwiftPackageReader.unit(describeJSON: Self.describeData)
+        #expect(unit.directory == "/pkg")
+        let library = try #require(unit.target(named: "my-lib"))
+        let expected = Project.Target(
+            name: "my-lib",
+            moduleName: "my_lib",
+            kind: .library,
+            directory: "/pkg/Sources/my-lib",
+            sources: ["/pkg/Sources/my-lib/A.swift", "/pkg/Sources/my-lib/Sub/B.swift"],
+            dependencies: ["Core-Kit"]
+        )
+        #expect(library == expected)
+    }
+
+    @Test func aDescriptionDerivesAMissingModuleName() throws {
+        let unit = try Project.SwiftPackageReader.unit(describeJSON: Self.describeData)
+        let core = try #require(unit.target(named: "Core-Kit"))
+        #expect(core.moduleName == "Core_Kit")
+        #expect(core.dependencies.isEmpty)
+    }
+
+    @Test func aDescriptionMapsTargetTypesToKinds() throws {
+        let unit = try Project.SwiftPackageReader.unit(describeJSON: Self.describeData)
+        let kinds = unit.targets.map(\.kind)
+        #expect(kinds == [.library, .library, .test, .executable, .macro, .plugin, .snippet, .other])
+    }
+
+    @Test func aDescriptionMarksTheTargetsOfADynamicLibrary() throws {
+        let json = """
+            {"name": "P", "path": "/pkg",
+             "targets": [
+               {"name": "DynKit", "type": "library", "path": "Sources/DynKit"},
+               {"name": "StaticKit", "type": "library", "path": "Sources/StaticKit"},
+               {"name": "Core", "type": "library", "path": "Sources/Core"},
+               {"name": "tool", "type": "executable", "path": "Sources/tool"}
+             ],
+             "products": [
+               {"name": "Dyn", "type": {"library": ["dynamic"]}, "targets": ["DynKit"]},
+               {"name": "Static", "type": {"library": ["static"]}, "targets": ["StaticKit"]},
+               {"name": "Auto", "type": {"library": ["automatic"]}, "targets": ["Core"]},
+               {"name": "tool", "type": {"executable": null}, "targets": ["tool"]}
+             ]}
+            """
+        let unit = try Project.SwiftPackageReader.unit(describeJSON: Data(json.utf8))
+        #expect(unit.targets.map(\.isInDynamicLibrary) == [true, false, false, false])
+        #expect(unit.targets.map(\.runsOnItsOwn) == [true, false, false, true])
+        let withoutProducts = try Project.SwiftPackageReader.unit(describeJSON: Self.describeData)
+        #expect(withoutProducts.targets.map(\.isInDynamicLibrary) == Array(repeating: false, count: 8))
+    }
+
+    @Test func aDescriptionThatIsNotJSONThrows() {
+        #expect(throws: (any Error).self) {
+            try Project.SwiftPackageReader.unit(describeJSON: Data("warning: x\n{}".utf8))
+        }
+    }
+
+    @Test(arguments: [
+        ("warning: old toolchain\n{\"name\": \"A\"}\n", "{\"name\": \"A\"}\n"),
+        ("{}", "{}"),
+        ("no JSON here", "no JSON here"),
+    ])
+    func jsonInDescribeOutputStartsAtTheFirstBrace(output: String, expected: String) {
+        let json = Project.SwiftPackageReader.json(inDescribeOutput: output)
+        #expect(String(decoding: json, as: UTF8.self) == expected)
+    }
+
+    @Test func readsAPackageWithSwiftPM() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        try directory.write(Self.manifest, to: "Package.swift")
+        let source = try directory.write("public let tiny = 1\n", to: "Sources/Tiny/Tiny.swift")
+        let project = try Project.SwiftPackageReader().project(at: directory.path)
+        let tiny = try #require(project.root.target(named: "Tiny"))
+        #expect(project.root.directory == directory.path)
+        #expect(project.units.isEmpty)
+        #expect(tiny.kind == .library)
+        #expect(tiny.sources == [source])
+    }
+
+    @Test func readingOutsideAPackageThrows() throws {
+        let directory = try TemporaryDirectory()
+        defer {
+            directory.remove()
+        }
+        #expect(throws: ShellError.self) {
+            try Project.SwiftPackageReader().project(at: directory.path)
+        }
+    }
+
     @Test func readsEachLocalPackageOnceAsAUnitAndResolvesTheirProducts() throws {
         let reader = Project.SwiftPackageReader { directory in
             guard let json = Self.localDescribes[directory] else {
@@ -54,6 +146,33 @@ import Testing
         #expect(project.target(named: "ACore")?.dependencies == ["BLib"])
         #expect(project.target(named: "BLib")?.sources == [source])
     }
+
+    static let describeJSON = """
+        {
+          "name": "Sample",
+          "path": "/pkg",
+          "targets": [
+            {"name": "my-lib", "c99name": "my_lib", "type": "library", "path": "Sources/my-lib",
+             "sources": ["A.swift", "Sub/B.swift"], "target_dependencies": ["Core-Kit"]},
+            {"name": "Core-Kit", "type": "regular", "path": "Sources/Core", "sources": ["Core.swift"]},
+            {"name": "AppTests", "c99name": "AppTests", "type": "test", "path": "Tests/AppTests", "sources": ["T.swift"]},
+            {"name": "Tool", "type": "executable", "path": "Sources/Tool"},
+            {"name": "Mac", "type": "macro", "path": "Sources/Mac"},
+            {"name": "Plug", "type": "plugin", "path": "Plugins/Plug"},
+            {"name": "Snip", "type": "snippet", "path": "Snippets"},
+            {"name": "Bin", "type": "binary", "path": "Bin"}
+          ]
+        }
+        """
+
+    static let describeData = Data(Self.describeJSON.utf8)
+
+    static let manifest = """
+        // swift-tools-version:5.9
+        import PackageDescription
+
+        let package = Package(name: "Tiny", targets: [.target(name: "Tiny")])
+        """
 
     /// What `swift package describe` gives in each folder: A depends on B and
     /// on D, inside its own folder, and on E, which has no products, by path;

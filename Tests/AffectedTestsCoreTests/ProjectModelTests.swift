@@ -3,10 +3,18 @@ import Foundation
 import Testing
 
 @Suite struct ProjectModelTests {
+    @Test func aModelFileHoldsTheToolsOwnModelOrDescribesOutput() throws {
+        let described = Project.Model(root: try Project.SwiftPackageReader.unit(describeJSON: SwiftPackageReaderTests.describeData))
+        let own = try JSONEncoder().encode(described)
+        #expect(try Project.Model(modelFile: own) == described)
+        #expect(try Project.Model(modelFile: SwiftPackageReaderTests.describeData) == described)
+        #expect(try Project.Model(modelFile: Data(("warning: x\n" + SwiftPackageReaderTests.describeJSON).utf8)) == described)
+    }
+
     @Test func aModelFileWithoutUnitsHasNone() throws {
         let json = #"{"root": "/pkg", "targets": []}"#
         let project = try Project.Model(modelFile: Data(json.utf8))
-        #expect(project == Project.Model(package: PackageModel(root: "/pkg", targets: [])))
+        #expect(project == Project.Model(root: Project.Unit(directory: "/pkg", targets: [])))
         #expect(project.root.name == "pkg")
         #expect(project.units.isEmpty)
     }
@@ -14,7 +22,16 @@ import Testing
     @Test func aProjectEncodesAndDecodesItsUnits() throws {
         let decoded = try Project.Model(modelFile: try JSONEncoder().encode(Self.project))
         #expect(decoded == Self.project)
-        #expect(decoded.package == PackageModel(root: "/A", targets: [Self.target("ACore", in: "/A")]))
+        #expect(decoded.root == Project.Unit(directory: "/A", targets: [Self.target("ACore", in: "/A")]))
+    }
+
+    @Test func aModelWithoutDynamicLibrariesDecodesAndEncodesThem() throws {
+        let json = #"{"root": "/pkg", "targets": [{"name": "Core", "moduleName": "Core", "kind": "library", "directory": "/pkg/Sources/Core", "sources": [], "dependencies": []}]}"#
+        let project = try Project.Model(modelFile: Data(json.utf8))
+        #expect(project.root.targets.map(\.isInDynamicLibrary) == [false])
+        let dynamic = Project.Target(name: "Dyn", moduleName: "Dyn", kind: .library, directory: "/pkg/Sources/Dyn", sources: [], dependencies: [], isInDynamicLibrary: true)
+        let encoded = try JSONEncoder().encode(Project.Model(root: Project.Unit(directory: "/pkg", targets: [dynamic])))
+        #expect(try Project.Model(modelFile: encoded).root.targets == [dynamic])
     }
 
     @Test func aModelFileMayBeWhatDescribeWrites() throws {
@@ -26,13 +43,38 @@ import Testing
     }
 
     @Test(arguments: [
+        ("not json", "not JSON", "not JSON"),
         ("{}", #"no "root""#, #"no "path""#),
+        (#"{"root": "/pkg", "targets": [{}]}"#, #"no "name" at targets[0]"#, #"no "path""#),
         (#"{"root": "/A", "targets": [], "units": [{}]}"#, #"no "kind" at units[0]"#, #"no "path""#),
     ])
     func aModelFileOfNeitherKindSaysWhatEachFormatFoundWrong(text: String, asModel: String, asDescribe: String) {
-        #expect(throws: ModelFileError(asModel: asModel, asDescribe: asDescribe)) {
+        #expect(throws: Project.ModelFileError(asModel: asModel, asDescribe: asDescribe)) {
             try Project.Model(modelFile: Data(text.utf8))
         }
+    }
+
+    /// The decoder's own words differ between Foundation's on Linux and on
+    /// macOS, so only the place they are about is checked.
+    @Test(arguments: [
+        (#"{"root": 1, "path": 1}"#, "root: ", "path: "),
+        (#"{"root": null, "path": null}"#, "root: ", "path: "),
+        (#"{"root": "/pkg", "targets": [{"name": "A", "moduleName": "A", "kind": "weird", "directory": "/pkg", "sources": [], "dependencies": []}]}"#, "targets[0].kind: ", #"no "path""#),
+    ])
+    func aWrongValueIsNamedByItsPlace(text: String, asModel: String, asDescribe: String) {
+        let error = #expect(throws: Project.ModelFileError.self) {
+            try Project.Model(modelFile: Data(text.utf8))
+        }
+        #expect(error?.asModel.hasPrefix(asModel) == true, "\(error?.asModel ?? "")")
+        #expect(error?.asDescribe.hasPrefix(asDescribe) == true, "\(error?.asDescribe ?? "")")
+    }
+
+    @Test func aFileThatIsNoObjectGetsTheDecodersWordsAlone() {
+        let error = #expect(throws: Project.ModelFileError.self) {
+            try Project.Model(modelFile: Data("[]".utf8))
+        }
+        #expect(error?.asModel.isEmpty == false)
+        #expect(error?.asModel.contains(":") == false, "\(error?.asModel ?? "")")
     }
 
     @Test func theTargetsOfEveryUnitCanBeFound() {
@@ -48,30 +90,9 @@ import Testing
         ("/Bee/x.swift", nil),
     ] as [(String, String?)])
     func aFileIsInTheDeepestUnitThatHoldsIt(file: String, unit: String?) {
-        let project = Project.Model(root: Self.project.root, units: Self.project.units + [Project.Unit(name: "Vendor", directory: "/A/Vendor", targets: [])])
+        let vendor = Project.Unit(name: "Vendor", directory: "/A/Vendor", targets: [])
+        let project = Project.Model(root: Self.project.root, units: Self.project.units + [vendor])
         #expect(project.unit(containing: file)?.name == unit)
-    }
-
-    @Test(arguments: [
-        ("/B/Package.swift", true),
-        ("/B/Package@swift-6.0.swift", true),
-        ("/B/Sub/Package.swift", false),
-        ("/B/Sub/Package@swift-6.0.swift", false),
-        ("/B/Package.resolved", false),
-        ("/C/Package.swift", false),
-    ])
-    func aPackagesDescriptionIsItsManifest(file: String, isDescription: Bool) {
-        #expect(Self.unitB.isDescription(file) == isDescription)
-    }
-
-    @Test(arguments: [
-        ("/B/.build/debug/x.o", true),
-        ("/B/.swiftpm/config", true),
-        ("/B/Sources/.build", false),
-        ("/C/.build/x", false),
-    ])
-    func aPackagesBuildOutputIsInBuildOrSwiftPM(file: String, isBuildOutput: Bool) {
-        #expect(Self.unitB.isBuildOutput(file) == isBuildOutput)
     }
 
     @Test func normalizedStandardizesEveryUnitsPaths() {
@@ -80,25 +101,25 @@ import Testing
         #expect(project.root.directory == "/A")
         #expect(project.units[0].directory == "/B")
         #expect(project.units[0].targets[0].directory == "/B/Sources/BLib")
-        #expect(project.units[0].targets[0].sources == ["/B/Sources/BLib/BLib.swift"])
     }
 
-    static func target(_ name: String, in package: String) -> PackageModel.Target {
+    static func target(_ name: String, in directory: String) -> Project.Target {
         .init(
             name: name,
             moduleName: name,
             kind: .library,
-            directory: "\(package)/Sources/\(name)",
-            sources: ["\(package)/Sources/\(name)/\(name).swift"],
+            directory: "\(directory)/Sources/\(name)",
+            sources: ["\(directory)/Sources/\(name)/\(name).swift"],
             dependencies: []
         )
     }
 
-    static let unitB = Project.Unit(name: "B", directory: "/B", targets: [Self.target("BLib", in: "/B")])
-
     /// A, which depends on B, and on D inside its own folder.
     static let project = Project.Model(
         root: Project.Unit(name: "A", directory: "/A", targets: [Self.target("ACore", in: "/A")]),
-        units: [Self.unitB, Project.Unit(name: "D", directory: "/A/Vendor/D", targets: [Self.target("DLib", in: "/A/Vendor/D")])]
+        units: [
+            Project.Unit(name: "B", directory: "/B", targets: [Self.target("BLib", in: "/B")]),
+            Project.Unit(name: "D", directory: "/A/Vendor/D", targets: [Self.target("DLib", in: "/A/Vendor/D")]),
+        ]
     )
 }

@@ -5,8 +5,10 @@ import Foundation
 ///
 /// - `Model`: the units of a project, and the one whose tests are selected.
 /// - `Unit`: a set of targets with its own description, of a `Unit.Kind`.
+/// - `Target`: a target of a unit, of a `Target.Kind`.
 /// - `Reader`: reads a project from its root's folder, one reader for each
 ///   kind of root: `SwiftPackageReader` for a Swift package.
+/// - `ModelFileError`: a file that `--model` names holds no project.
 public enum Project {
     /// The units of a project. The root is the unit whose tests are
     /// selected; the others are those it depends on, directly or through
@@ -18,13 +20,8 @@ public enum Project {
             self.units = units
         }
 
-        /// A project of one package, with nothing it depends on.
-        public init(package: PackageModel) {
-            self.init(root: Unit(package: package))
-        }
-
         /// The target named `name`, in any unit.
-        public func target(named name: String) -> PackageModel.Target? {
+        public func target(named name: String) -> Target? {
             self.allTargets.first { target in
                 target.name == name
             }
@@ -50,13 +47,8 @@ public enum Project {
         /// The units the root depends on, directly or not, each once.
         public let units: [Unit]
 
-        /// The root, as the package model that the map and the command read.
-        public var package: PackageModel {
-            PackageModel(root: self.root.directory, targets: self.root.targets)
-        }
-
         /// The targets of the root, then those of the other units.
-        public var allTargets: [PackageModel.Target] {
+        public var allTargets: [Target] {
             self.root.targets + self.units.flatMap(\.targets)
         }
     }
@@ -70,17 +62,25 @@ public enum Project {
             case package
         }
 
-        public init(kind: Kind = .package, name: String, directory: String, targets: [PackageModel.Target]) {
+        /// - Parameter name: the unit's name; its folder's when nil.
+        public init(kind: Kind = .package, name: String? = nil, directory: String, targets: [Target]) {
             self.kind = kind
-            self.name = name
+            self.name = name ?? URL(fileURLWithPath: directory).lastPathComponent
             self.directory = directory
             self.targets = targets
         }
 
-        /// The package as a unit, named for its folder.
-        public init(package: PackageModel) {
-            let name = URL(fileURLWithPath: package.root).lastPathComponent
-            self.init(name: name, directory: package.root, targets: package.targets)
+        /// The target named `name`, in this unit.
+        public func target(named name: String) -> Target? {
+            self.targets.first { target in
+                target.name == name
+            }
+        }
+
+        /// True when `path` is the unit's folder or lies inside it, once both
+        /// are normalized.
+        public func contains(_ path: String) -> Bool {
+            Paths.isInside(Paths.normalize(path), Paths.normalize(self.directory))
         }
 
         /// True for a file that describes the unit, whose change can change
@@ -110,7 +110,7 @@ public enum Project {
                 kind: self.kind,
                 name: self.name,
                 directory: Paths.normalize(self.directory),
-                targets: self.targets.map(\.normalized)
+                targets: self.targets.map { $0.normalized() }
             )
         }
 
@@ -127,7 +127,91 @@ public enum Project {
         public let directory: String
         /// Its targets; a unit other than the root has no test targets,
         /// which a build of the root doesn't run.
-        public let targets: [PackageModel.Target]
+        public let targets: [Target]
+    }
+
+
+    /// A target of a unit: a module, its files, and what it depends on.
+    public struct Target: Codable, Equatable, Sendable {
+        public enum Kind: String, Codable, Sendable {
+            case library, executable, test, macro, plugin, snippet, other
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case name, moduleName, kind, directory, sources, dependencies, isInDynamicLibrary
+        }
+
+        public init(
+            name: String,
+            moduleName: String,
+            kind: Kind,
+            directory: String,
+            sources: [String],
+            dependencies: [String],
+            isInDynamicLibrary: Bool = false
+        ) {
+            self.name = name
+            self.moduleName = moduleName
+            self.kind = kind
+            self.directory = directory
+            self.sources = sources
+            self.dependencies = dependencies
+            self.isInDynamicLibrary = isInDynamicLibrary
+        }
+
+        /// Reads a target as `--model` gives it; `isInDynamicLibrary` may be
+        /// left out, as models written before row 54 do.
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(
+                name: try container.decode(String.self, forKey: .name),
+                moduleName: try container.decode(String.self, forKey: .moduleName),
+                kind: try container.decode(Kind.self, forKey: .kind),
+                directory: try container.decode(String.self, forKey: .directory),
+                sources: try container.decode([String].self, forKey: .sources),
+                dependencies: try container.decode([String].self, forKey: .dependencies),
+                isInDynamicLibrary: try container.decodeIfPresent(Bool.self, forKey: .isInDynamicLibrary) ?? false
+            )
+        }
+
+        /// The same target with its directory and sources standardised, and
+        /// symlinks resolved.
+        public func normalized() -> Target {
+            Target(
+                name: self.name,
+                moduleName: self.moduleName,
+                kind: self.kind,
+                directory: Paths.normalize(self.directory),
+                sources: self.sources.map(Paths.normalize),
+                dependencies: self.dependencies,
+                isInDynamicLibrary: self.isInDynamicLibrary
+            )
+        }
+
+        /// Target name as written in its unit's description.
+        public let name: String
+        /// Module name (c99name), as used in `import` and in test identifiers.
+        public let moduleName: String
+        public let kind: Kind
+        /// Absolute path of the target directory.
+        public let directory: String
+        /// Absolute paths of the target's source files.
+        public let sources: [String]
+        /// Names of the targets this target depends on: in its own unit, and
+        /// the targets of the products it uses from another unit (row 88).
+        /// SwiftPM requires a target's name to be unique among the packages
+        /// of a build, so a name tells the target.
+        public let dependencies: [String]
+        /// True when a dynamic library product of the package holds the
+        /// target, which a test may load from the build folder.
+        public let isInDynamicLibrary: Bool
+
+        /// True when a test can run the target's code as a program of its
+        /// own, without importing it: an executable target, or one in a
+        /// dynamic library (row 54).
+        public var runsOnItsOwn: Bool {
+            self.kind == .executable || self.isInDynamicLibrary
+        }
     }
 
 
@@ -138,54 +222,58 @@ public enum Project {
     }
 
 
-    /// Reads a Swift package and the packages it depends on with
-    /// `.package(path:)`, directly or not, with `swift package describe
-    /// --type json` in each one's folder, which reads only its manifest:
-    /// 0.3 s each, offline, writing nothing (measured in row 88).
-    public struct SwiftPackageReader: Reader {
-        /// - Parameter describe: what `swift package describe --type json`
-        ///   writes for a package's folder; SwiftPM's own when nil.
-        public init(describe: (@Sendable (String) throws -> Data)? = nil) {
-            self.describe = describe ?? PackageModel.describeOutput(at:)
+    /// A file that `--model` names holds neither format it reads.
+    public struct ModelFileError: Error, Equatable, Sendable {
+        public init(asModel: String, asDescribe: String) {
+            self.asModel = asModel
+            self.asDescribe = asDescribe
         }
 
-        /// The package at `path` as the root, and each local package it
-        /// depends on as a unit, in the order they are found.
-        /// - A dependency on a product of a local package is one on the
-        ///   product's targets. The product is looked up by its name, which
-        ///   is all that `describe` gives: when two local packages have a
-        ///   product of that name, a target depends on the targets of both.
-        public func project(at path: String) throws -> Model {
-            let root = try PackageModel.Describe(self.describe(path))
-            var seen = Set([Paths.normalize(root.path)])
-            var queue = root.localDependencies
-            var locals = [PackageModel.Describe]()
-            while !queue.isEmpty {
-                let directory = queue.removeFirst()
-                guard seen.insert(directory).inserted else {
-                    continue
-                }
-                let local = try PackageModel.Describe(self.describe(directory))
-                locals.append(local)
-                queue += local.localDependencies
+        /// What a decoding error found wrong, and where: `no "root"`,
+        /// `no "name" at targets[0]`, `root: ` and the decoder's words, or
+        /// `not JSON`.
+        static func reason(_ error: DecodingError) -> String {
+            if case .keyNotFound(let key, let context) = error {
+                let path = Self.path(context.codingPath)
+                return "no \"\(key.stringValue)\"" + (path.isEmpty ? "" : " at \(path)")
             }
-            let products = locals.flatMap { local in
-                local.products ?? []
+            if case .typeMismatch(_, let context) = error {
+                return Self.located(context)
             }
-            let productTargets = Dictionary(grouping: products, by: \.name).mapValues { products in
-                products.flatMap(\.targets)
+            if case .valueNotFound(_, let context) = error {
+                return Self.located(context)
             }
-            let units = locals.map { local in
-                let targets = local.targets(products: productTargets).filter { target in
-                    target.kind != .test
-                }
-                return Unit(name: local.name, directory: Paths.normalize(local.path), targets: targets)
+            if case .dataCorrupted(let context) = error, !context.codingPath.isEmpty {
+                return Self.located(context)
             }
-            let package = PackageModel(root: Paths.normalize(root.path), targets: root.targets(products: productTargets))
-            return Model(root: Unit(package: package), units: units)
+            // Data that isn't JSON is corrupted at no path.
+            return "not JSON"
         }
 
-        let describe: @Sendable (String) throws -> Data
+        /// The decoder's words, without their full stop, after the place they are
+        /// about when there is one.
+        static func located(_ context: DecodingError.Context) -> String {
+            let path = Self.path(context.codingPath)
+            let words = context.debugDescription.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            return path.isEmpty ? words : "\(path): \(words)"
+        }
+
+        /// `targets[0].kind` for a coding path, or nothing for none.
+        static func path(_ keys: [any CodingKey]) -> String {
+            let components = keys.map { key in
+                key.intValue.map { index in
+                    "[\(index)]"
+                } ?? "." + key.stringValue
+            }
+            return String(components.joined().drop { character in
+                character == "."
+            })
+        }
+
+        /// What is wrong with the file as the tool's own model.
+        public let asModel: String
+        /// What is wrong with it as the output of `swift package describe`.
+        public let asDescribe: String
     }
 }
 
@@ -197,24 +285,24 @@ extension Project.Model: Codable {
         case root, targets, units
     }
 
-    /// Reads a project as `--model` gives it: the root package's model, as
-    /// `PackageModel` writes it, and the other units beside it, which a
-    /// model written before row 88 leaves out.
+    /// Reads a project as `--model` gives it: the root unit's folder and
+    /// targets, and the other units beside them, which a model written
+    /// before row 88 leaves out.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let package = PackageModel(
-            root: try container.decode(String.self, forKey: .root),
-            targets: try container.decode([PackageModel.Target].self, forKey: .targets)
+        let root = Project.Unit(
+            directory: try container.decode(String.self, forKey: .root),
+            targets: try container.decode([Project.Target].self, forKey: .targets)
         )
         let units = try container.decodeIfPresent([Project.Unit].self, forKey: .units) ?? []
-        self.init(root: Project.Unit(package: package), units: units)
+        self.init(root: root, units: units)
     }
 
     /// The project in a file that `--model` names: the tool's own model, as
     /// the plugin writes it, or the output of `swift package describe --type
     /// json`, which gives the package alone (row 59).
-    /// - Throws: `ModelFileError`, which says what each format found wrong,
-    ///   when the file is neither.
+    /// - Throws: `Project.ModelFileError`, which says what each format found
+    ///   wrong, when the file is neither.
     public init(modelFile data: Data) throws {
         let asModel: DecodingError
         do {
@@ -224,10 +312,13 @@ extension Project.Model: Codable {
             asModel = error
         }
         do {
-            let describe = PackageModel.json(inDescribeOutput: String(decoding: data, as: UTF8.self))
-            self.init(package: try PackageModel(describeJSON: describe))
+            let describe = Project.SwiftPackageReader.json(inDescribeOutput: String(decoding: data, as: UTF8.self))
+            self.init(root: try Project.SwiftPackageReader.unit(describeJSON: describe))
         } catch let error as DecodingError {
-            throw ModelFileError(asModel: PackageModel.reason(asModel), asDescribe: PackageModel.reason(error))
+            throw Project.ModelFileError(
+                asModel: Project.ModelFileError.reason(asModel),
+                asDescribe: Project.ModelFileError.reason(error)
+            )
         }
     }
 

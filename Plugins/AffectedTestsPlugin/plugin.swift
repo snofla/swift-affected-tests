@@ -127,7 +127,7 @@ struct AffectedTestsPlugin: CommandPlugin {
         return found
     }
 
-    /// The package's targets, in the shape of `PackageModel.Target`.
+    /// The package's targets, in the shape of `Project.Target`.
     func targets(of package: Package, localProducts: Set<Product.ID>) -> [[String: Any]] {
         let dynamicLibraries = package.products.filter { product in
             (product as? LibraryProduct)?.kind == .dynamic
@@ -142,7 +142,7 @@ struct AffectedTestsPlugin: CommandPlugin {
         }
     }
 
-    /// Same shape as `PackageModel.Target` in AffectedTestsCore, or nil for a
+    /// Same shape as `Project.Target` in AffectedTestsCore, or nil for a
     /// target that isn't a source module, such as a binary or system-library
     /// target, which the model leaves out.
     func model(of target: any Target, isInDynamicLibrary: Bool, localProducts: Set<Product.ID>) -> [String: Any]? {

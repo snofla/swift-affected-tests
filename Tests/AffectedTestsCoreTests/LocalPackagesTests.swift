@@ -68,13 +68,13 @@ import Testing
 
     @Test func theMapNamesAFileOfALocalPackage() throws {
         let json = #"{"entries": [{"paths": ["../B/README.md"], "testFiles": ["Tests/APlainTests/APlainTests.swift"]}]}"#
-        let map = try TestMap(json: Data(json.utf8), model: Self.project.package, boundary: "/repo")
-        let s = self.select(["/repo/app/Packages/B/README.md"], options: SelectorOptions(testMap: map))
+        let map = try TestMap(json: Data(json.utf8), unit: Self.project.root, boundary: "/repo")
+        let s = self.select(["/repo/app/Packages/B/README.md"], options: .init(testMap: map))
         #expect(s.ignoredFiles.isEmpty)
         #expect(s.testTargets.map(\.target) == ["APlainTests"])
     }
 
-    func select(_ changed: [String], options: SelectorOptions = .init()) -> Selection {
+    func select(_ changed: [String], options: AffectedTestsCore.Selector.Options = .init()) -> Selection {
         let selector = Selector(project: Self.project, options: options) { path in
             Self.files[path].map(TokenScanner.scan)
         }
@@ -83,11 +83,11 @@ import Testing
 
     static func target(
         _ name: String,
-        _ kind: PackageModel.Kind = .library,
+        _ kind: Project.Target.Kind = .library,
         in package: String,
         file: String,
         dependencies: [String] = []
-    ) -> PackageModel.Target {
+    ) -> Project.Target {
         let directory = "\(package)/\(kind == .test ? "Tests" : "Sources")/\(name)"
         return .init(
             name: name,

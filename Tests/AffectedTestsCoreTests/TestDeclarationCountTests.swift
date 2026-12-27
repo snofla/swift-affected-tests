@@ -39,7 +39,7 @@ import Testing
     /// (row 71).
     @Test func namesInTheMapThatMatchNothingAreReported() {
         let map = TestMap(entries: [], xcTestCases: XCTestCases(["Legacy*", "XCTestCase", "AddTests", "Missing*", "UI?"]))
-        let selector = Selector(model: Self.model, options: SelectorOptions(testMap: map)) { path in
+        let selector = Selector(project: Project.Model(root: Self.unit), options: .init(testMap: map)) { path in
             Self.files[path].map(TokenScanner.scan)
         }
         let counted = selector.counting(Self.selection([]))
@@ -57,8 +57,8 @@ import Testing
 
     /// Two test targets: `CoreTests`, whose `AddTests` spans two files, with
     /// a deleted file and a resource, and `UITests`.
-    static let model = PackageModel(
-        root: "/pkg",
+    static let unit = Project.Unit(
+        directory: "/pkg",
         targets: [
             .init(name: "Core", moduleName: "Core", kind: .library, directory: "/pkg/Sources/Core", sources: ["/pkg/Sources/Core/Core.swift"], dependencies: []),
             .init(
@@ -94,7 +94,7 @@ import Testing
         "/pkg/Tests/UITests/C.swift": "import Testing\n@Suite struct UITests { @Test func a() {}\n@Test func b() {} }\n",
     ]
 
-    static let selector = Selector(model: Self.model) { path in
+    static let selector = Selector(project: Project.Model(root: Self.unit)) { path in
         Self.files[path].map(TokenScanner.scan)
     }
 }

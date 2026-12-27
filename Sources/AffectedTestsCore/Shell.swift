@@ -52,31 +52,6 @@ public enum Git {
 }
 
 
-extension PackageModel {
-    /// Loads the model with `swift package describe --type json`, of the
-    /// package alone: `Project.SwiftPackageReader` reads its local packages
-    /// too.
-    public static func describe(packageAt path: String) throws -> PackageModel {
-        try PackageModel(describeJSON: Self.describeOutput(at: path))
-    }
-
-    /// The JSON that `swift package describe --type json` writes for the
-    /// package at `path`.
-    static func describeOutput(at path: String) throws -> Data {
-        let output = try Shell.run(["swift", "package", "describe", "--type", "json"], in: path)
-        return Self.json(inDescribeOutput: output)
-    }
-
-    /// The JSON in what `swift package describe` printed: from its first `{`,
-    /// or all of it when it has none, which then fails to decode.
-    /// - Older toolchains may print warnings before the JSON.
-    static func json(inDescribeOutput output: String) -> Data {
-        let start = output.firstIndex(of: "{") ?? output.startIndex
-        return Data(output[start...].utf8)
-    }
-}
-
-
 enum Shell {
     /// Runs a program found on PATH and returns its standard output.
     static func run(_ arguments: [String], in directory: String) throws -> String {

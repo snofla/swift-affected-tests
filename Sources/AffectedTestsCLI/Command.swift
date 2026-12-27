@@ -32,10 +32,10 @@ public enum Command {
     static func run(_ options: Options, console: Console) throws -> Int32 {
         let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
         let project = try Self.loadProject(options, packagePath: packagePath)
-        let model = project.package
-        let testMap = try TestMap.load(for: model, boundary: Self.base(ofChangedFiles: model))
-        let changed = try Self.changedFiles(options, packagePath: packagePath, model: model, console: console)
-        let listWarning = Self.warning(options, changedFiles: changed, model: model, testMap: testMap)
+        let root = project.root
+        let testMap = try TestMap.load(for: root, boundary: Self.base(ofChangedFiles: root))
+        let changed = try Self.changedFiles(options, packagePath: packagePath, root: root, console: console)
+        let listWarning = Self.warning(options, changedFiles: changed, root: root, testMap: testMap)
         if let listWarning {
             console.writeError(listWarning)
         }
@@ -66,7 +66,7 @@ public enum Command {
         }
         do {
             return try Project.Model(modelFile: data)
-        } catch let error as ModelFileError {
+        } catch let error as Project.ModelFileError {
             throw CommandError(
                 "\(modelPath) is no package model: as the model the plugin writes, \(error.asModel); "
                     + "as the output of `swift package describe --type json`, \(error.asDescribe)"
@@ -129,8 +129,11 @@ public enum Command {
         changedFiles: [String],
         timings: TestTimings?
     ) -> Selection {
-        let selectorOptions = SelectorOptions(runAllOnUnownedFiles: options.runAllOnUnowned, testMap: testMap)
-        let selector = Selector(project: project, options: selectorOptions, scanner: scanner)
+        let selector = Selector(
+            project: project,
+            options: .init(runAllOnUnownedFiles: options.runAllOnUnowned, testMap: testMap),
+            scanner: scanner
+        )
         let selection = selector.select(changedFiles: changedFiles)
         guard Self.counts(options) else {
             return selection
@@ -138,7 +141,7 @@ public enum Command {
         let counted = timings.map { timings in
             selector.timing(selector.counting(selection), with: timings)
         } ?? selector.counting(selection)
-        guard let (top, tracked) = Self.trackedFiles(project.package, testMap: testMap) else {
+        guard let (top, tracked) = Self.trackedFiles(project.root, testMap: testMap) else {
             return counted
         }
         return selector.checkingPaths(counted, trackedFiles: tracked, in: top, changedFiles: changedFiles)
@@ -148,8 +151,8 @@ public enum Command {
     /// files git tracks there, relative to it, which the map's paths are
     /// checked against (row 77); nil when the map has no paths, or the
     /// package is in no git repository, which then gets no report.
-    static func trackedFiles(_ model: PackageModel, testMap: TestMap) -> (top: String, files: [String])? {
-        guard testMap.hasPaths, let top = try? Git.topLevel(of: model.root) else {
+    static func trackedFiles(_ root: Project.Unit, testMap: TestMap) -> (top: String, files: [String])? {
+        guard testMap.hasPaths, let top = try? Git.topLevel(of: root.directory) else {
             return nil
         }
         return (try? Git.trackedFiles(inTopLevel: top)).map { files in
@@ -160,7 +163,7 @@ public enum Command {
     /// The changed files: from `--changed-files` when given, otherwise from
     /// git. Relative paths from `--changed-files` are resolved against the
     /// base `base(ofChangedFiles:)` gives.
-    static func changedFiles(_ options: Options, packagePath: String, model: PackageModel, console: Console) throws -> [String] {
+    static func changedFiles(_ options: Options, packagePath: String, root: Project.Unit, console: Console) throws -> [String] {
         guard let path = options.changedFilesPath else {
             return try Git.changedFiles(
                 in: packagePath,
@@ -176,7 +179,7 @@ public enum Command {
         let paths = lines.filter { line in
             !line.isEmpty
         }
-        let base = Self.base(ofChangedFiles: model)
+        let base = Self.base(ofChangedFiles: root)
         return paths.map { path in
             path.hasPrefix("/") ? path : base + "/" + path
         }
@@ -187,15 +190,15 @@ public enum Command {
     /// directory, or come from another checkout. The files git reports get none, since git
     /// names them from its own top level, and a change outside the package
     /// is an ordinary reason for selecting nothing.
-    static func warning(_ options: Options, changedFiles: [String], model: PackageModel, testMap: TestMap) -> String? {
+    static func warning(_ options: Options, changedFiles: [String], root: Project.Unit, testMap: TestMap) -> String? {
         let known = changedFiles.contains { file in
-            model.contains(file) || testMap.covers(file)
+            root.contains(file) || testMap.covers(file)
         }
         guard options.changedFilesPath != nil, !changedFiles.isEmpty, !known else {
             return nil
         }
-        let base = Self.base(ofChangedFiles: model)
-        return "warning: no path in the --changed-files list (\(changedFiles.count) read) is inside the package at \(model.root); relative paths are read from \(base)"
+        let base = Self.base(ofChangedFiles: root)
+        return "warning: no path in the --changed-files list (\(changedFiles.count) read) is inside the package at \(root.directory); relative paths are read from \(base)"
     }
 
     /// The selection's warning about ignored files, unless the explanation
@@ -212,8 +215,8 @@ public enum Command {
     /// level of the git working tree that holds the package, since git and CI
     /// providers name changed files from there, or the package root when the
     /// package is in no git working tree.
-    static func base(ofChangedFiles model: PackageModel) -> String {
-        (try? Git.topLevel(of: model.root)) ?? model.root
+    static func base(ofChangedFiles root: Project.Unit) -> String {
+        (try? Git.topLevel(of: root.directory)) ?? root.directory
     }
 
     /// The list `--changed-files` names: standard input for `-`, else the file.

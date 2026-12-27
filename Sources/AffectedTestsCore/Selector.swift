@@ -7,17 +7,44 @@ import Foundation
 /// 3. A test file is selected when it imports an affected module, or when it changed itself.
 /// 4. A selected file contributes its top-level types and `@Test` functions to the filter.
 ///
-/// `Scanner` finds the facts of a file: `TokenScanner` unless another is
-/// named, as in `Selector(model: model, scanner: OtherScanner.self)`.
-public struct Selector<Scanner: SourceScanning>: Sendable {
+/// A scanner finds the facts of a file: `TokenScanner` unless another is
+/// named, as in `Selector(project: project, scanner: OtherScanner.self)`.
+public struct Selector: Sendable {
+    /// What a selector runs everything for, and the package's map.
+    public struct Options: Sendable {
+        public init(
+            runAllOnUnownedFiles: Bool = true,
+            runAllFiles: [String] = ["Package.swift", "Package.resolved", TestMap.fileName],
+            testMap: TestMap = .empty
+        ) {
+            self.runAllOnUnownedFiles = runAllOnUnownedFiles
+            self.runAllFiles = runAllFiles
+            self.testMap = testMap
+        }
+
+        /// When true, as by default, a changed file inside the package that
+        /// belongs to no target, that the map doesn't map and that its
+        /// `unaffectedPaths` don't name runs everything (row 31). When false, it
+        /// is ignored, and warned of.
+        public let runAllOnUnownedFiles: Bool
+        /// Files (relative to the package root) whose change always runs
+        /// everything: the manifest, the resolved versions and the package's
+        /// map, which decides what a change selects (row 78).
+        public let runAllFiles: [String]
+        /// The tests that paths affect beyond what the targets show, from the
+        /// package's `.affected-tests.json`.
+        public let testMap: TestMap
+    }
+
+
     /// - Parameters:
     ///   - project: the project; its root's tests are the ones selected.
     ///   - scanner: the scanner the selector reads files with.
     ///   - readFile: reads a file; `Scanner.scan(fileAt:)` when nil.
-    public init(
+    public init<Scanner: SourceScanning>(
         project: Project.Model,
-        options: SelectorOptions = .init(),
-        scanner: Scanner.Type,
+        options: Options = .init(),
+        scanner: Scanner.Type = TokenScanner.self,
         readFile: (@Sendable (String) -> SourceFacts?)? = nil
     ) {
         self.project = project.normalized()
@@ -26,16 +53,6 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         self.readFile = readFile ?? { path in
             Scanner.scan(fileAt: path, xcTestCases: xcTestCases)
         }
-    }
-
-    /// A selector for the tests of a package that depends on no other unit.
-    public init(
-        model: PackageModel,
-        options: SelectorOptions = .init(),
-        scanner: Scanner.Type,
-        readFile: (@Sendable (String) -> SourceFacts?)? = nil
-    ) {
-        self.init(project: Project.Model(package: model), options: options, scanner: scanner, readFile: readFile)
     }
 
     /// - Parameter changedFiles: absolute paths of changed (added, modified, deleted, renamed) files.
@@ -119,7 +136,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     /// True for a file in the root's folder that is in no other unit's
     /// folder, such as a package's inside the root's own (row 88).
     func isInRootOnly(_ file: String) -> Bool {
-        Paths.isInside(file, self.model.root) && self.project.unit(containing: file) == nil
+        Paths.isInside(file, self.project.root.directory) && self.project.unit(containing: file) == nil
     }
 
     /// The entry of `runAllFiles` that is `file`, or nil when there is none.
@@ -129,7 +146,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     /// from the root (row 88).
     func runAllFile(matching file: String) -> String? {
         let own = self.options.runAllFiles.first { name in
-            let path = Paths.resolve(name, against: self.model.root)
+            let path = Paths.resolve(name, against: self.project.root.directory)
             return file == path || (name == "Package.swift" && self.project.root.isDescription(file))
         }
         let described = self.project.units.contains { unit in
@@ -138,7 +155,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         return own ?? (described ? self.relative(file) : nil)
     }
 
-    func owningTarget(of file: String) -> PackageModel.Target? {
+    func owningTarget(of file: String) -> Project.Target? {
         // The target that lists the file as a source, or else the one with the
         // deepest directory that contains it, in the package or in a local
         // package.
@@ -186,7 +203,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
             self.project.target(named: name)?.moduleName
         }
         let affectedModuleNames = Set(moduleNames)
-        let testTargets = self.model.targets.filter { target in
+        let testTargets = self.project.root.targets.filter { target in
             target.kind == .test
         }
         let selected = testTargets.compactMap { target in
@@ -205,7 +222,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     /// changed file, the tests in its changed files, and in its other files
     /// that import an affected module. Nil when nothing in it is affected.
     func selection(
-        for target: PackageModel.Target,
+        for target: Project.Target,
         changedFiles: [String],
         mappedTests: [Mapping],
         affectedTargets: Set<String>,
@@ -239,7 +256,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     /// files with hidden inputs (row 83). Reads every Swift file of every
     /// test target, so only the outputs that show the count ask for it.
     public func counting(_ selection: Selection) -> Selection {
-        let testTargets = self.model.targets.filter { target in
+        let testTargets = self.project.root.targets.filter { target in
             target.kind == .test
         }
         let files = testTargets.map { target in
@@ -286,7 +303,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
         // The test targets by their module's name, which SwiftPM keeps
         // unique.
         var targets: [String: String] = [:]
-        for target in self.model.targets where target.kind == .test {
+        for target in self.project.root.targets where target.kind == .test {
             targets[target.moduleName] = target.name
         }
         let timed = timings.cases.compactMap { test in
@@ -355,7 +372,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     /// nil when there are none (row 83). Each is named relative to the
     /// package's root.
     func hiddenInputs(
-        in files: [(target: PackageModel.Target, files: [(path: String, facts: SourceFacts)])]
+        in files: [(target: Project.Target, files: [(path: String, facts: SourceFacts)])]
     ) -> [Selection.HiddenInput]? {
         let tests = self.options.testMap.entries.flatMap(\.tests)
         let inputs = files.flatMap { target, files in
@@ -439,7 +456,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     /// The affected targets among `target`'s dependencies that its tests can
     /// run as programs of their own, without importing them: a change to
     /// one of them reaches the tests through no import (row 54).
-    func programs(of target: PackageModel.Target, among affected: Set<String>) -> [PackageModel.Target] {
+    func programs(of target: Project.Target, among affected: Set<String>) -> [Project.Target] {
         let dependencies = target.dependencies.compactMap(self.project.target(named:))
         return dependencies.filter { dependency in
             dependency.runsOnItsOwn && affected.contains(dependency.name)
@@ -447,7 +464,7 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     }
 
     /// Why a test target runs whole because it depends on `program`.
-    static func reason(dependingOn program: PackageModel.Target) -> String {
+    static func reason(dependingOn program: Project.Target) -> String {
         let kind = program.kind == .executable ? "an executable target" : "a target of a dynamic library"
         return "depends on \(program.name), \(kind) the change affects; running the whole target"
     }
@@ -536,66 +553,13 @@ public struct Selector<Scanner: SourceScanning>: Sendable {
     // MARK: Paths
 
     func relative(_ file: String) -> String {
-        Paths.relative(file, to: self.model.root)
-    }
-
-    /// The project's root, as a package model.
-    public var model: PackageModel {
-        self.project.package
+        Paths.relative(file, to: self.project.root.directory)
     }
 
     public let project: Project.Model
-    public let options: SelectorOptions
+    public let options: Options
     /// Reads a file; injectable for tests.
     public let readFile: @Sendable (String) -> SourceFacts?
-}
-
-
-extension Selector where Scanner == TokenScanner {
-    /// A selector with today's scanner, `TokenScanner`.
-    /// - Parameter readFile: reads a file; `TokenScanner.scan(fileAt:)` when nil.
-    public init(
-        model: PackageModel,
-        options: SelectorOptions = .init(),
-        readFile: (@Sendable (String) -> SourceFacts?)? = nil
-    ) {
-        self.init(model: model, options: options, scanner: TokenScanner.self, readFile: readFile)
-    }
-
-    /// A selector for a project with today's scanner, `TokenScanner`.
-    public init(
-        project: Project.Model,
-        options: SelectorOptions = .init(),
-        readFile: (@Sendable (String) -> SourceFacts?)? = nil
-    ) {
-        self.init(project: project, options: options, scanner: TokenScanner.self, readFile: readFile)
-    }
-}
-
-
-public struct SelectorOptions: Sendable {
-    public init(
-        runAllOnUnownedFiles: Bool = true,
-        runAllFiles: [String] = ["Package.swift", "Package.resolved", TestMap.fileName],
-        testMap: TestMap = .empty
-    ) {
-        self.runAllOnUnownedFiles = runAllOnUnownedFiles
-        self.runAllFiles = runAllFiles
-        self.testMap = testMap
-    }
-
-    /// When true, as by default, a changed file inside the package that
-    /// belongs to no target, that the map doesn't map and that its
-    /// `unaffectedPaths` don't name runs everything (row 31). When false, it
-    /// is ignored, and warned of.
-    public let runAllOnUnownedFiles: Bool
-    /// Files (relative to the package root) whose change always runs
-    /// everything: the manifest, the resolved versions and the package's
-    /// map, which decides what a change selects (row 78).
-    public let runAllFiles: [String]
-    /// The tests that paths affect beyond what the targets show, from the
-    /// package's `.affected-tests.json`.
-    public let testMap: TestMap
 }
 
 
@@ -881,7 +845,7 @@ extension Selector {
 
 extension Selection.TestTargetSelection {
     /// A selection of nothing in `target`.
-    init(target: PackageModel.Target) {
+    init(target: Project.Target) {
         self.init(target: target.name, moduleName: target.moduleName, all: false, types: [], functions: [], reasons: [])
     }
 
