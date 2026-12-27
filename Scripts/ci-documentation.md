@@ -25,9 +25,9 @@ Everything above the first section is documentation and is not read as a
 rule.
 
 ## Documentation
-# Markdown: the README, AGENTS.md, CONVENTIONS.md, the row files and the
-# workflow's own files. README.md and CONVENTIONS.md hold code samples, but no
-# test reads them.
+# Markdown: AGENTS.md, CONVENTIONS.md, the row files and the workflow's own
+# files. CONVENTIONS.md holds code samples, but no test reads it. The README
+# is read, below.
 \.md$
 
 # The license text.
@@ -38,7 +38,7 @@ rule.
 ^Docs/
 
 # Documents for readers, such as Documentation/overview.html (row 69): no
-# target, test or script reads them.
+# target, test or script reads them but installing.md, below.
 ^Documentation/
 
 # GitHub Pages' switch to serve the files as they are, without Jekyll, so
@@ -56,3 +56,11 @@ rule.
 # VersionTests reads CHANGELOG.md, whose newest release must be the version
 # that --version prints. Item 28 of TODOs-Archive.md.
 ^CHANGELOG\.md$
+
+# VersionTests reads them too: the README may name no release of
+# swift-affected-tests-plugin later than this package's (row 47), and
+# installing.md names this package's version (row 86). Skipped as
+# documentation, a change to either was tested only by the checks a session
+# ran on main after a merge.
+^README\.md$
+^Documentation/installing\.md$
