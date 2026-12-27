@@ -100,6 +100,9 @@ build sees:
 | **Xcode** (row 87, not yet) | a workspace, or a project alone | a project: `project.pbxproj`, and a package the workspace holds | a target |
 | **Cargo** | a workspace | a package: `Cargo.toml` | a crate target: lib, bin, test |
 | **Gradle** | a build | a project: `build.gradle` | a source set |
+| **Bazel** | a repository | a package: a folder with a `BUILD` or `BUILD.bazel` file, without the subfolders that have their own | a rule, such as `//app/core:lib` |
+| **CMake** | a build tree | a source directory added with `add_subdirectory()`: its `CMakeLists.txt` | `add_library()`, `add_executable()` |
+| **Make** | the top-level make | a directory with its own `Makefile`, in a recursive make | a rule's target |
 
 The comparison is a guide, not a promise. Only SwiftPM is read today.
 
@@ -113,9 +116,30 @@ The comparison is a guide, not a promise. Only SwiftPM is read today.
   `Project.Model`: it holds projects, and packages by path, side by side. A
   project's schemes and test plans would be part of its description, since they
   decide which tests run.
-- **Bazel and Buck** model targets, and the files of each, in the build
-  itself. They can already answer which tests a change affects, with a query
-  over the graph, so they are not a kind of unit here.
+- **A Bazel package is the closest match to a unit.** A file belongs to the
+  package of the nearest folder above it with a `BUILD` file, as a file here
+  belongs to the deepest unit whose folder holds it, and a package inside
+  another's folder is not part of it. A label names both levels: `//app/core`
+  is the package, `:lib` the target. External repositories are like the
+  packages SwiftPM fetches from a URL.
+- **A CMake source directory is close, with looser bounds.** A target defined
+  in one `CMakeLists.txt` can be used across the whole build, as targets here
+  depend on targets of any unit. But a target may list sources in another
+  directory, so which directory owns a file is less clear than in Bazel or
+  SwiftPM. The build output is in a build tree of its own, outside the source.
+- **Make barely has units.** A `Makefile` describes rules for files, not
+  modules; only a recursive make, with a `Makefile` in each directory, has
+  something like units. A change to a `Makefile` remakes its targets only when
+  a rule lists the `Makefile` as a prerequisite, which many projects add by
+  hand.
+- **A description is data in Bazel, and a program in SwiftPM.** Bazel can
+  evaluate a `BUILD` file before and after a change and see which targets it
+  changed; tools such as bazel-diff and target-determinator choose affected
+  tests that way. `Package.swift` is Swift code, and what a change to it does
+  shows only by running both versions, so here a change to a description runs
+  every test.
+- **Bazel and Buck** already answer which tests a change affects, with a query
+  over their own graph, so they are not a kind of unit here.
 
 ## The types
 
