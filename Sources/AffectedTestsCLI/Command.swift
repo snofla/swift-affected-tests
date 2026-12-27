@@ -84,7 +84,7 @@ public enum Command {
     }
 
     /// A selector for the check, with the scanner `--scanner` names.
-    static func checker(_ options: Options, project: Project.Model, testMap: TestMap) -> Selector {
+    static func checker(_ options: Options, project: Project.Model, testMap: TestMap) -> AffectedTestsCore.Selector {
         #if SyntaxScanner
         guard options.scanner == "token" else {
             return Selector(project: project, options: .init(testMap: testMap), scanner: SyntaxScanner.self)
