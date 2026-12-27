@@ -104,8 +104,8 @@ one lives on GitHub, at `snofla/swift-affected-tests`, so:
   (measured with #3 and #4). Before pushing,
   `git merge-tree --write-tree --name-only origin/<other branch> HEAD` shows
   it. Once the first is merged, rebase the other branch onto `origin/main`,
-  as above: keep both rows unchanged and in number order, add up the README's
-  test count where both branches changed it, run
+  as above: keep both rows unchanged and in number order, add up the test count
+  in `Documentation/development.md` where both branches changed it, run
   `python3 Docs/check-rows.py`, and push with `--force-with-lease`. Every
   commit keeps its tag; a rebase makes no merge commit, and drops any merge
   commit the branch had.
@@ -253,8 +253,9 @@ Decided by the Maintainer on 2026-12-21, in row 28.
 - **A release is made in a pull request** that sets `Version.current`
   (`Sources/AffectedTestsCLI/Version.swift`), which `--version` prints, and
   adds the release's section at the top of `CHANGELOG.md`, naming the rows it
-  closes, and sets the README's `VERSION=` and its `from:` for this package;
-  `VersionTests` checks that they all agree, and that the README names no
+  closes, and sets `VERSION=` and the `from:` for this package in
+  `Documentation/installing.md` (row 86); `VersionTests` checks that they all
+  agree, and that the README names no
   release of swift-affected-tests-plugin later than this one. Once it is
   merged, the Maintainer tags the merge commit with the version, on their
   own machine, with `Scripts/tag-release.sh`: it checks out main and

@@ -3,8 +3,8 @@ import Foundation
 import Testing
 
 /// The package's version: what `--version` prints, that CHANGELOG.md names it
-/// as its newest release, and that the README's examples name it. Items 28
-/// and 47 of TODOs-Archive.md.
+/// as its newest release, and that the examples of installing it name it.
+/// Items 28, 47 and 86 of TODOs-Archive.md.
 @Suite struct VersionTests {
     @Test func versionPrintsTheVersion() throws {
         let run = try CommandTests.run(["--version"])
@@ -25,10 +25,11 @@ import Testing
         #expect(newest == "## \(Version.current)")
     }
 
-    /// The release pull request sets the version in the README's examples
-    /// too: how to install a release, and how to depend on this package.
-    @Test func theReadmesExamplesNameTheVersion() throws {
-        let lines = try Self.text(of: "README.md").split(separator: "\n")
+    /// The release pull request sets the version in the examples of
+    /// Documentation/installing.md too: how to install a release, and how to
+    /// depend on this package.
+    @Test func theInstallingExamplesNameTheVersion() throws {
+        let lines = try Self.text(of: "Documentation/installing.md").split(separator: "\n")
         let install = lines.filter { line in
             line.hasPrefix("VERSION=")
         }
