@@ -86,9 +86,23 @@ enum HelpTopic: String, CaseIterable, Equatable {
       Warning: Tests/KitTests/GoldenTests.swift uses #filePath, and no entry of
       .affected-tests.json names it, so a change to a file it reads that way doesn't select it
 
+      So is one that reaches a macro through a helper of another file, such as an enum of a support
+      target that its test target depends on. A top-level declaration that holds #filePath or #file
+      marks its name, and so does one that uses a marked name; a test file that uses a marked name
+      is reported with the files that hold the macros:
+
+      Warning: Tests/KitTests/HelperTests.swift uses #filePath through Tests/Support/Files.swift,
+      and no entry of .affected-tests.json names it, so a change to a file it reads that way
+      doesn't select it
+
+      Names are matched alone, so a name that two declarations share may report a file too many.
+
       Name it in an entry with the paths it reads. One that is a parameter's default value, as in
       file: StaticString = #filePath, or an argument labelled file or filePath, passes a source
-      location on and isn't reported.
+      location on and isn't reported; URL(filePath: #filePath) makes a URL to read beside the file,
+      and is. A test that reads a file by a path relative to the package's folder, where swift test
+      runs it, uses neither macro and isn't seen: run every test with the data files taken away after
+      the build to find such tests.
 
     UNAFFECTEDPATHS
       Paths, written as an entry's paths are, of files that no target owns and that affect no
@@ -208,9 +222,9 @@ enum HelpTopic: String, CaseIterable, Equatable {
       Shows     Warning: Tests/KitTests/GoldenTests.swift uses #filePath, and no entry of
                 .affected-tests.json names it, so a change to a file it reads that way doesn't
                 select it (with --explain, --format explain and --format json)
-      Why       A test that finds a file through #filePath or #file reads it at run time, which no
-                import shows; a change to the file selects its own target's importers, or
-                nothing, but not this test.
+      Why       A test that finds a file through #filePath or #file, itself or through a helper of
+                another file, reads it at run time, which no import shows; a change to the file
+                selects its own target's importers, or nothing, but not this test.
       Resolve   Map the paths it reads to it in an entry of .affected-tests.json:
                 { "paths": ["../golden/**"], "testFiles": ["Tests/KitTests/GoldenTests.swift"] }.
                 A test that reads only its own target's files needs none, since a change there

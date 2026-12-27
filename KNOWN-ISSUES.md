@@ -112,3 +112,34 @@ the test target it runs whole, `ACoreTests`, and exits with 4; through the plugi
 Measured with Swift 6.2 on Linux: SwiftPM builds this package, whether `ACore` uses B's product
 alone or both, and `describe` gives `["Shared"]` for it; the table is what the tool and the plugin
 selected for each change, with `--explain`.
+
+### A test that reads a file by a relative path
+
+`swift test` runs the tests in the package's folder, so a test can read a file there by a relative
+path, with no `#filePath` or `#file`. The check for hidden inputs looks for those two macros only,
+in a test file or in a declaration it uses through another file (rows 83, 90 and 91), so such a
+test isn't reported, and a change to the file it reads selects nothing for it unless
+`.affected-tests.json` names it.
+
+```swift
+// Tests/KitTests/RelativeTests.swift: not reported
+#expect(try String(contentsOfFile: "data/answer.txt", encoding: .utf8) == "\(answer())\n")
+```
+
+A string literal that starts with `../` or `./` would find some such tests, but would miss this one
+and name tests that only build paths; rather than guess in a warning, the Maintainer chose on
+2026-12-27 to document it (row 92). `--check` says so where it finds no hidden inputs.
+
+To find such tests, build them, take the data files away, and run every test:
+
+```sh
+swift build --build-tests
+mv data /tmp/data-away
+swift test --skip-build     # every test that reads data/ fails
+mv /tmp/data-away data
+```
+
+Measured with Swift 6.2 on Linux, on a package with `data/answer.txt` and four tests that read it:
+through `URL(fileURLWithPath: #filePath)`, `URL(filePath: #filePath)`, a helper of a support target,
+and the relative path above. `affected-tests --check` reports the first three, with either
+scanner; with `data/` taken away after the build, all four fail.

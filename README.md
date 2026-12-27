@@ -202,8 +202,9 @@ CoreTests: matchesTheExpectedSum()
   - Tests/CoreTests/ExpectedSumTests.swift: ../data/expected.txt changed, which .affected-tests.json maps with "../data/**" to it
 ```
 
-`--explain` warns of a test file that uses `#filePath` or `#file` and that no
-entry names, since such a test usually reads a file beside it. `swift package
+`--explain` warns of a test file that uses `#filePath` or `#file`, itself or
+through a helper of another file, and that no entry names, since such a test
+usually reads a file beside it. `swift package
 affected-tests --help map` describes every key, and
 [Documentation/selection.md](Documentation/selection.md#declaring-what-a-path-affects)
 says how each takes part in the selection. This repository's own

@@ -122,8 +122,11 @@ In the JSON:
 - `unmatchedPaths`, present only when there are any, lists the map's paths that
   match no file git tracks and no changed file.
 - `hiddenInputs`, present only when there are any, lists the test files that use
-  `#filePath` or `#file` and that no entry of the map names, as `{"file":
-  "Tests/KitTests/GoldenTests.swift", "macros": ["#filePath"]}`.
+  `#filePath` or `#file`, themselves or through a helper of another file, and
+  that no entry of the map names, as `{"file":
+  "Tests/KitTests/GoldenTests.swift", "macros": ["#filePath"]}`; `through`,
+  present only for a file that reaches a macro through a helper, lists the
+  files that hold the macros, as `"through": ["Tests/Support/Files.swift"]`.
 
 Only `--format json`, `--format explain` and `--explain` count the test
 declarations, look for hidden inputs and read `--timings`, since that reads
@@ -202,8 +205,10 @@ whatever changed, with the test targets it runs whole.
 - the paths of [`.affected-tests.json`](map.md) that match no file git tracks,
   which aren't checked outside git, and the names of its `xcTestCases` that
   match no class, superclass or extension of the test targets;
-- the test files that use `#filePath` or `#file` and that no entry of the map
-  names.
+- the test files that use `#filePath` or `#file`, themselves or through a
+  helper of another file, and that no entry of the map names; where there are
+  none, it says that a test that reads a file by a path relative to the
+  package's folder isn't seen.
 
 It exits with **4** when it finds an ambiguous dependency, or a path or a name
 of the map that matches nothing, and with 0 otherwise; the hidden inputs are
@@ -227,7 +232,7 @@ Ambiguous dependencies: 1
 Paths of .affected-tests.json that match no file: 1
   "Fixtures/**"
 Names in xcTestCases of .affected-tests.json that match no class or extension: none
-Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names: 1
+Test files with hidden inputs (#filePath or #file, themselves or through another file), which no entry of .affected-tests.json names: 1
   Tests/ACoreTests/PlainTests.swift: #filePath
 Check failed: 1 ambiguous dependency, 1 path that matches no file.
 ```
