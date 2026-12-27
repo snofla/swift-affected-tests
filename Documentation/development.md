@@ -56,9 +56,14 @@ language mode, with complete concurrency checking. Not yet tested:
 Xcode-generated test IDs.
 
 The selector reaches the scanner through protocols, one per kind of fact
-(`ImportScanning`, `TestDeclarationScanning`, composed into `SourceScanning`),
-and is generic over it. `SyntaxScanner` is in the `AffectedTestsSyntax` library,
+(`ImportScanning`, `TestDeclarationScanning`, composed into `SourceScanning`);
+its initializer is generic over the scanner, `TokenScanner` unless another is
+named. `SyntaxScanner` is in the `AffectedTestsSyntax` library,
 so a library user who needs only `TokenScanner` doesn't build swift-syntax.
+
+The selector works on a project: the package, as its root, and the packages it
+depends on by path, as units. [project.md](project.md) describes the model,
+what a unit is, and how a new kind of unit, such as an Xcode project, fits in.
 
 ## Releases
 

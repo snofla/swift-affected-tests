@@ -57,6 +57,14 @@ and the tool selects for those in the package, and those beside it that the map
 names. Each package that should select its tests adds the plugin, and runs it on
 its own.
 
+**Packages that depend on each other by path**, such as an app's package that
+uses `../Core` with `.package(path:)`. A change in `Core` selects the app's
+tests that import what it affects, through every package in between, and a
+change to `Core`'s `Package.swift` runs every test. `Core`'s own tests aren't
+the app's: the tool selects them when it runs in `Core`.
+[Documentation/project.md](Documentation/project.md) says how the tool models a
+project of packages.
+
 **An Xcode project whose code lives in packages.** Each package the project
 uses, in a folder of its repository, selects its own tests, as long as `swift
 test` can run them on macOS or Linux. The project needn't change.
@@ -74,10 +82,6 @@ It doesn't fit, or not yet:
 - **The test targets of an Xcode project or workspace itself**, which only
   `xcodebuild` runs: the tool reads a package's `Package.swift`, and selects for
   `swift test`.
-- **A change in another package of the repository** that yours depends on by
-  path isn't followed: inside your package's folder it runs every test; outside
-  it, it's ignored unless the map names it. Keep the full run on `main` for
-  that.
 
 ## Add it to your package
 

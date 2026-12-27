@@ -180,7 +180,7 @@ relative to another directory.
 | `--include-uncommitted` | Also take uncommitted and untracked files; the default without `--base`. |
 | `--changed-files <file>` | Read the changed paths from a file, one per line; `-` reads standard input. |
 | `--package-path <dir>` | The package root; the current directory by default. |
-| `--model <file>` | Read the package from a file instead of running `swift package describe`. |
+| `--model <file>` | Read the package, and the packages it depends on by path, from a file instead of running `swift package describe`. |
 | `--run-all-on-unowned` | The default: run everything when a changed file in the package belongs to no target, and the map neither maps it nor names it in `unaffectedPaths`. |
 | `--ignore-unowned` | Ignore such a file instead, and warn of it, as before 0.4.0. |
 | `--scanner syntax` | The default: read each Swift file's imports and tests from its syntax tree. |
@@ -205,11 +205,12 @@ no standard input, so `-` is an error there.
 
 **`--model`** reads either the output of `swift package describe --type json`,
 saved with `swift package describe --type json > package.json`, or the tool's
-own model, which is how the plugin passes the package in. The file's paths are
-absolute: make it from the checkout the tool runs on, at the same path, and
-again when `Package.swift` changes. A file from another commit or another
-directory selects against targets that aren't there. A file of neither format is
-an error (exit 1) that says what each format found wrong:
+own model, which is how the plugin passes the package in, with the packages it
+depends on by path. `describe`'s output gives the package alone. The file's
+paths are absolute: make it from the checkout the tool runs on, at the same
+path, and again when `Package.swift` changes. A file from another commit or
+another directory selects against targets that aren't there. A file of neither
+format is an error (exit 1) that says what each format found wrong:
 
 ```
 error: package.json is no package model: as the model the plugin writes, no "root"; as the output of `swift package describe --type json`, no "path"
