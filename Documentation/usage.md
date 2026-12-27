@@ -136,7 +136,7 @@ tool directly.
 
 ## Warnings
 
-The tool warns on standard error, and keeps its output and exit status, in two
+The tool warns on standard error, and keeps its output and exit status, in three
 cases.
 
 **Changed files outside the package were ignored because no target owns them.**
@@ -172,6 +172,22 @@ warning: no path in the --changed-files list (3 read) is inside the package at /
 Such a list gets only this warning. The files git reports never get it: git
 names them from its own top level, so they can't miss the package by being
 relative to another directory.
+
+**A dependency can't be told for sure.** Two local packages have a product of
+the same name, which `swift package describe` gives without its package, or two
+packages have a target of the same name, as module aliases allow. A change that
+reaches it runs every test target that depends on the ambiguous target whole,
+and the warning comes on every run, whatever changed, so that a team whose runs
+take long finds why:
+
+```
+warning: the product Shared, which ACore uses, is in more than one local package (../B, ../C), so which one it uses is unknown: a change that reaches it runs every test target that depends on ACore whole
+```
+
+[KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages) shows
+the case. Through the plugin, which knows each product's package, a product name
+never warns.
+
 ## Options
 
 | Option | What it does |
@@ -180,7 +196,7 @@ relative to another directory.
 | `--include-uncommitted` | Also take uncommitted and untracked files; the default without `--base`. |
 | `--changed-files <file>` | Read the changed paths from a file, one per line; `-` reads standard input. |
 | `--package-path <dir>` | The package root; the current directory by default. |
-| `--model <file>` | Read the package from a file instead of running `swift package describe`. |
+| `--model <file>` | Read the package, and the packages it depends on by path, from a file instead of running `swift package describe`. |
 | `--run-all-on-unowned` | The default: run everything when a changed file in the package belongs to no target, and the map neither maps it nor names it in `unaffectedPaths`. |
 | `--ignore-unowned` | Ignore such a file instead, and warn of it, as before 0.4.0. |
 | `--scanner syntax` | The default: read each Swift file's imports and tests from its syntax tree. |
@@ -205,11 +221,12 @@ no standard input, so `-` is an error there.
 
 **`--model`** reads either the output of `swift package describe --type json`,
 saved with `swift package describe --type json > package.json`, or the tool's
-own model, which is how the plugin passes the package in. The file's paths are
-absolute: make it from the checkout the tool runs on, at the same path, and
-again when `Package.swift` changes. A file from another commit or another
-directory selects against targets that aren't there. A file of neither format is
-an error (exit 1) that says what each format found wrong:
+own model, which is how the plugin passes the package in, with the packages it
+depends on by path. `describe`'s output gives the package alone. The file's
+paths are absolute: make it from the checkout the tool runs on, at the same
+path, and again when `Package.swift` changes. A file from another commit or
+another directory selects against targets that aren't there. A file of neither
+format is an error (exit 1) that says what each format found wrong:
 
 ```
 error: package.json is no package model: as the model the plugin writes, no "root"; as the output of `swift package describe --type json`, no "path"

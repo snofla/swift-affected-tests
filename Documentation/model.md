@@ -2,6 +2,9 @@
 
 `affected-tests --help model` prints this: the formats of the file `--model` reads. Through the plugin, `swift package affected-tests --help model` prints the same. A test keeps this copy equal to what the tool prints.
 
+What the model means, the units and their targets, and how the selection uses
+them, is in [project.md](project.md).
+
 ```text
 THE MODEL: --model <file>
 
@@ -15,7 +18,8 @@ THE OUTPUT OF swift package describe --type json
 
   The tool reads its "path", each target's "name", "c99name", "type", "path", "sources" and
   "target_dependencies", and each product's "type" and "targets", which tell the dynamic
-  libraries.
+  libraries. It describes the package alone: the packages it depends on by path, which the
+  tool otherwise reads as well, are left out.
 
 THE TOOL'S OWN MODEL, AS THE PLUGIN WRITES IT
   {
@@ -30,6 +34,14 @@ THE TOOL'S OWN MODEL, AS THE PLUGIN WRITES IT
         "dependencies": [],
         "isInDynamicLibrary": false
       }
+    ],
+    "units": [
+      {
+        "kind": "package",
+        "name": "Shared",
+        "directory": "/repo/Shared",
+        "targets": [ … ]
+      }
     ]
   }
 
@@ -40,7 +52,12 @@ THE TOOL'S OWN MODEL, AS THE PLUGIN WRITES IT
   kind                 library, executable, test, macro, plugin, snippet or other.
   directory            The target's directory.
   sources              The target's source files.
-  dependencies         The names of the package's targets it depends on.
+  dependencies         The names of the targets it depends on: in its own package, and the
+                       targets of the products it uses from a unit.
   isInDynamicLibrary   True when a dynamic library product of the package holds the target,
                        which a test may load from the build folder. May be left out: false.
+  units                The packages the package depends on by path, directly or not, each
+                       once: a change there is followed into the package's tests. Each has
+                       its "kind", package, its "name" and "directory", and its "targets",
+                       without its test targets. May be left out: none.
 ```

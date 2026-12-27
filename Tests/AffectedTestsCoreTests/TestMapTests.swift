@@ -216,8 +216,8 @@ import Testing
         defer {
             directory.remove()
         }
-        let model = PackageModel(root: directory.path, targets: [])
-        #expect(try TestMap.load(for: model, boundary: directory.path) == .empty)
+        let unit = Project.Unit(directory: directory.path, targets: [])
+        #expect(try TestMap.load(for: unit, boundary: directory.path) == .empty)
     }
 
     @Test func loadReadsThePackagesMap() throws {
@@ -227,20 +227,20 @@ import Testing
         }
         let test = try directory.write("", to: "Tests/CoreTests/CoreTests.swift")
         try directory.write(#"{"entries": [{"paths": ["data"], "testTargets": ["CoreTests"]}]}"#, to: ".affected-tests.json")
-        let target = PackageModel.Target(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: directory.path(of: "Tests/CoreTests"), sources: [test], dependencies: [])
-        let model = PackageModel(root: directory.path, targets: [target])
-        let map = try TestMap.load(for: model, boundary: directory.path)
+        let target = Project.Target(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: directory.path(of: "Tests/CoreTests"), sources: [test], dependencies: [])
+        let unit = Project.Unit(directory: directory.path, targets: [target])
+        let map = try TestMap.load(for: unit, boundary: directory.path)
         #expect(map.entries.map(\.tests) == [[TestMap.Test(target: "CoreTests", file: nil)]])
         #expect(map.matches(of: directory.path(of: "data/a.txt")).count == 1)
     }
 
     /// The map `json` of the package `/repo/pkg`, in the repository `/repo`.
     func map(_ json: String) throws -> TestMap {
-        try TestMap(json: Data(json.utf8), model: Self.model, boundary: "/repo")
+        try TestMap(json: Data(json.utf8), unit: Self.unit, boundary: "/repo")
     }
 
-    static let model = PackageModel(
-        root: "/repo/pkg",
+    static let unit = Project.Unit(
+        directory: "/repo/pkg",
         targets: [
             .init(name: "Core", moduleName: "Core", kind: .library, directory: "/repo/pkg/Sources/Core", sources: ["/repo/pkg/Sources/Core/Core.swift"], dependencies: []),
             .init(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: "/repo/pkg/Tests/CoreTests", sources: ["/repo/pkg/Tests/CoreTests/CoreTests.swift"], dependencies: ["Core"]),

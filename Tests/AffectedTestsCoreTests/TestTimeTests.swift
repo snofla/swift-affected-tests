@@ -65,10 +65,10 @@ import Testing
         Selection(runAllReason: nil, changedModules: ["Core"], affectedModules: ["Core"], testTargets: testTargets, ignoredFiles: [], testTime: time)
     }
 
-    static let selector = Selector(model: Self.model, scanner: TokenScanner.self) { _ in nil }
+    static let selector = Selector(project: Project.Model(root: Self.unit), scanner: TokenScanner.self) { _ in nil }
 
-    static let model = PackageModel(
-        root: "/pkg",
+    static let unit = Project.Unit(
+        directory: "/pkg",
         targets: [
             .init(name: "Core", moduleName: "Core", kind: .library, directory: "/pkg/Sources/Core", sources: [], dependencies: []),
             .init(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: "/pkg/Tests/CoreTests", sources: [], dependencies: ["Core"]),

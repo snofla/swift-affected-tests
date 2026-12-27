@@ -297,6 +297,29 @@ import Testing
         #expect(run.output.isEmpty)
     }
 
+    /// A team whose runs take long finds why in the warning, on every run
+    /// (row 88).
+    @Test func aProjectThatCantBeFollowedPreciselyIsWarnedOfOnEveryRun() throws {
+        let package = try Self.package()
+        defer {
+            package.remove()
+        }
+        let model = try Project.Model(modelFile: Data(contentsOf: URL(fileURLWithPath: package.path(of: "model.json"))))
+        let directory = package.path(of: "Other")
+        let target = Project.Target(name: "Core", moduleName: "Core", kind: .library, directory: directory + "/Sources/Core", sources: [], dependencies: [])
+        let other = Project.Unit(name: "Other", directory: directory, targets: [target])
+        let json = try JSONEncoder().encode(Project.Model(root: model.root, units: [other]))
+        _ = try package.write(String(decoding: json, as: UTF8.self), to: "model.json")
+        let warning = "warning: the target name Core is in more than one unit (., Other), so which one a dependency names is unknown: a change that reaches it runs every test target that depends on Core whole"
+        let source = try Self.run(package, changing: "Sources/Core/Core.swift")
+        #expect(source.status == 0)
+        #expect(source.output == ["--filter", #"^CoreTests\."#])
+        #expect(source.errors == [warning])
+        let test = try Self.run(package, changing: "Tests/CoreTests/CoreTests.swift")
+        #expect(test.output == ["--filter", #"^CoreTests\.(?:CoreTests)/"#])
+        #expect(test.errors == [warning])
+    }
+
     @Test func regexWritesTheFilterAlone() throws {
         let package = try Self.package()
         defer {
@@ -592,14 +615,14 @@ import Testing
         let core = try package.write("public let core = 1\n", to: prefix + "Sources/Core/Core.swift")
         let test = try package.write("import Testing\nimport Core\n@Suite struct CoreTests {\n    @Test func core() {}\n}\n", to: prefix + "Tests/CoreTests/CoreTests.swift")
         let root = subdirectory.map(package.path(of:)) ?? package.path
-        let model = PackageModel(
-            root: root,
+        let unit = Project.Unit(
+            directory: root,
             targets: [
-                PackageModel.Target(name: "Core", moduleName: "Core", kind: .library, directory: root + "/Sources/Core", sources: [core], dependencies: []),
-                PackageModel.Target(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: root + "/Tests/CoreTests", sources: [test], dependencies: ["Core"]),
+                Project.Target(name: "Core", moduleName: "Core", kind: .library, directory: root + "/Sources/Core", sources: [core], dependencies: []),
+                Project.Target(name: "CoreTests", moduleName: "CoreTests", kind: .test, directory: root + "/Tests/CoreTests", sources: [test], dependencies: ["Core"]),
             ]
         )
-        let json = try JSONEncoder().encode(model)
+        let json = try JSONEncoder().encode(Project.Model(root: unit))
         _ = try package.write(String(decoding: json, as: UTF8.self), to: "model.json")
         return package
     }

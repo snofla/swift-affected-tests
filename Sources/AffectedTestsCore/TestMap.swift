@@ -80,7 +80,7 @@ public struct TestMap: Equatable, Sendable {
         self.unaffectedPaths = unaffectedPaths
     }
 
-    /// The map in `json`, its paths relative to `model`'s root.
+    /// The map in `json`, its paths relative to `unit`'s folder.
     /// - Parameter boundary: the directory no path may lead out of, such as
     ///   the git repository's top level.
     /// - Throws: `TestMapError` when the JSON isn't a map, holds a value of
@@ -88,14 +88,14 @@ public struct TestMap: Equatable, Sendable {
     ///   map doesn't know, a path leads out of `boundary`, a test pattern
     ///   matches no test target or test file, or a name in `xcTestCases`
     ///   is no class name.
-    public init(json: Data, model: PackageModel, boundary: String) throws {
+    public init(json: Data, unit: Project.Unit, boundary: String) throws {
         let file: File
         do {
             file = try JSONDecoder().decode(File.self, from: json)
         } catch let error as DecodingError {
             throw TestMapError(Self.reason(for: error))
         }
-        let context = Context(model: model.normalized(), boundary: Paths.normalize(boundary))
+        let context = Context(unit: unit.normalized(), boundary: Paths.normalize(boundary))
         self.entries = try (file.entries ?? []).enumerated().map { index, entry in
             try context.entry(entry, number: index + 1)
         }
@@ -105,7 +105,7 @@ public struct TestMap: Equatable, Sendable {
         }
         self.xcTestCases = XCTestCases(names)
         self.unaffectedPaths = try (file.unaffectedPaths ?? []).map { path in
-            try PathPattern(path, root: context.model.root, boundary: context.boundary)
+            try PathPattern(path, root: context.unit.directory, boundary: context.boundary)
         }
     }
 
@@ -193,12 +193,12 @@ public struct TestMap: Equatable, Sendable {
 
     /// The map in the package's `.affected-tests.json`, or an empty map when
     /// the package has none.
-    public static func load(for model: PackageModel, boundary: String) throws -> TestMap {
-        let path = Paths.join(model.root, Self.fileName)
+    public static func load(for unit: Project.Unit, boundary: String) throws -> TestMap {
+        let path = Paths.join(unit.directory, Self.fileName)
         guard let data = FileManager.default.contents(atPath: path) else {
             return Self.empty
         }
-        return try TestMap(json: data, model: model, boundary: boundary)
+        return try TestMap(json: data, unit: unit, boundary: boundary)
     }
 
     /// The entries whose patterns match `path`, an absolute, normalized path,
@@ -415,8 +415,8 @@ extension TestMap {
 
     /// What an entry of the file is read against.
     struct Context {
-        init(model: PackageModel, boundary: String) {
-            self.model = model
+        init(unit: Project.Unit, boundary: String) {
+            self.unit = unit
             self.boundary = boundary
         }
 
@@ -428,7 +428,7 @@ extension TestMap {
                 throw TestMapError("entry \(number) needs paths, and testTargets or testFiles")
             }
             let patterns = try entry.paths.map { path in
-                try PathPattern(path, root: self.model.root, boundary: self.boundary)
+                try PathPattern(path, root: self.unit.directory, boundary: self.boundary)
             }
             let wholeTargets = try targets.flatMap(self.testTargets(matching:))
             let testFiles = try files.flatMap(self.testFiles(matching:))
@@ -443,7 +443,7 @@ extension TestMap {
         /// The whole test targets whose names `pattern` matches, where `*`
         /// matches any characters and `?` one.
         func testTargets(matching pattern: String) throws -> [Test] {
-            let targets = self.model.targets.filter { target in
+            let targets = self.unit.targets.filter { target in
                 target.kind == .test && PathPattern.matches(name: target.name, pattern)
             }
             guard !targets.isEmpty else {
@@ -457,8 +457,8 @@ extension TestMap {
         /// The Swift sources of test targets that `pattern`, a path pattern
         /// relative to the package that stays inside it, matches.
         func testFiles(matching pattern: String) throws -> [Test] {
-            let pathPattern = try PathPattern(pattern, root: self.model.root, boundary: self.model.root)
-            let testTargets = self.model.targets.filter { target in
+            let pathPattern = try PathPattern(pattern, root: self.unit.directory, boundary: self.unit.directory)
+            let testTargets = self.unit.targets.filter { target in
                 target.kind == .test
             }
             let tests = testTargets.flatMap { target in
@@ -471,7 +471,7 @@ extension TestMap {
         }
 
         /// The Swift sources of `target` that `pattern` matches.
-        func testFiles(of target: PackageModel.Target, matching pattern: PathPattern) -> [Test] {
+        func testFiles(of target: Project.Target, matching pattern: PathPattern) -> [Test] {
             let files = target.sources.filter { file in
                 file.hasSuffix(".swift") && pattern.matches(file)
             }
@@ -480,7 +480,7 @@ extension TestMap {
             }
         }
 
-        let model: PackageModel
+        let unit: Project.Unit
         let boundary: String
     }
 }

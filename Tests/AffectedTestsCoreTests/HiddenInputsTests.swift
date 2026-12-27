@@ -66,20 +66,20 @@ import Testing
 
     // Named in full: on macOS, Foundation's Objective-C Selector, which isn't
     // generic, would be taken.
-    static func selector(map: TestMap = .empty) -> AffectedTestsCore.Selector<TokenScanner> {
-        AffectedTestsCore.Selector(model: Self.model, options: SelectorOptions(testMap: map)) { path in
+    static func selector(map: TestMap = .empty) -> AffectedTestsCore.Selector {
+        AffectedTestsCore.Selector(project: Project.Model(root: Self.unit), options: .init(testMap: map)) { path in
             Self.files[path].map(TokenScanner.scan)
         }
     }
 
     static func map(_ json: String) throws -> TestMap {
-        try TestMap(json: Data(json.utf8), model: Self.model, boundary: "/")
+        try TestMap(json: Data(json.utf8), unit: Self.unit, boundary: "/")
     }
 
     /// Two test targets, whose files use the macros or don't, and a source
     /// target whose file uses one, which isn't a test's.
-    static let model = PackageModel(
-        root: "/pkg",
+    static let unit = Project.Unit(
+        directory: "/pkg",
         targets: [
             .init(name: "Core", moduleName: "Core", kind: .library, directory: "/pkg/Sources/Core", sources: ["/pkg/Sources/Core/Core.swift"], dependencies: []),
             .init(

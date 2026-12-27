@@ -7,7 +7,8 @@ doesn't do.
 ## How it selects
 
 1. **Changed files → targets.** Each changed file is mapped to the target whose
-   directory holds it. A resource counts as a change to its target.
+   directory holds it, in the package or in a package it depends on by path. A
+   resource counts as a change to its target.
 2. **Targets → affected modules.** The changed source targets, and every target
    that depends on them, transitively: change `Core`, and `Feature`, which
    depends on `Core`, is affected too.
@@ -19,11 +20,14 @@ doesn't do.
 
 ### Safety rules
 
-Where an import says too little, the tool selects more:
+Where an import says too little, the tool selects more. Where the build graph
+can't be read for sure, it runs every test of the ambiguous subgraph, and warns
+on every run: the Maintainer prefers that to a guess.
 
 | Change | Result |
 |---|---|
 | `Package.swift`, `Package@swift-*.swift`, `Package.resolved`, [`.affected-tests.json`](#declaring-what-a-path-affects) | run **everything** |
+| `Package.swift` or `Package@swift-*.swift` of a package it depends on by path | run **everything** |
 | Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase`, or `func test…()` that XCTest runs: no parameters, not `static`, in a test case or an extension of one) | run the **whole test target**; when a class inherits a base class from another file, or an extension is in a file of its own, name it in the map's [`xcTestCases`](#declaring-what-a-path-affects) |
 | Test file that also declares a helper: a top-level function, variable, type or extension that holds no tests and isn't `private` or `fileprivate` | run the **whole test target**, as another file's tests may call it |
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
@@ -32,7 +36,9 @@ Where an import says too little, the tool selects more:
 | Executable target, or target of a dynamic library, that a test target declares as a dependency, changed or affected | run the **whole test target**: its tests run the program or load the library, and import neither |
 | File that the package's [`.affected-tests.json`](#declaring-what-a-path-affects) maps | run what its entry names, besides what the file's target selects |
 | File outside every target (README, fixtures, scripts, CI configuration, …) | inside the package's folder, run **everything**, or nothing with `--ignore-unowned`; outside it, ignored; anywhere in the repository, map it, or name it in `unaffectedPaths`, in [`.affected-tests.json`](#declaring-what-a-path-affects) |
-| `.build/`, `.swiftpm/` | always ignored |
+| File of a package it depends on by path that no target owns, that package's own tests included | ignored, with a warning, unless the map names it: no test of the package can see it |
+| `.build/`, `.swiftpm/`, of the package or of a package it depends on by path | always ignored |
+| Change that reaches a dependency the tool can't tell for sure: a product name that two local packages have, which `describe` gives without its package, or a target name that two packages have, as module aliases allow | run the **whole test targets** that depend on the ambiguous target, and [warn](usage.md#warnings) on every run |
 
 ## Declaring what a path affects
 
@@ -135,11 +141,15 @@ same text.
   dependencies: ["tool"])`, which SwiftPM accepts and which also builds it
   before the tests, and a change that affects it runs the whole test target. Or
   name the test in [`.affected-tests.json`](#declaring-what-a-path-affects).
-- **Local path dependencies**, other packages in the repository, are not
-  followed yet; changes there are ignored. A change there runs everything only
-  when the dependency lies inside the package's folder, as any file there that
-  no target owns does. A file outside it is ignored unless
-  [`.affected-tests.json`](#declaring-what-a-path-affects) maps it.
+- **Local path dependencies** are followed, as
+  [project.md](project.md#how-the-selector-uses-it) says: their targets join the
+  package's, and a change there selects the tests that import what it affects.
+  When two local packages have a product of the same name, the standalone tool
+  can't tell which one a target uses, and runs the tests that depend on it
+  whole, as
+  [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages)
+  shows; so does a target name that two packages have, which module aliases
+  allow.
 - **SwiftPM only.** Xcode projects and workspaces are not supported in this
   version.
 - **Swift scanning is syntactic.** The scanner reads each file on its own, with
@@ -153,5 +163,5 @@ same text.
 [KNOWN-ISSUES.md](../KNOWN-ISSUES.md) says what the tool does that costs more
 than it should, with what was measured.
 
-Ideas for the next version: local path-dependency packages, and Xcode projects
-(`xcodebuild -only-testing`).
+Ideas for the next version: Xcode projects (`xcodebuild -only-testing`), as
+[project.md](project.md#a-new-kind-of-unit) sketches.

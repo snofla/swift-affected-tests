@@ -86,4 +86,5 @@ $AT --package-path . --base origin/main --explain
 
 Add `--disable-default-traits` to the build for a tool without swift-syntax, and
 pass `--scanner token` on every run. The standalone tool reads the package with
-`swift package describe --type json`.
+`swift package describe --type json`, and each package it depends on by path the
+same way.
