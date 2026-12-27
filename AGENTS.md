@@ -307,8 +307,9 @@ Decided by the Maintainer on 2026-12-21, in row 28.
   (row 47). GitHub holds that pull request's CI until the Maintainer
   approves it, since a bot opened it. The Maintainer merges it, and
   a workflow there tags its merge commit with the same version, with a
-  deploy key; CI on that tag checks it. So a release takes one tag by hand,
-  here.
+  deploy key; that is the only run the merge starts, since CI there runs on
+  pull requests only (decided by the Maintainer on 2026-12-27). So a release
+  takes one tag by hand, here.
   Only then can the README's `from:` for the plugin name the new version,
   in a pull request of its own; a patch release doesn't need it.
 - **Between releases, `--version` prints the last release's version**: the
