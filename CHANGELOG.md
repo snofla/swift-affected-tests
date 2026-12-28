@@ -11,6 +11,31 @@ Where a section names the README, a row, a pull request or a file, it means
 swift-affected-tests'; swift-affected-tests-plugin keeps a copy of this file,
 taken from each release, and its versions are the tool's.
 
+## 0.5.1
+
+A patch: the report of test files with hidden inputs finds two kinds it
+missed, from issues #123 and #124, and says what it can't see, from #125.
+The options, the exit codes and what a change selects are unchanged; the
+JSON and the libraries' API only gain.
+
+- `URL(filePath: #filePath)`, Foundation's current way to make a file URL,
+  counts as a hidden input, as `URL(fileURLWithPath: #filePath)` does; so do
+  `URL.init(…)`, `Foundation.URL(…)` and `.init(…)` with the type inferred.
+  `file:` and `filePath:` in any other call still pass a source location on
+  (row 90).
+- A test file that reaches `#filePath` or `#file` through a helper of
+  another file, such as an enum of a support target its test target depends
+  on, is reported with the files that hold the macros: `uses #filePath
+  through Tests/Support/Files.swift`, and `through` in the JSON. The tool
+  follows the names of top-level declarations, each judged by itself, in
+  the test targets and the targets they depend on. AffectedTestsCore gains
+  `NamedDeclaration`, `SourceFacts.declarations` and
+  `Selection.HiddenInput.through` (row 91).
+- `--check` says, where it finds no hidden inputs, that a test that reads a
+  file by a path relative to the package's folder isn't seen.
+  `KNOWN-ISSUES.md` says when a change to such a file leaves the test out,
+  and how to find such tests (row 92).
+
 ## 0.5.0
 
 A project of several packages, and a check of what the tool can't read for
