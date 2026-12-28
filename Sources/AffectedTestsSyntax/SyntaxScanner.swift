@@ -71,10 +71,10 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     /// The identifiers under `node`, in source order.
     static func identifiers(in node: Syntax) -> [String] {
         node.tokens(viewMode: .sourceAccurate).filter { token in
-            if case .identifier = token.tokenKind {
-                return true
+            guard case .identifier = token.tokenKind else {
+                return false
             }
-            return false
+            return true
         }.map(\.text)
     }
 
