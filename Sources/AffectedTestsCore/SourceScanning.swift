@@ -70,7 +70,8 @@ extension SourceScanning {
             declaresHelpers: declarations.declaresHelpers,
             testCounts: declarations.testCounts,
             xcTestTypes: declarations.xcTestTypes,
-            pathMacros: declarations.pathMacros
+            pathMacros: declarations.pathMacros,
+            declarations: declarations.declarations
         )
     }
 
@@ -102,7 +103,8 @@ public struct TestDeclarations: Equatable, Sendable {
         declaresHelpers: Bool = false,
         testCounts: [String: Int] = [:],
         xcTestTypes: [XCTestType] = [],
-        pathMacros: [String] = []
+        pathMacros: [String] = [],
+        declarations: [NamedDeclaration] = []
     ) {
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
@@ -111,6 +113,7 @@ public struct TestDeclarations: Equatable, Sendable {
         self.testCounts = testCounts
         self.xcTestTypes = xcTestTypes
         self.pathMacros = pathMacros
+        self.declarations = declarations
     }
 
     /// Names of top-level types declared or extended in the file
@@ -142,6 +145,34 @@ public struct TestDeclarations: Equatable, Sendable {
     /// `file: StaticString = #filePath`, and as an argument labelled `file`
     /// or `filePath`.
     public let pathMacros: [String]
+    /// The file's top-level declarations that other files can reach by a
+    /// name, each with the macros giving the file's path that it holds and
+    /// the names it uses, which the selector follows to the test files that
+    /// reach a macro through another file (row 91). An import, an operator
+    /// and a precedence group are left out.
+    public let declarations: [NamedDeclaration]
+}
+
+
+/// A top-level declaration of a file, as the selector follows names through
+/// it to the test files that reach `#filePath` or `#file` through it (row
+/// 91).
+public struct NamedDeclaration: Equatable, Sendable {
+    public init(names: [String], pathMacros: [String], uses: Set<String>) {
+        self.names = names
+        self.pathMacros = pathMacros
+        self.uses = uses
+    }
+
+    /// The names other code reaches it by: a type's, a function's, a
+    /// variable's or a type alias's; for an extension, its members' names,
+    /// and the extended type's too when it declares an initializer.
+    public let names: [String]
+    /// The macros giving the file's own path that it holds, as
+    /// `TestDeclarations.pathMacros` says.
+    public let pathMacros: [String]
+    /// The names it uses: every identifier in it, its own names included.
+    public let uses: Set<String>
 }
 
 
@@ -155,7 +186,8 @@ public struct SourceFacts: Equatable, Sendable {
         declaresHelpers: Bool = false,
         testCounts: [String: Int] = [:],
         xcTestTypes: [XCTestType] = [],
-        pathMacros: [String] = []
+        pathMacros: [String] = [],
+        declarations: [NamedDeclaration] = []
     ) {
         self.imports = imports
         self.topLevelTypes = topLevelTypes
@@ -165,6 +197,7 @@ public struct SourceFacts: Equatable, Sendable {
         self.testCounts = testCounts
         self.xcTestTypes = xcTestTypes
         self.pathMacros = pathMacros
+        self.declarations = declarations
     }
 
     /// Modules named in `import` statements (including `@testable import`).
@@ -189,6 +222,8 @@ public struct SourceFacts: Equatable, Sendable {
     /// The macros that give the file's own path, as
     /// `TestDeclarations.pathMacros` says.
     public let pathMacros: [String]
+    /// The top-level declarations, as `TestDeclarations.declarations` says.
+    public let declarations: [NamedDeclaration]
 
     /// True when a change to the file may change tests in other files of its
     /// target: it declares no tests, or it declares helpers beside them.

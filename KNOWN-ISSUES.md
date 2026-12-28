@@ -112,3 +112,49 @@ the test target it runs whole, `ACoreTests`, and exits with 4; through the plugi
 Measured with Swift 6.2 on Linux: SwiftPM builds this package, whether `ACore` uses B's product
 alone or both, and `describe` gives `["Shared"]` for it; the table is what the tool and the plugin
 selected for each change, with `--explain`.
+
+### A test that reads a file by a relative path
+
+`swift test` runs the tests in the package's folder, so a test can read a fixture there by a
+relative path, with no `#filePath` or `#file`, and the test works. The check for hidden inputs looks
+for those two macros only, in a test file or in a declaration it uses through another file (rows
+83, 90 and 91), so such a test isn't reported. By default that costs nothing in safety: a changed
+fixture in the package's folder that no target owns runs every test, and one in a test target's
+folder runs that target whole. The test is left out where a change to the fixture runs less than
+that, and the report would have told you to name it:
+
+| A change to `data/answer.txt`, which `RelativeTests` reads | Selected |
+|---|---|
+| By default, with `{}` as the map | every test, 4 of 4 |
+| In the test target's folder instead, `Tests/KitTests/Fixtures/` | the whole test target |
+| With `--ignore-unowned` | nothing, with a warning |
+| With an entry that maps `data/**` to `OlderTests.swift` alone | `older()`, 1 of 4 |
+| With `data/**` in `unaffectedPaths` | nothing |
+
+A fixture outside the package's folder is ignored with a warning unless the map maps it, and one in
+another target's folder selects what that target's change selects; neither reaches such a test.
+
+```swift
+// Tests/KitTests/RelativeTests.swift: not reported
+#expect(try String(contentsOfFile: "data/answer.txt", encoding: .utf8) == "\(answer())\n")
+```
+
+A string literal that starts with `../` or `./` would find some such tests, but would miss this one
+and name tests that only build paths; rather than guess in a warning, the Maintainer chose on
+2026-12-27 to document it (row 92). `--check` says so where it finds no hidden inputs.
+
+To find such tests, build them, take the data files away, and run every test:
+
+```sh
+swift build --build-tests
+mv data /tmp/data-away
+swift test --skip-build     # every test that reads data/ fails
+mv /tmp/data-away data
+```
+
+Measured with Swift 6.2 on Linux, on a package with `data/answer.txt` and four tests that read it:
+through `URL(fileURLWithPath: #filePath)`, `URL(filePath: #filePath)`, a helper of a support target,
+and the relative path above. `affected-tests --check` reports the first three, with either
+scanner; with `data/` taken away after the build, all four fail. The table is what
+`affected-tests --explain --include-uncommitted` selected with `data/answer.txt` changed, and with
+the fixture moved into the test target's folder and changed there.

@@ -186,14 +186,18 @@ extension Check {
         }
     }
 
-    /// The test files with hidden inputs, each with its macros.
+    /// The test files with hidden inputs, each with its macros and the
+    /// files it reaches them through (row 91). Where there are none, it says
+    /// what it looked for, which a path relative to the package's folder
+    /// isn't (row 92).
     var hiddenInputsSection: [String] {
-        let label = "Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names"
+        let label = "Test files with hidden inputs (#filePath or #file, themselves or through another file), which no entry of .affected-tests.json names"
         guard !self.hiddenInputs.isEmpty else {
-            return ["\(label): none"]
+            return ["\(label): none; a test that reads a file by a path relative to the package's folder isn't seen"]
         }
         return ["\(label): \(self.hiddenInputs.count)"] + self.hiddenInputs.map { input in
-            "  \(input.file): \(input.macros.joined(separator: ", "))"
+            let through = input.through.map { ", through \($0.joined(separator: ", "))" } ?? ""
+            return "  \(input.file): \(input.macros.joined(separator: ", "))\(through)"
         }
     }
 

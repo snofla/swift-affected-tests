@@ -35,6 +35,12 @@ enum TokenRules {
         "protocol", "func", "var", "let", "typealias", "operator", "precedencegroup", "import",
     ])
 
+    /// The keywords that declare a member of a type by a name, which an
+    /// extension's members are reached by (row 91).
+    static let memberKeywords: Set<String> = [
+        "struct", "class", "enum", "actor", "protocol", "func", "var", "let", "typealias",
+    ]
+
     /// The keywords of the types whose methods XCTest runs: a test case is a
     /// class, and an extension may extend one (row 70).
     static let xcTestTypeKeywords: Set<String> = ["class", "extension"]

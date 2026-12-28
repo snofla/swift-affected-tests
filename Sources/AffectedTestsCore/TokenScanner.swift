@@ -130,28 +130,113 @@ public struct TokenScanner: SourceScanning, Sendable {
             declaresHelpers: Self.declaresHelpers(inTokens: tokens, file: file),
             testCounts: testCounts,
             xcTestTypes: file.types(testMethods: testMethods),
-            pathMacros: Self.pathMacros(inTokens: tokens)
+            pathMacros: Self.pathMacros(inTokens: tokens),
+            declarations: Self.namedDeclarations(inTokens: tokens)
         )
+    }
+
+    // MARK: Following names
+
+    /// The top-level declarations among `tokens` that other files can reach
+    /// by a name, as `TestDeclarations.declarations` says (row 91). A
+    /// declaration runs from its keyword, as `topLevelDeclarations(inTokens:file:)`
+    /// finds it, to the next one's.
+    static func namedDeclarations(inTokens tokens: [String]) -> [NamedDeclaration] {
+        var depth = 0
+        var starts: [Int] = []
+        for index in tokens.indices {
+            let token = tokens[index]
+            let previous = Self.token(at: index - 1, in: tokens)
+            depth = max(0, depth + (token == "{" ? 1 : 0) - (token == "}" ? 1 : 0))
+            let declares = depth == 0 && TokenRules.declarationKeywords.contains(token)
+            if declares, previous != ".", !TokenRules.declarationKeywords.contains(previous) {
+                starts.append(index)
+            }
+        }
+        let ends = starts.dropFirst() + [tokens.count]
+        return zip(starts, ends).compactMap { start, end in
+            Self.namedDeclaration(Array(tokens[start..<end]))
+        }
+    }
+
+    /// The declaration that `tokens` hold, its keyword first, or nil for an
+    /// import, an operator and a precedence group, or for one that names
+    /// nothing.
+    static func namedDeclaration(_ tokens: [String]) -> NamedDeclaration? {
+        let names = Self.declaredNames(in: tokens).filter { $0 != "_" }
+        guard !names.isEmpty else {
+            return nil
+        }
+        return NamedDeclaration(
+            names: names,
+            pathMacros: Self.pathMacros(inTokens: tokens),
+            uses: Set(tokens.filter(Self.isIdentifier))
+        )
+    }
+
+    /// The names that the declaration `tokens` hold, its keyword first,
+    /// declares, as `NamedDeclaration.names` says, and `_` where it names
+    /// nothing, which `namedDeclaration(_:)` leaves out.
+    static func declaredNames(in tokens: [String]) -> [String] {
+        let keyword = Self.token(at: 0, in: tokens)
+        let name = Self.token(at: 1, in: tokens)
+        switch keyword {
+        case "extension":
+            return Self.memberNames(in: tokens, extending: name)
+        case "let" where name == "(", "var" where name == "(":
+            // A tuple's names, as in `let (a, b) = …`.
+            return tokens.dropFirst(2).prefix { $0 != ")" }.filter(Self.isIdentifier)
+        case "import", "operator", "precedencegroup":
+            return []
+        default:
+            return Self.isIdentifier(name) ? [name] : []
+        }
+    }
+
+    /// The names of the members that the extension `tokens` hold declares
+    /// directly in its body, and `type`, the extended type's, when one of
+    /// them is an initializer.
+    static func memberNames(in tokens: [String], extending type: String) -> [String] {
+        var depth = 0
+        var names: [String] = []
+        for index in tokens.indices {
+            let token = tokens[index]
+            let next = Self.token(at: index + 1, in: tokens)
+            depth = max(0, depth + (token == "{" ? 1 : 0) - (token == "}" ? 1 : 0))
+            guard depth == 1, Self.token(at: index - 1, in: tokens) != "." else {
+                continue
+            }
+            if TokenRules.memberKeywords.contains(token), Self.isIdentifier(next), !TokenRules.memberKeywords.contains(next) {
+                Self.appendNew(next, to: &names)
+            } else if token == "init" {
+                Self.appendNew(type, to: &names)
+            }
+        }
+        return names
     }
 
     /// The macros among `tokens` that give the file's own path, as
     /// `TestDeclarations.pathMacros` says: `#filePath` and `#file`, but for
     /// one in parentheses after `=`, a parameter's default value, or after
-    /// the label `file:` or `filePath:` (row 83).
+    /// the label `file:` or `filePath:` (row 83). After `filePath:` in a call
+    /// that makes a URL, `URL(filePath: #filePath)`, it counts (row 90).
     static func pathMacros(inTokens tokens: [String]) -> [String] {
-        var open: [String] = []
+        var open: [Int] = []
         var macros: [String] = []
         for index in tokens.indices {
             let token = tokens[index]
             switch token {
             case "(", "[", "{":
-                open.append(token)
+                open.append(index)
             case ")", "]", "}":
                 _ = open.popLast()
             case "#" where ["filePath", "file"].contains(Self.token(at: index + 1, in: tokens)):
                 let previous = Self.token(at: index - 1, in: tokens)
                 let label = Self.token(at: index - 2, in: tokens)
-                let passedOn = open.last == "(" && (previous == "=" || (previous == ":" && ["file", "filePath"].contains(label)))
+                let parenthesis = open.last.flatMap { tokens[$0] == "(" ? $0 : nil }
+                let labelled = previous == ":" && ["file", "filePath"].contains(label)
+                let makesURL = label == "filePath" && parenthesis.map { Self.makesURL(callAt: $0, in: tokens) } == true
+                let passedOn = parenthesis != nil && (previous == "=" || (labelled && !makesURL))
                 let macro = "#" + Self.token(at: index + 1, in: tokens)
                 if !passedOn, !macros.contains(macro) {
                     macros.append(macro)
@@ -161,6 +246,20 @@ public struct TokenScanner: SourceScanning, Sendable {
             }
         }
         return macros
+    }
+
+    /// True when the `(` at `index` opens a call that makes a URL, whose
+    /// argument `filePath:` is a path to read from (row 90): `URL(…)`, also
+    /// as `Foundation.URL(…)`, `URL.init(…)`, or `.init(…)` where the type
+    /// is inferred. `.init(…)` after any other name, as `FilePath.init(…)`,
+    /// isn't.
+    static func makesURL(callAt index: Int, in tokens: [String]) -> Bool {
+        let callee = Self.token(at: index - 1, in: tokens)
+        guard callee == "init", Self.token(at: index - 2, in: tokens) == "." else {
+            return callee == "URL"
+        }
+        let type = Self.token(at: index - 3, in: tokens)
+        return type == "URL" || !Self.isIdentifier(type)
     }
 
     /// True when the `func` at `index` declares a method that XCTest would

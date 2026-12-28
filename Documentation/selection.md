@@ -103,10 +103,18 @@ themselves:
   `testTargets`, since a change to the file it reads selects nothing for it:
   `Warning: Tests/KitTests/GoldenTests.swift uses #filePath, and no entry of
   .affected-tests.json names it, so a change to a file it reads that way doesn't
-  select it`. Name it in an entry with the paths it reads. A `#filePath` that
-  only passes a source location on, as a parameter's default value (`file:
-  StaticString = #filePath`) or an argument labelled `file` or `filePath`, isn't
-  counted. This repository's own map names its two such tests.
+  select it`. So is a test file that reaches a macro through a helper of another
+  file, in its own target or in one its test target depends on: a top-level
+  declaration that holds the macro marks its name, so does one that uses a
+  marked name, and a test file that uses a marked name is reported with the
+  files that hold the macros, `uses #filePath through
+  Tests/Support/Files.swift` (row 91). Names are matched alone, so a name two
+  declarations share may report a file too many. Name it in an entry with the
+  paths it reads. A `#filePath` that only passes a source location on, as a
+  parameter's default value (`file: StaticString = #filePath`) or an argument
+  labelled `file` or `filePath`, isn't counted; `URL(filePath: #filePath)`,
+  which makes a URL to read beside the file, is (row 90). This repository's own
+  map names its two such tests.
 - **A change to the map itself runs everything**, as one to `Package.swift`
   does, and so does deleting it: a change that narrows the map would otherwise
   run nothing.
@@ -152,6 +160,16 @@ same text.
   [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages)
   shows; so does a target name that two packages have, which module aliases
   allow.
+- **A test that reads a file by a relative path** isn't pointed out. `swift
+  test` runs the tests in the package's folder, so `String(contentsOfFile:
+  "data/answer.txt")` reads a file there with no `#filePath`. By default a
+  change to such a file still runs the test, since a file in the package that
+  no target owns runs everything, and one in a test target's folder runs that
+  target whole; with `--ignore-unowned`, `unaffectedPaths`, or an entry that
+  maps the file to other tests, it doesn't. Run every test with the data files
+  taken away after the build to find such tests, as
+  [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-test-that-reads-a-file-by-a-relative-path)
+  shows (row 92).
 - **SwiftPM only.** Xcode projects and workspaces are not supported in this
   version.
 - **Swift scanning is syntactic.** The scanner reads each file on its own, with

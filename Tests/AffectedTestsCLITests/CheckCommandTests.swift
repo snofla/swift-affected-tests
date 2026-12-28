@@ -21,7 +21,7 @@ import Testing
             "Ambiguous dependencies: none",
             "Paths of .affected-tests.json that match no file: none",
             "Names in xcTestCases of .affected-tests.json that match no class or extension: none",
-            "Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names: none",
+            "Test files with hidden inputs (#filePath or #file, themselves or through another file), which no entry of .affected-tests.json names: none; a test that reads a file by a path relative to the package's folder isn't seen",
             "Check passed: the build graph is read for sure, and everything .affected-tests.json names exists.",
         ])
         #expect(run.errors.isEmpty)

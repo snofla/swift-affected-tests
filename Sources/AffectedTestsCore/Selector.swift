@@ -291,7 +291,7 @@ public struct Selector: Sendable {
             testDeclarations: count,
             testTime: selection.testTime,
             unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 }),
-            hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files)))
+            hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files)), helpers: self.helperFiles(of: testTargets))
         )
     }
 
@@ -382,24 +382,107 @@ public struct Selector: Sendable {
     }
 
     /// The test files of `files`, each with its test target, that use a
-    /// macro giving their own path, as `SourceFacts.pathMacros` says, and
-    /// that no entry of the map names, by the file or by its whole target;
-    /// nil when there are none (row 83). Each is named relative to the
+    /// macro giving their own path, as `SourceFacts.pathMacros` says (row
+    /// 83), or reach one through a declaration of another file of `files`
+    /// or of `helpers`, the files of the targets the test targets depend on
+    /// (row 91), and that no entry of the map names, by the file or by its
+    /// whole target; nil when there are none. Each is named relative to the
     /// package's root.
     func hiddenInputs(
-        in files: [(target: Project.Target, files: [(path: String, facts: SourceFacts)])]
+        in files: [(target: Project.Target, files: [(path: String, facts: SourceFacts)])],
+        helpers: [(path: String, facts: SourceFacts)]
     ) -> [Selection.HiddenInput]? {
         let tests = self.options.testMap.entries.flatMap(\.tests)
+        let all = files.flatMap(\.files) + helpers
+        let reached = Self.reached(through: all)
+        let macros = all.reduce(into: [String: [String]]()) { macros, file in
+            macros[file.path, default: []] += file.facts.declarations.flatMap(\.pathMacros)
+        }
         let inputs = files.flatMap { target, files in
             files.filter { file in
-                !file.facts.pathMacros.isEmpty && !tests.contains { test in
+                !tests.contains { test in
                     test.target == target.name && (test.file == nil || test.file == file.path)
                 }
-            }.map { file in
-                Selection.HiddenInput(file: self.relative(file.path), macros: file.facts.pathMacros)
+            }.compactMap { file in
+                self.hiddenInput(file, reached: reached, macros: macros)
             }
         }
         return inputs.isEmpty ? nil : inputs
+    }
+
+    /// `file` as a test file with hidden inputs: the macros it uses itself,
+    /// then those of the files it reaches one through, as `reached` gives
+    /// them by name and `macros` by file; nil when it has none.
+    func hiddenInput(
+        _ file: (path: String, facts: SourceFacts),
+        reached: [String: Set<String>],
+        macros: [String: [String]]
+    ) -> Selection.HiddenInput? {
+        let uses = file.facts.declarations.reduce(into: Set<String>()) { uses, declaration in
+            uses.formUnion(declaration.uses)
+        }
+        let through = uses.reduce(into: Set<String>()) { files, name in
+            files.formUnion(reached[name] ?? [])
+        }.subtracting([file.path]).sorted()
+        let found = file.facts.pathMacros + through.compactMap { macros[$0] }.flatMap { $0 }
+        let unique = found.enumerated().filter { index, macro in
+            found.firstIndex(of: macro) == index
+        }.map(\.element)
+        guard !unique.isEmpty else {
+            return nil
+        }
+        return Selection.HiddenInput(
+            file: self.relative(file.path),
+            macros: unique,
+            through: through.isEmpty ? nil : through.map(self.relative)
+        )
+    }
+
+    /// For each name of a declaration among `files` that holds a macro
+    /// giving its file's path, or that uses such a name, directly or not,
+    /// the files whose declarations hold the macros it leads to (row 91).
+    /// Names are matched alone, as a scanner gives them, and each
+    /// declaration is judged by itself, not by its file.
+    static func reached(through files: [(path: String, facts: SourceFacts)]) -> [String: Set<String>] {
+        let seed = files.reduce(into: [String: Set<String>]()) { reached, file in
+            for declaration in file.facts.declarations where !declaration.pathMacros.isEmpty {
+                for name in declaration.names {
+                    reached[name, default: []].insert(file.path)
+                }
+            }
+        }
+        return Self.reached(from: seed, through: files.flatMap(\.facts.declarations))
+    }
+
+    /// `reached` with the names of each of `declarations` that uses a name
+    /// it holds, leading to the same files, until no name leads further.
+    static func reached(from reached: [String: Set<String>], through declarations: [NamedDeclaration]) -> [String: Set<String>] {
+        let next = declarations.reduce(into: reached) { next, declaration in
+            let files = declaration.uses.reduce(into: Set<String>()) { files, name in
+                files.formUnion(reached[name] ?? [])
+            }
+            for name in declaration.names where !files.isEmpty {
+                next[name, default: []].formUnion(files)
+            }
+        }
+        return next == reached ? reached : Self.reached(from: next, through: declarations)
+    }
+
+    /// The Swift files of the targets that `targets` depend on, directly or
+    /// not, in any unit, but for test targets, whose declarations a test may
+    /// reach a macro through (row 91).
+    func helperFiles(of targets: [Project.Target]) -> [(path: String, facts: SourceFacts)] {
+        let names = self.dependencyClosure(of: Set(targets.flatMap(\.dependencies)))
+        let helpers = names.sorted().compactMap(self.project.target(named:)).filter { target in
+            target.kind != .test
+        }
+        return self.swiftFiles(of: helpers).flatMap { $0 }
+    }
+
+    /// `names` with the names of the targets they depend on, directly or not.
+    func dependencyClosure(of names: Set<String>) -> Set<String> {
+        let next = names.union(names.compactMap(self.project.target(named:)).flatMap(\.dependencies))
+        return next == names ? names : self.dependencyClosure(of: next)
     }
 
     /// `selection` with the paths of the map that match none of
@@ -470,7 +553,7 @@ public struct Selector: Sendable {
             ambiguities: ambiguities,
             unmatchedPaths: self.options.testMap.hasPaths ? nil : [],
             unusedXCTestCases: self.unusedXCTestCases(in: files.flatMap { $0 }.map(\.facts)) ?? [],
-            hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files))) ?? []
+            hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files)), helpers: self.helperFiles(of: testTargets)) ?? []
         )
     }
 
@@ -680,17 +763,25 @@ public struct Selection: Codable, Equatable, Sendable {
     /// parameterized test counts once, however many arguments it runs with.
     /// A test file that uses a macro giving its own path, which it may use
     /// to read files that no import shows, and that no entry of the map
-    /// names (row 83).
+    /// names (row 83); itself, or through a declaration of another file
+    /// that it uses (row 91).
     public struct HiddenInput: Codable, Equatable, Sendable {
-        public init(file: String, macros: [String]) {
+        public init(file: String, macros: [String], through: [String]? = nil) {
             self.file = file
             self.macros = macros
+            self.through = through
         }
 
         /// The file, relative to the package's root.
         public let file: String
-        /// The macros it uses: `#filePath`, `#file` or both.
+        /// The macros it uses: `#filePath`, `#file` or both, itself or
+        /// through another file.
         public let macros: [String]
+        /// The files it reaches a macro through, by a declaration of theirs
+        /// that holds one, or that uses one that does, directly or not;
+        /// relative to the package's root, and nil when it uses the macros
+        /// only itself (row 91).
+        public let through: [String]?
     }
 
     /// How long the tests a selection runs took in a recorded run, and all

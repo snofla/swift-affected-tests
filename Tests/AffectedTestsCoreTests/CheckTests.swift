@@ -106,8 +106,9 @@ import Testing
             "Names in xcTestCases of .affected-tests.json that match no class or extension: 2",
             "  \"Missing*\"",
             "  \"UI?\"",
-            "Test files with hidden inputs (#filePath or #file), which no entry of .affected-tests.json names: 1",
+            "Test files with hidden inputs (#filePath or #file, themselves or through another file), which no entry of .affected-tests.json names: 2",
             "  Tests/ACoreTests/Golden.swift: #filePath, #file",
+            "  Tests/ACoreTests/Uses.swift: #filePath, through Tests/Support/Files.swift, Tests/Support/More.swift",
             "Check failed: 2 ambiguous dependencies, 2 paths that match no file, 2 xcTestCases names that match nothing.",
         ])
     }
@@ -165,6 +166,9 @@ import Testing
         ],
         unmatchedPaths: ["data", "golden/**"],
         unusedXCTestCases: ["Missing*", "UI?"],
-        hiddenInputs: [.init(file: "Tests/ACoreTests/Golden.swift", macros: ["#filePath", "#file"])]
+        hiddenInputs: [
+            .init(file: "Tests/ACoreTests/Golden.swift", macros: ["#filePath", "#file"]),
+            .init(file: "Tests/ACoreTests/Uses.swift", macros: ["#filePath"], through: ["Tests/Support/Files.swift", "Tests/Support/More.swift"]),
+        ]
     )
 }

@@ -35,8 +35,78 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             declaresHelpers: Self.declaresHelpers(declarations, in: file),
             testCounts: Self.testCounts(in: declarations, of: file),
             xcTestTypes: file.types(Self.xcTestMethodCount(in:)),
-            pathMacros: Self.pathMacros(in: Syntax(source))
+            pathMacros: Self.pathMacros(in: Syntax(source)),
+            declarations: declarations.compactMap(Self.namedDeclaration)
         )
+    }
+
+    // MARK: Following names
+
+    /// `declaration`, as `TestDeclarations.declarations` says (row 91), or
+    /// nil for an import, an operator and a precedence group, or for one that
+    /// names nothing.
+    static func namedDeclaration(_ declaration: DeclSyntax) -> NamedDeclaration? {
+        let names = Self.declaredNames(declaration)
+        guard !names.isEmpty else {
+            return nil
+        }
+        let uses = Self.identifiers(in: Syntax(declaration))
+        return NamedDeclaration(names: names, pathMacros: Self.pathMacros(in: Syntax(declaration)), uses: Set(uses))
+    }
+
+    /// The names `declaration` declares, as `NamedDeclaration.names` says.
+    static func declaredNames(_ declaration: DeclSyntax) -> [String] {
+        guard let extended = declaration.as(ExtensionDeclSyntax.self) else {
+            return Self.memberNames(declaration)
+        }
+        let members = Self.members(of: extended.memberBlock.members)
+        let names = members.flatMap(Self.memberNames)
+        let type = Self.typeName(declaredBy: declaration).map { [$0] } ?? []
+        let initializes = members.contains { member in
+            member.is(InitializerDeclSyntax.self)
+        }
+        return Self.removingRepeats(names + (initializes ? type : []))
+    }
+
+    /// The identifiers under `node`, in source order.
+    static func identifiers(in node: Syntax) -> [String] {
+        node.tokens(viewMode: .sourceAccurate).filter { token in
+            guard case .identifier = token.tokenKind else {
+                return false
+            }
+            return true
+        }.map(\.text)
+    }
+
+    /// The members of a type's body, those in `#if` blocks included.
+    static func members(of list: MemberBlockItemListSyntax) -> [DeclSyntax] {
+        list.flatMap { item -> [DeclSyntax] in
+            guard let block = item.decl.as(IfConfigDeclSyntax.self) else {
+                return [item.decl]
+            }
+            return block.clauses.compactMap { clause in
+                clause.elements?.as(MemberBlockItemListSyntax.self)
+            }.flatMap(Self.members(of:))
+        }
+    }
+
+    /// The names a declaration that is no extension declares: a type's, a
+    /// function's, a type alias's, and the variables' of a `let` or `var`.
+    /// An operator's, a precedence group's and an operator function's name
+    /// is no identifier, and is left out, and so is `_`, which names
+    /// nothing.
+    static func memberNames(_ declaration: DeclSyntax) -> [String] {
+        if let named = declaration.asProtocol(NamedDeclSyntax.self) {
+            return Self.identifiers(in: Syntax(named.name)).filter { _ in
+                !declaration.is(PrecedenceGroupDeclSyntax.self)
+            }
+        }
+        if let variables = declaration.as(VariableDeclSyntax.self) {
+            return variables.bindings.flatMap { binding in
+                Self.identifiers(in: Syntax(binding.pattern))
+            }
+        }
+        return []
     }
 
     // MARK: Path macros
@@ -63,7 +133,8 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     }
 
     /// True when `macro` only passes a source location on: as a parameter's
-    /// default value, or as an argument labelled `file` or `filePath`.
+    /// default value, or as an argument labelled `file` or `filePath`; not
+    /// as `filePath:` in a call that makes a URL (row 90).
     static func passesSourceLocationOn(_ macro: MacroExpansionExprSyntax) -> Bool {
         if let initializer = macro.parent?.as(InitializerClauseSyntax.self) {
             return initializer.parent?.is(FunctionParameterSyntax.self) == true
@@ -72,7 +143,32 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         guard let argument = macro.parent?.as(LabeledExprSyntax.self), let label = argument.label?.text else {
             return false
         }
-        return ["file", "filePath"].contains(label)
+        let call = argument.parent?.parent?.as(FunctionCallExprSyntax.self)
+        let makesURL = label == "filePath" && call.map(Self.makesURL) == true
+        return ["file", "filePath"].contains(label) && !makesURL
+    }
+
+    /// True when `call` makes a URL, whose argument `filePath:` is a path to
+    /// read from (row 90): `URL(…)`, also as `Foundation.URL(…)`,
+    /// `URL.init(…)`, or `.init(…)` where the type is inferred. `.init(…)` of
+    /// any other type, as `FilePath.init(…)`, isn't.
+    static func makesURL(_ call: FunctionCallExprSyntax) -> Bool {
+        Self.namesURL(call.calledExpression)
+    }
+
+    /// True when `expression` names the type `URL`, `Foundation.URL`, its
+    /// initializer, or an initializer whose type is inferred.
+    static func namesURL(_ expression: ExprSyntax) -> Bool {
+        if let reference = expression.as(DeclReferenceExprSyntax.self) {
+            return reference.baseName.text == "URL"
+        }
+        guard let member = expression.as(MemberAccessExprSyntax.self) else {
+            return false
+        }
+        guard member.declName.baseName.text == "init" else {
+            return member.declName.baseName.text == "URL"
+        }
+        return member.base.map(Self.namesURL) ?? true
     }
 
     // MARK: Counting tests
