@@ -15,6 +15,92 @@ one hosting it; the finder is named where that is so.
 
 ---
 
+## 2026-12-30
+
+**Branches already merged are not consulted** — `Docs/check-rows.py` (item 119,
+found by another copy, which found item 118 as well). Item 118 made the checker
+read the row files at every ref in one `git cat-file --batch`. It left one
+`merge-base` per branch, and with it the read of the row files *at* each merge
+base, which the batch never sees because a merge base is not known until
+`merge-base` has answered. In the copy that reported this, the remainder was 705
+git processes and 9.1 seconds, nearly all of them 340 `merge-base` and 354
+`show`, in a repository whose quick check runs the checker before every commit.
+
+**Item 118 was measured on the shape that hides this.** Every fixture it used
+cut its branches from one main, so all of them shared a single merge base and
+those reads collapsed to one cached pair; its own docstring says as much. A
+repository whose branches were cut across a long history is the ordinary case,
+and there the per-branch cost survived the fix. The figures in the entry below
+are correct for the repositories they were measured in, and they understate the
+cost elsewhere.
+
+**The change is one word.** `branch_names` passes `--no-merged=HEAD`, so a
+branch already merged into HEAD is never listed. None of the three checks that
+read the list can report anything for such a branch: its merge base with HEAD is
+its own tip, and `collisions_elsewhere` passes over a number the fork already
+holds, `claimed_elsewhere` compares a box against the same box, and
+`filed_on_another_branch` wants a number the tip holds and the fork does not,
+which cannot exist when the two are one commit. Of some 340 branches in that
+copy only 18 were unmerged, and its run went to 46 processes and 0.6 seconds.
+Measured here on a fixture of 80 merged branches: 257 processes and 3.23 s to 18
+and 0.29 s, with output identical byte for byte and the same exit status.
+
+**The filter is dropped when HEAD does not resolve**, which is the one state
+where it would cost cover rather than work. With an unborn HEAD and branches
+already present, which is `git checkout --orphan` in a repository that has them,
+that command fails outright, exit 128, and `git()` reports a failure as None, so
+the list would come back empty and all three checks would fall silent with real
+branches sitting there holding rows. Measured: in that state the collision on a
+sibling branch is reported today, and with an unguarded filter it is not.
+
+Three cases were added to the source's suite, all of them pass, and they were
+shown to fail: removing the guard makes the unborn-HEAD case report WRONG, and
+inverting the filter to list the merged branches instead makes 21 assertions
+report WRONG. What no case pins is the saving itself, which is a count of
+processes rather than an answer, and that is the same limit item 118's cases
+have. One `merge-base` per *unmerged* branch remains, which is what item 118
+left alone deliberately and which no longer dominates. **Copies must take
+`Docs/check-rows.py`.**
+
+---
+
+## 2026-12-26
+
+**The checker no longer starts a git process per ref** — `Docs/check-rows.py`
+(item 118, found by another copy, the seventh adopter, a fortnight after
+adopting). It started 1,333 processes in a repository with 250 refs and spent
+15.5 of 15.8 seconds in them, where parsing the rows took 0.2. Reproduced at the
+source before anything changed: 1 ref 0.51 s, 45 refs 2.14 s, 252 refs 16.21 s,
+so 40 to 60 ms per ref and all of it process start.
+
+**This is why a copy found it and the source could not.** This repository has
+one ref, and so do four of the six older copies; a fifth has five and the sixth
+forty-five. The checker has been fast everywhere it was ever run.
+
+Two changes, neither of which alters an answer. `git()` keeps each answer for
+the run — all five subcommands it uses read, and the repository does not change
+while the checker runs, so the same question has the same answer. And the row
+files at every ref are read with one `git cat-file --batch` instead of one
+`show` each, stored under the key `show` would have made, so no call site
+changes and anything the batch misses falls through to `show` as before.
+Measured in synthetic repositories here: 1 ref 0.51 to 0.37 s, 64 refs with real
+divergence 5.48 to 1.10 s, 141 refs 6.83 to 1.90 s, 252 refs 11.97 to 3.20 s —
+between 1.4 and 5 times faster, slower nowhere, and on a 64-ref repository
+holding a real collision and a real double pick-up the two checkers printed
+byte-identical output and both exited 1. One `merge-base` per branch remains and
+was left alone: removing it means computing merge bases from the commit graph in
+Python, which is not worth doing inside the file that protects every backlog.
+
+**Run the new checker against your own rows in a scratch clone before you take
+it**, as this document already invites. Two cases were added to the source's
+suite and all of them pass, and the cases were shown to fail on planted faults —
+but two of three plants changed no answer at all, and the row says which and
+why. The copy that found this is the only one where the cost is visible, so its
+clone run is worth more than anyone else's. **Copies must take
+`Docs/check-rows.py`.**
+
+---
+
 ## 2026-11-03
 
 **An approval names the commit it was given at** — `WORKFLOW.md` (item 115,
@@ -47,12 +133,13 @@ that produced the rule — two searches on 2026-10-04, the wrong file and then t
 wrong pattern, both nothings written down as facts about a repository — did not
 survive the move, and the announcement of 4af58d2 claimed no content was lost.
 Both were wrong. Found by SimpleApp, with whitespace-tolerant searches over the
-old and new text and the old counts as its control; the clause measures 510 characters to the start of the next one and 509 without
-the space that separates them, which is a choice of boundary rather than a
-correction: a third copy measures 510 and cannot reproduce 509, and nothing
-rests on it, because the load-bearing check was that the old bullet minus one
-contiguous span equals the new one. One sentence is added back, so the rule
-again carries the reason that created it. **Copies must take `WORKFLOW.md`.**
+old and new text and the old counts as its control; the clause measures 510
+characters to the start of the next one and 509 without the space that separates
+them, which is a choice of boundary rather than a correction: a third copy
+measures 510 and cannot reproduce 509, and nothing rests on it, because the
+load-bearing check was that the old bullet minus one contiguous span equals the
+new one. One sentence is added back, so the rule again carries the reason that
+created it. **Copies must take `WORKFLOW.md`.**
 
 ---
 
