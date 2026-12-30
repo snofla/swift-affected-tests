@@ -33,12 +33,19 @@ import Testing
         #expect(!s.testTargets[0].all)
     }
 
-    @Test(arguments: ["/pkg/Tests/FeatureTests/Fixtures.swift", "/pkg/Tests/FeatureTests/Resources/sample.json"])
-    func helperOrFixtureChangeRunsWholeTestTarget(file: String) {
-        let s = self.select([file])
+    @Test func aFixtureChangeRunsTheWholeTestTarget() {
+        let s = self.select(["/pkg/Tests/FeatureTests/Resources/sample.json"])
         #expect(s.testTargets.count == 1)
         #expect(s.testTargets[0].all)
         #expect(s.filterRegex == #"^FeatureTests\."#)
+    }
+
+    /// A helper runs the tests of the files that use it, and no test file
+    /// uses `Fixtures` (row 64).
+    @Test func aHelperThatNoTestFileUsesSelectsNothing() {
+        let s = self.select(["/pkg/Tests/FeatureTests/Fixtures.swift"])
+        #expect(s.testTargets.isEmpty)
+        #expect(s.filterRegex == nil)
     }
 
     @Test(arguments: ["/pkg/Package.swift", "/pkg/Package.resolved", "/pkg/Package@swift-6.0.swift"])
@@ -78,7 +85,7 @@ import Testing
         let map = try Self.map(#"{"entries": [{"paths": ["docs/tested.md"], "testTargets": ["CoreTests"]}], "unaffectedPaths": ["**/*.md", "Tests"]}"#)
         let mapped = self.select(["/pkg/docs/tested.md"], options: .init(testMap: map))
         #expect(mapped.testTargets.map(\.target) == ["CoreTests"])
-        let owned = self.select(["/pkg/Tests/FeatureTests/Fixtures.swift"], options: .init(testMap: map))
+        let owned = self.select(["/pkg/Tests/FeatureTests/Resources/sample.json"], options: .init(testMap: map))
         #expect(owned.testTargets.map(\.target) == ["FeatureTests"])
     }
 
@@ -215,7 +222,9 @@ import Testing
         #expect(core?.reasons == ["Tests/CoreTests/CoreTests.swift: imports Core"])
     }
 
-    @Test func aHelperImportingAnAffectedModuleRunsTheWholeTarget() {
+    /// A helper that imports an affected module runs the tests of the files
+    /// that use it, and none uses `FeatureHelpers` (row 64).
+    @Test func aHelperImportingAnAffectedModuleRunsOnlyTheTestsThatUseIt() {
         let helper = "/pkg/Tests/FeatureTests/FeatureHelpers.swift"
         let unit = Self.unit(addingSource: helper, toTarget: "FeatureTests")
         let files = Self.files.merging([helper: "import Feature\nenum FeatureHelpers { static let n = 1 }\n"]) { _, new in
@@ -223,7 +232,8 @@ import Testing
         }
         let s = self.select(["/pkg/Sources/Feature/Feature.swift"], unit: unit, files: files)
         #expect(s.testTargets.map(\.target) == ["FeatureTests"])
-        #expect(s.testTargets[0].all)
+        #expect(!s.testTargets[0].all)
+        #expect(s.testTargets[0].types == ["DoubleTests"])
         #expect(s.testTargets[0].reasons.contains("Tests/FeatureTests/FeatureHelpers.swift: helper imports Feature"))
     }
 
@@ -252,9 +262,10 @@ import Testing
     }
 
     /// A helper with a method named `test…` that XCTest doesn't run, as
-    /// `LineScanner`, runs its whole target, where it ran a suite with no
-    /// tests in it (row 70).
-    @Test func aChangedHelperWithAMethodNamedTestRunsTheWholeTarget() {
+    /// `LineScanner`, runs no suite of its own, where it ran one with no
+    /// tests in it (row 70); and the tests of the files that use it, of
+    /// which there are none (row 64).
+    @Test func aChangedHelperWithAMethodNamedTestRunsNoSuiteOfItsOwn() {
         let helper = "/pkg/Tests/CoreTests/LineScanner.swift"
         let unit = Self.unit(addingSource: helper, toTarget: "CoreTests")
         let source = "struct LineScanner {\n    static func testDeclarations(in source: String) -> Int { 0 }\n}\n"
@@ -262,12 +273,12 @@ import Testing
             new
         }
         let s = self.select([helper], unit: unit, files: files)
-        #expect(s.testTargets.map(\.target) == ["CoreTests"])
-        #expect(s.testTargets[0].all)
-        #expect(s.testTargets[0].reasons == ["Tests/CoreTests/LineScanner.swift: helper file changed"])
+        #expect(s.testTargets.isEmpty)
     }
 
-    @Test func aChangedTestFileWithAHelperBesideItsTestsRunsTheWholeTarget() {
+    /// Its helper runs the tests of the files that use it, and none uses
+    /// `makeOther` (row 64).
+    @Test func aChangedTestFileWithAHelperBesideItsTestsRunsItsOwnTestsWhenNothingUsesIt() {
         let shared = "/pkg/Tests/FeatureTests/SharedTests.swift"
         let unit = Self.unit(addingSource: shared, toTarget: "FeatureTests")
         let files = Self.files.merging([shared: Self.sharedTests]) { _, new in
@@ -275,11 +286,12 @@ import Testing
         }
         let s = self.select([shared], unit: unit, files: files)
         #expect(s.testTargets.map(\.target) == ["FeatureTests"])
-        #expect(s.testTargets[0].all)
+        #expect(!s.testTargets[0].all)
+        #expect(s.testTargets[0].types == ["SharedTests"])
         #expect(s.testTargets[0].reasons == ["Tests/FeatureTests/SharedTests.swift: test file with helpers changed"])
     }
 
-    @Test func aTestFileWithAHelperBesideItsTestsThatImportsAnAffectedModuleRunsTheWholeTarget() {
+    @Test func aTestFileWithAHelperBesideItsTestsThatImportsAnAffectedModuleRunsItsOwnTests() {
         let shared = "/pkg/Tests/FeatureTests/SharedTests.swift"
         let unit = Self.unit(addingSource: shared, toTarget: "FeatureTests")
         let files = Self.files.merging([shared: Self.sharedTests]) { _, new in
@@ -287,7 +299,8 @@ import Testing
         }
         let s = self.select(["/pkg/Sources/Other/Other.swift"], unit: unit, files: files)
         #expect(s.testTargets.map(\.target) == ["FeatureTests"])
-        #expect(s.testTargets[0].all)
+        #expect(!s.testTargets[0].all)
+        #expect(s.testTargets[0].types == ["OtherTests", "SharedTests"])
         #expect(s.testTargets[0].reasons.contains("Tests/FeatureTests/SharedTests.swift: test file with helpers imports Other"))
     }
 
