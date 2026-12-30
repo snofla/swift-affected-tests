@@ -30,10 +30,10 @@ whatever changed.
 |---|---|
 | `Package.swift`, `Package@swift-*.swift`, `Package.resolved`, [`.affected-tests.json`](#declaring-what-a-path-affects) | run **everything** |
 | `Package.swift` or `Package@swift-*.swift` of a package it depends on by path | run **everything** |
-| Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase`, or `func test…()` that XCTest runs: no parameters, not `static`, in a test case or an extension of one) | run the **whole test target**; when a class inherits a base class from another file, or an extension is in a file of its own, name it in the map's [`xcTestCases`](#declaring-what-a-path-affects) |
-| Test file that also declares a helper: a top-level function, variable, type or extension that holds no tests and isn't `private` or `fileprivate` | run the **whole test target**, as another file's tests may call it |
+| Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase`, or `func test…()` that XCTest runs: no parameters, not `static`, in a test case or an extension of one) | run the tests of the [files that use what it declares](#following-a-helper-to-its-users); when a class inherits a base class from another file, or an extension is in a file of its own, name it in the map's [`xcTestCases`](#declaring-what-a-path-affects) |
+| Test file that also declares a helper: a top-level function, variable, type or extension that holds no tests and isn't `private` or `fileprivate` | run its own tests, and those of the [files that use what it declares](#following-a-helper-to-its-users) |
 | Non-Swift file in a test target (fixtures, JSON, …) | run the **whole test target** |
-| Test helper file, or test file with a helper, that imports an affected module | run the **whole test target** |
+| Test helper file, or test file with a helper, that imports an affected module | run what a change to it runs |
 | Selected file where no suite or test names could be found | run the **whole test target** |
 | Executable target, or target of a dynamic library, that a test target declares as a dependency, changed or affected | run the **whole test target**: its tests run the program or load the library, and import neither |
 | File that the package's [`.affected-tests.json`](#declaring-what-a-path-affects) maps | run what its entry names, besides what the file's target selects |
@@ -41,6 +41,34 @@ whatever changed.
 | File of a package it depends on by path that no target owns, that package's own tests included | ignored, with a warning, unless the map names it: no test of the package can see it |
 | `.build/`, `.swiftpm/`, of the package or of a package it depends on by path | always ignored |
 | Change that reaches a dependency the tool can't tell for sure: a product name that two local packages have, which `describe` gives without its package, or a target name that two packages have, as module aliases allow | run the **whole test targets** that depend on the ambiguous target, and [warn](usage.md#warnings) on every run |
+
+### Following a helper to its users
+
+A change to a file of helpers, or to a test file that declares a helper, runs
+the file's own tests, and those of the test files of its target that use what
+it declares (row 64). A use is a name: a test file that names a function, type,
+variable or extension member that the changed file declares uses it, and so
+does one that names a declaration of another file of the target that names it,
+followed until no further file is reached. A name in a comment or a string
+doesn't count; one in a string's interpolation does. `--explain` says which
+names lead each file there:
+
+```text
+FeatureTests: SharedTests, UsingTests
+  - Tests/FeatureTests/SharedTests.swift: test file with helpers changed
+  - Tests/FeatureTests/UsingTests.swift: uses makeShared, which leads to Tests/FeatureTests/SharedTests.swift
+```
+
+Where names can't lead to every use, the **whole test target** runs, and the
+reason says why: when the changed file, or a file it reaches, declares an
+operator, a precedence group, a subscript, `callAsFunction` or an override,
+which code uses without naming them; when it extends a type that a file of the
+target gives a conformance, or a subclass of it with more entries in its
+inheritance clause, since a member may meet a requirement that code calls
+through the protocol; when the scanner finds no declarations in the file; and
+when a file it reaches holds `test…()` methods that XCTest runs only if the map
+says so. An extension's members are otherwise followed by their names, those of
+an extension of `XCTestCase` included.
 
 ## Declaring what a path affects
 
@@ -136,6 +164,10 @@ same text.
 
 - **Granularity is per file**, not per test: a selected file runs all its
   suites.
+- **A helper is followed by its names**, without types: a test file that uses
+  the same name for something else is selected too, and one that reaches a
+  helper only through a string, as `NSClassFromString` or key-value coding do,
+  is missed.
 - **Imports are a proxy.** A test file that imports `Feature` is selected when
   anything in `Feature`, or in its dependencies, changes, whether or not the
   test touches the changed code.

@@ -71,7 +71,8 @@ extension SourceScanning {
             testCounts: declarations.testCounts,
             xcTestTypes: declarations.xcTestTypes,
             pathMacros: declarations.pathMacros,
-            declarations: declarations.declarations
+            declarations: declarations.declarations,
+            typeHeaders: declarations.typeHeaders
         )
     }
 
@@ -104,7 +105,8 @@ public struct TestDeclarations: Equatable, Sendable {
         testCounts: [String: Int] = [:],
         xcTestTypes: [XCTestType] = [],
         pathMacros: [String] = [],
-        declarations: [NamedDeclaration] = []
+        declarations: [NamedDeclaration] = [],
+        typeHeaders: [TypeHeader] = []
     ) {
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
@@ -114,6 +116,7 @@ public struct TestDeclarations: Equatable, Sendable {
         self.xcTestTypes = xcTestTypes
         self.pathMacros = pathMacros
         self.declarations = declarations
+        self.typeHeaders = typeHeaders
     }
 
     /// Names of top-level types declared or extended in the file
@@ -145,23 +148,38 @@ public struct TestDeclarations: Equatable, Sendable {
     /// `file: StaticString = #filePath`, and as an argument labelled `file`
     /// or `filePath`.
     public let pathMacros: [String]
-    /// The file's top-level declarations that other files can reach by a
-    /// name, each with the macros giving the file's path that it holds and
-    /// the names it uses, which the selector follows to the test files that
-    /// reach a macro through another file (row 91). An import, an operator
-    /// and a precedence group are left out.
+    /// The file's top-level declarations that other files can reach, each
+    /// with the macros giving the file's path that it holds and the names it
+    /// uses, which the selector follows to the test files that reach a macro
+    /// through another file (row 91), and to those that use a changed helper
+    /// (row 64). One that other files reach by no name, such as an operator,
+    /// is there for what it holds that they can use without one. An import
+    /// is left out.
     public let declarations: [NamedDeclaration]
+    /// Every type the file declares, at any depth, and every extension, with
+    /// the types its inheritance clause names, in source order: where the
+    /// file gives a type a conformance, which may call an extension's
+    /// members without naming them (row 64).
+    public let typeHeaders: [TypeHeader]
 }
 
 
 /// A top-level declaration of a file, as the selector follows names through
 /// it to the test files that reach `#filePath` or `#file` through it (row
-/// 91).
+/// 91), or that use it when its file changes (row 64).
 public struct NamedDeclaration: Equatable, Sendable {
-    public init(names: [String], pathMacros: [String], uses: Set<String>) {
+    public init(
+        names: [String],
+        pathMacros: [String],
+        uses: Set<String>,
+        extended: String? = nil,
+        unnamedUses: [UnnamedUse] = []
+    ) {
         self.names = names
         self.pathMacros = pathMacros
         self.uses = uses
+        self.extended = extended
+        self.unnamedUses = unnamedUses
     }
 
     /// The names other code reaches it by: a type's, a function's, a
@@ -173,6 +191,60 @@ public struct NamedDeclaration: Equatable, Sendable {
     public let pathMacros: [String]
     /// The names it uses: every identifier in it, its own names included.
     public let uses: Set<String>
+    /// For an extension, the last component of the type it extends: `Bar`
+    /// for `extension Foo.Bar`, `Array` for `extension [Int]`; nil for any
+    /// other declaration.
+    public let extended: String?
+    /// What other code can use in it without naming it, in source order: an
+    /// operator, or an operator function, a precedence group, and in an
+    /// extension a subscript, `callAsFunction` and an override (row 64).
+    public let unnamedUses: [UnnamedUse]
+}
+
+
+/// What other code can use in a declaration without naming it, so that no
+/// name leads from that code to it (row 64).
+public enum UnnamedUse: Equatable, Sendable {
+    /// An operator, or a function that implements one, by its spelling: `==`.
+    case `operator`(String)
+    /// A precedence group, by its name, which decides how operators group.
+    case precedenceGroup(String)
+    /// An extension's subscript, which `value[…]` calls.
+    case `subscript`
+    /// An extension's `callAsFunction`, which `value(…)` calls.
+    case callAsFunction
+    /// An extension's override of a member, by the member's name, which
+    /// a call through the superclass reaches.
+    case `override`(String)
+}
+
+
+/// A type a file declares, or an extension, with the types its inheritance
+/// clause names, which tell where the file gives a type a conformance (row
+/// 64).
+public struct TypeHeader: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        /// A struct, an enum, an actor or a protocol.
+        case type
+        case `class`
+        case `extension`
+    }
+
+    public init(kind: Kind, name: String, inherits: [String]) {
+        self.kind = kind
+        self.name = name
+        self.inherits = inherits
+    }
+
+    public let kind: Kind
+    /// The type's name; for an extension, the last component of the type it
+    /// extends, as `NamedDeclaration.extended` says.
+    public let name: String
+    /// The last component of each type its inheritance clause names, in
+    /// order: `Equatable` for `Swift.Equatable`, `Base` for `Base<Int>`, and
+    /// `Sendable` for `@unchecked Sendable`. A suppressed one, as
+    /// `~Copyable`, is left out. Empty without a clause.
+    public let inherits: [String]
 }
 
 
@@ -187,7 +259,8 @@ public struct SourceFacts: Equatable, Sendable {
         testCounts: [String: Int] = [:],
         xcTestTypes: [XCTestType] = [],
         pathMacros: [String] = [],
-        declarations: [NamedDeclaration] = []
+        declarations: [NamedDeclaration] = [],
+        typeHeaders: [TypeHeader] = []
     ) {
         self.imports = imports
         self.topLevelTypes = topLevelTypes
@@ -198,6 +271,7 @@ public struct SourceFacts: Equatable, Sendable {
         self.xcTestTypes = xcTestTypes
         self.pathMacros = pathMacros
         self.declarations = declarations
+        self.typeHeaders = typeHeaders
     }
 
     /// Modules named in `import` statements (including `@testable import`).
@@ -224,6 +298,8 @@ public struct SourceFacts: Equatable, Sendable {
     public let pathMacros: [String]
     /// The top-level declarations, as `TestDeclarations.declarations` says.
     public let declarations: [NamedDeclaration]
+    /// The types and extensions, as `TestDeclarations.typeHeaders` says.
+    public let typeHeaders: [TypeHeader]
 
     /// True when a change to the file may change tests in other files of its
     /// target: it declares no tests, or it declares helpers beside them.

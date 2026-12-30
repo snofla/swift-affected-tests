@@ -245,14 +245,20 @@ public struct Selector: Sendable {
         let mapped = mappedTests.reduce(whole) { selection, mapping in
             self.including(mapping, in: selection)
         }
-        let changed = changedFiles.reduce(mapped) { selection, file in
-            self.including(changedFile: file, in: selection)
+        // The target's files, read once: every importer is one of them, and
+        // a changed helper's uses are in them (row 64).
+        let changesHelper = changedFiles.contains { file in
+            file.hasSuffix(".swift") && self.readFile(file)?.isHelper == true
         }
-        let importers = target.sources.filter { file in
-            !affectedModules.isEmpty && file.hasSuffix(".swift") && !changedFiles.contains(file)
+        let files = !affectedModules.isEmpty || changesHelper ? self.swiftFiles(of: [target]).flatMap { $0 } : []
+        let changed = changedFiles.reduce(mapped) { selection, file in
+            self.including(changedFile: file, among: files, in: selection)
+        }
+        let importers = files.filter { file in
+            !affectedModules.isEmpty && !changedFiles.contains(file.path)
         }
         let selected = importers.reduce(changed) { selection, file in
-            self.including(importer: file, of: affectedModules, in: selection)
+            self.including(importer: file, of: affectedModules, among: files, in: selection)
         }
         return selected.reported
     }
@@ -656,10 +662,15 @@ public struct Selector: Sendable {
     }
 
     /// The selection with what a changed file in its test target runs: the
-    /// file's own tests, or the whole target for a helper or a resource. A
-    /// test file that declares helpers beside its tests counts as a helper.
+    /// file's own tests, or the whole target for a resource. A file that
+    /// declares helpers, beside its tests or alone, also runs the tests of
+    /// the files among `files`, its target's, that use them (row 64).
     /// - Other files' tests may call the helper (row 60).
-    func including(changedFile file: String, in selection: Selection.TestTargetSelection) -> Selection.TestTargetSelection {
+    func including(
+        changedFile file: String,
+        among files: [(path: String, facts: SourceFacts)],
+        in selection: Selection.TestTargetSelection
+    ) -> Selection.TestTargetSelection {
         let relative = self.relative(file)
         guard file.hasSuffix(".swift") else {
             return selection.runningAll(because: "\(relative): non-Swift file changed (resource or fixture)")
@@ -670,30 +681,194 @@ public struct Selector: Sendable {
         }
         let kind = facts.declaresTests ? "test file with helpers" : "helper file"
         guard !facts.isHelper else {
-            return selection.runningAll(because: "\(relative): \(kind) changed\(Self.xcTestHint(facts))")
+            return self.including(usersOf: (path: file, facts: facts), why: "\(kind) changed", among: files, in: selection)
         }
         return selection.including(facts, from: relative, reason: "test file changed")
     }
 
     /// The selection with what an unchanged test file runs when it imports an
-    /// affected module: the file's tests, or the whole target for a helper.
-    func including(importer file: String, of affectedModules: Set<String>, in selection: Selection.TestTargetSelection) -> Selection.TestTargetSelection {
-        guard let facts = self.readFile(file) else {
-            return selection
-        }
-        let hits = facts.imports.intersection(affectedModules)
+    /// affected module: the file's tests, and for a file that declares
+    /// helpers, those of the files among `files` that use them (row 64).
+    func including(
+        importer file: (path: String, facts: SourceFacts),
+        of affectedModules: Set<String>,
+        among files: [(path: String, facts: SourceFacts)],
+        in selection: Selection.TestTargetSelection
+    ) -> Selection.TestTargetSelection {
+        let hits = file.facts.imports.intersection(affectedModules)
         guard !hits.isEmpty else {
             return selection
         }
         let modules = hits.sorted().joined(separator: ", ")
-        let relative = self.relative(file)
-        let kind = facts.declaresTests ? "test file with helpers" : "helper"
-        guard !facts.isHelper else {
-            // Runs the whole target.
-            // - A helper importing an affected module may change any test.
-            return selection.runningAll(because: "\(relative): \(kind) imports \(modules)\(Self.xcTestHint(facts))")
+        let kind = file.facts.declaresTests ? "test file with helpers" : "helper"
+        guard !file.facts.isHelper else {
+            // - A helper importing an affected module may change the tests
+            //   that use it.
+            return self.including(usersOf: file, why: "\(kind) imports \(modules)", among: files, in: selection)
         }
-        return selection.including(facts, from: relative, reason: "imports \(modules)")
+        return selection.including(file.facts, from: self.relative(file.path), reason: "imports \(modules)")
+    }
+
+    /// The selection with what `file`, which declares helpers, runs for
+    /// `why`, a change to it or to a module it imports: its own tests, and
+    /// those of the test files among `files`, its target's, that use a name
+    /// it declares, directly or through a declaration of theirs that does,
+    /// as row 91 follows names (row 64). The whole target when a name can't
+    /// lead to every use, as `blocker(in:of:among:)` says, when the scanner
+    /// found no declarations in the file, or when the file has `test…()`
+    /// methods that XCTest runs only if the map says so (row 71).
+    func including(
+        usersOf file: (path: String, facts: SourceFacts),
+        why: String,
+        among files: [(path: String, facts: SourceFacts)],
+        in selection: Selection.TestTargetSelection
+    ) -> Selection.TestTargetSelection {
+        let relative = self.relative(file.path)
+        let hint = Self.xcTestHint(file.facts)
+        guard hint.isEmpty else {
+            return selection.runningAll(because: "\(relative): \(why)\(hint)")
+        }
+        guard !file.facts.declarations.isEmpty else {
+            // - A scanner that finds no declarations gives no names to
+            //   follow, and a file of helpers declares some.
+            return selection.runningAll(because: "\(relative): \(why); no declarations found to follow, running the whole target")
+        }
+        let reach = Self.reach(of: file, through: files.filter { $0.path != file.path })
+        if let blocker = self.blocker(in: reach, of: file.path, among: files) {
+            return selection.runningAll(because: "\(relative): \(why); \(blocker); running the whole target")
+        }
+        let own = file.facts.declaresTests
+            ? selection.including(file.facts, from: relative, reason: why)
+            : selection.adding(reason: "\(relative): \(why)")
+        return reach.users.reduce(own) { selection, user in
+            let verb = user.names.count == 1 ? "leads" : "lead"
+            let reason = "uses \(Self.listed(user.names)), which \(verb) to \(relative)"
+            return selection.including(user.file.facts, from: self.relative(user.file.path), reason: reason)
+        }
+    }
+
+    /// What `file` reaches through `others`, the other files of its target:
+    /// its own declarations, and every declaration of theirs that uses a name
+    /// of one it reaches, until none reaches further; and the test files
+    /// among them that hold one, each with the names it uses that another
+    /// of those declarations declares: a name it declares alone leads only
+    /// back to itself (row 64).
+    static func reach(of file: (path: String, facts: SourceFacts), through others: [(path: String, facts: SourceFacts)]) -> Reach {
+        let seed = file.facts.declarations.flatMap(\.names).reduce(into: [String: Set<String>]()) { seed, name in
+            seed[name, default: []].insert(file.path)
+        }
+        let names = Set(Self.reached(from: seed, through: others.flatMap(\.facts.declarations)).keys)
+        let reached = others.flatMap { other in
+            other.facts.declarations.filter { declaration in
+                !declaration.uses.isDisjoint(with: names)
+            }.map { declaration in
+                (file: other, declaration: declaration)
+            }
+        }
+        let declarations = file.facts.declarations.map { declaration in
+            (file: file, declaration: declaration)
+        } + reached
+        let users = others.compactMap { other -> Reach.User? in
+            let elsewhere = declarations.filter { $0.file.path != other.path }.flatMap(\.declaration.names)
+            let used = other.facts.declarations.reduce(into: Set<String>()) { used, declaration in
+                used.formUnion(declaration.uses.intersection(elsewhere))
+            }
+            guard other.facts.declaresTests, !used.isEmpty else {
+                return nil
+            }
+            return Reach.User(file: other, names: used.sorted())
+        }
+        return Reach(declarations: declarations, users: users)
+    }
+
+    /// Why names can't lead from `path`'s file to every use of what it
+    /// reaches, as `reach` gives it, or nil when they can (row 64). A
+    /// declaration it reaches holds what code can use without naming it, or
+    /// extends a type it doesn't declare that a file among `files` gives a
+    /// conformance, whose requirements code calls without naming the members
+    /// that meet them; or a file it reaches has `test…()` methods that XCTest
+    /// runs only if the map says so (row 71).
+    func blocker(in reach: Reach, of path: String, among files: [(path: String, facts: SourceFacts)]) -> String? {
+        let conformances = Self.conformances(in: files)
+        let place = { (file: String) in
+            file == path ? "it" : "\(self.relative(file)), which it reaches,"
+        }
+        let declared = reach.declarations.lazy.compactMap { file, declaration in
+            self.blocker(declaration, declaring: file.facts.typeHeaders, conformances: conformances).map { why in
+                "\(place(file.path)) \(why)"
+            }
+        }
+        let reached = reach.declarations.lazy.map(\.file).filter { file in
+            file.path != path
+        }
+        let hinted = reached.compactMap { file in
+            let hint = Self.xcTestHint(file.facts)
+            return hint.isEmpty ? nil : "\(place(file.path)) is a helper\(hint)"
+        }
+        return declared.first ?? hinted.first
+    }
+
+    /// Why names can't lead to every use of `declaration`, in a file whose
+    /// types and extensions `headers` give, where `conformances` gives the
+    /// files that give types a conformance; nil when they can (row 64).
+    func blocker(_ declaration: NamedDeclaration, declaring headers: [TypeHeader], conformances: [String: String]) -> String? {
+        guard declaration.unnamedUses.isEmpty else {
+            return "declares \(Self.phrase(declaration.unnamedUses[0])), which code can use without naming it"
+        }
+        let declared = headers.filter { $0.kind != .extension }.map(\.name)
+        guard let type = declaration.extended, !declared.contains(type), let conforming = conformances[type] else {
+            return nil
+        }
+        return "extends \(type), which \(self.relative(conforming)) gives a conformance whose requirements code can call without naming them"
+    }
+
+    /// For each type that a file among `files` gives a conformance, the
+    /// first such file: a type declared or extended with protocols in its
+    /// inheritance clause, and those protocols (row 64). A class's first
+    /// entry is its superclass when it names `XCTestCase` or a class of
+    /// `files`; it counts too when protocols follow it, since members of an
+    /// extension of it may meet their requirements, and alone it is no
+    /// conformance.
+    static func conformances(in files: [(path: String, facts: SourceFacts)]) -> [String: String] {
+        let headers = files.flatMap { file in
+            file.facts.typeHeaders.map { header in
+                (path: file.path, header: header)
+            }
+        }
+        let classes = Set(headers.filter { $0.header.kind == .class }.map(\.header.name)).union(["XCTestCase"])
+        return headers.reduce(into: [String: String]()) { conformances, entry in
+            let first = entry.header.inherits.first
+            let superclass = entry.header.kind == .class ? first.flatMap { classes.contains($0) ? $0 : nil } : nil
+            let protocols = superclass == nil ? entry.header.inherits : Array(entry.header.inherits.dropFirst())
+            guard !protocols.isEmpty else {
+                return
+            }
+            for type in [entry.header.name] + protocols + (superclass.map { [$0] } ?? []) where conformances[type] == nil {
+                conformances[type] = entry.path
+            }
+        }
+    }
+
+    /// `use` as `--explain` names it: "the operator ==", "a subscript".
+    static func phrase(_ use: UnnamedUse) -> String {
+        switch use {
+        case .operator(let spelling):
+            "the operator \(spelling)"
+        case .precedenceGroup(let name):
+            "the precedence group \(name)"
+        case .subscript:
+            "a subscript"
+        case .callAsFunction:
+            "callAsFunction"
+        case .override(let name):
+            "an override of \(name)"
+        }
+    }
+
+    /// Names as a reason lists them: the first three, then how many more.
+    static func listed(_ names: [String]) -> String {
+        let shown = names.prefix(3).joined(separator: ", ")
+        return names.count > 3 ? "\(shown) and \(names.count - 3) more" : shown
     }
 
     /// What the map would need to take a helper's `test…()` methods for
@@ -897,6 +1072,32 @@ extension Selector {
     /// A subgraph of the project's targets that a change reaches through an
     /// ambiguous dependency: the ambiguous target and the targets that depend
     /// on it, directly or not.
+    /// What a file that declares helpers reaches through the other files of
+    /// its target, as `Selector.reach(of:through:)` finds it (row 64).
+    struct Reach {
+        /// A test file that uses what the file reaches, with the names that
+        /// lead there.
+        struct User {
+            init(file: (path: String, facts: SourceFacts), names: [String]) {
+                self.file = file
+                self.names = names
+            }
+
+            let file: (path: String, facts: SourceFacts)
+            let names: [String]
+        }
+
+        init(declarations: [(file: (path: String, facts: SourceFacts), declaration: NamedDeclaration)], users: [User]) {
+            self.declarations = declarations
+            self.users = users
+        }
+
+        /// The file's own declarations, then those of other files that use
+        /// a name they lead to, each with its file.
+        let declarations: [(file: (path: String, facts: SourceFacts), declaration: NamedDeclaration)]
+        let users: [User]
+    }
+
     struct AmbiguousSubgraph {
         init(targets: Set<String>, reason: String) {
             self.targets = targets

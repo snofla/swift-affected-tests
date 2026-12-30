@@ -131,7 +131,8 @@ public struct TokenScanner: SourceScanning, Sendable {
             testCounts: testCounts,
             xcTestTypes: file.types(testMethods: testMethods),
             pathMacros: Self.pathMacros(inTokens: tokens),
-            declarations: Self.namedDeclarations(inTokens: tokens)
+            declarations: Self.namedDeclarations(inTokens: tokens),
+            typeHeaders: Self.typeHeaders(inTokens: tokens)
         )
     }
 
@@ -160,17 +161,20 @@ public struct TokenScanner: SourceScanning, Sendable {
     }
 
     /// The declaration that `tokens` hold, its keyword first, or nil for an
-    /// import, an operator and a precedence group, or for one that names
-    /// nothing.
+    /// import, or for one that names nothing and holds nothing other code
+    /// can use without a name.
     static func namedDeclaration(_ tokens: [String]) -> NamedDeclaration? {
         let names = Self.declaredNames(in: tokens).filter { $0 != "_" }
-        guard !names.isEmpty else {
+        let unnamedUses = Self.unnamedUses(in: tokens)
+        guard !names.isEmpty || !unnamedUses.isEmpty else {
             return nil
         }
         return NamedDeclaration(
             names: names,
             pathMacros: Self.pathMacros(inTokens: tokens),
-            uses: Set(tokens.filter(Self.isIdentifier))
+            uses: Set(tokens.filter(Self.isIdentifier)),
+            extended: Self.token(at: 0, in: tokens) == "extension" ? Self.typeName(startingAt: 1, in: tokens) : nil,
+            unnamedUses: unnamedUses
         )
     }
 
@@ -213,6 +217,234 @@ public struct TokenScanner: SourceScanning, Sendable {
             }
         }
         return names
+    }
+
+    /// What other code can use without naming it in the declaration that
+    /// `tokens` hold, its keyword first, as `NamedDeclaration.unnamedUses`
+    /// says (row 64).
+    static func unnamedUses(in tokens: [String]) -> [UnnamedUse] {
+        switch Self.token(at: 0, in: tokens) {
+        case "operator":
+            return [.operator(Self.operatorSpelling(startingAt: 1, in: tokens))]
+        case "precedencegroup":
+            return [.precedenceGroup(Self.token(at: 1, in: tokens))]
+        case "func" where Self.isOperatorCharacter(Self.token(at: 1, in: tokens)):
+            return [.operator(Self.operatorSpelling(startingAt: 1, in: tokens))]
+        case "extension":
+            return Self.removingRepeats(Self.memberUnnamedUses(in: tokens))
+        default:
+            return []
+        }
+    }
+
+    /// What the members of the extension `tokens` hold, directly in its
+    /// body, let other code use without naming it: an operator function, a
+    /// subscript, `callAsFunction`, and an override, which comes before the
+    /// member it overrides.
+    static func memberUnnamedUses(in tokens: [String]) -> [UnnamedUse] {
+        var depth = 0
+        var uses: [UnnamedUse] = []
+        for index in tokens.indices {
+            let token = tokens[index]
+            let next = Self.token(at: index + 1, in: tokens)
+            depth = max(0, depth + (token == "{" ? 1 : 0) - (token == "}" ? 1 : 0))
+            guard depth == 1, Self.token(at: index - 1, in: tokens) != "." else {
+                continue
+            }
+            switch token {
+            case "override" where next != ":":
+                // Not a parameter's label, as in `f(override: true)`.
+                uses.append(.override(Self.overriddenName(after: index, in: tokens)))
+            case "subscript" where next == "(" || next == "<":
+                uses.append(.subscript)
+            case "func" where Self.isOperatorCharacter(next):
+                uses.append(.operator(Self.operatorSpelling(startingAt: index + 1, in: tokens)))
+            case "func" where next == "callAsFunction":
+                uses.append(.callAsFunction)
+            default:
+                break
+            }
+        }
+        return uses
+    }
+
+    /// The name of the member that the `override` at `index` comes before,
+    /// past its other modifiers: a function's, or its operator's, a
+    /// variable's, `init` or `subscript`; "" before any other keyword.
+    static func overriddenName(after index: Int, in tokens: [String]) -> String {
+        let rest = tokens[(index + 1)...].drop(while: TokenRules.memberModifiers.contains)
+        let keyword = rest.first ?? ""
+        let name = Self.token(at: rest.startIndex + 1, in: tokens)
+        switch keyword {
+        case "init", "subscript":
+            return keyword
+        case "func" where Self.isOperatorCharacter(name):
+            return Self.operatorSpelling(startingAt: rest.startIndex + 1, in: tokens)
+        case "func", "var", "let":
+            return name
+        default:
+            return ""
+        }
+    }
+
+    /// The operator that the characters at `index` spell, each a token of
+    /// its own: `==` for `=`, `=`. A `<` that opens a generic function's
+    /// parameters, as in `func == <T>(…)`, whose space the tokens don't
+    /// keep, is left out.
+    static func operatorSpelling(startingAt index: Int, in tokens: [String]) -> String {
+        let characters = tokens[index...].prefix(while: Self.isOperatorCharacter)
+        let after = Self.token(at: index + characters.count, in: tokens)
+        let generic = characters.count > 1 && characters.last == "<" && Self.isIdentifier(after)
+        return (generic ? characters.dropLast() : characters).joined()
+    }
+
+    /// True for a token that is one character an operator is spelled with:
+    /// punctuation but for brackets, separators and the sigils of
+    /// attributes, macros and names, so `√` is one as `=` is.
+    static func isOperatorCharacter(_ token: String) -> Bool {
+        token.count == 1 && !Self.isIdentifier(token) && !TokenRules.nonOperatorPunctuation.contains(token)
+    }
+
+    /// The last component of the type named at `index`, as
+    /// `NamedDeclaration.extended` says: `Bar` for `Foo.Bar<Int>`, and
+    /// `Array` or `Dictionary` for `[Int]` and `[String: Int]`.
+    static func typeName(startingAt index: Int, in tokens: [String]) -> String? {
+        guard Self.token(at: index, in: tokens) == "[" else {
+            let name = tokens[min(index, tokens.count)...].prefix { token in
+                token != "<"
+            }
+            return Self.lastName(in: name)
+        }
+        let end = Self.closing(index, in: tokens) ?? tokens.count
+        let inside = Self.atDepthZero(tokens[(index + 1)..<end])
+        return inside.contains(":") ? "Dictionary" : "Array"
+    }
+
+    /// The index of the bracket that closes the one at `index`, `>` for `<`
+    /// and `]` for `[`, or nil when none does.
+    static func closing(_ index: Int, in tokens: [String]) -> Int? {
+        var open: [String] = []
+        for position in tokens.indices.dropFirst(index) {
+            switch tokens[position] {
+            case "<", "[", "(":
+                open.append(tokens[position])
+            case ">", "]", ")":
+                _ = open.popLast()
+            default:
+                break
+            }
+            if open.isEmpty {
+                return position
+            }
+        }
+        return nil
+    }
+
+    /// The tokens of `tokens` outside any `<…>`, `[…]` and `(…)` they hold.
+    static func atDepthZero(_ tokens: ArraySlice<String>) -> [String] {
+        var depth = 0
+        var outside: [String] = []
+        for token in tokens {
+            if ["<", "[", "("].contains(token) {
+                depth += 1
+            } else if [">", "]", ")"].contains(token) {
+                depth = max(0, depth - 1)
+            } else if depth == 0 {
+                outside.append(token)
+            }
+        }
+        return outside
+    }
+
+    // MARK: Type headers
+
+    /// Every type that `tokens` declare, at any depth, and every extension,
+    /// as `TestDeclarations.typeHeaders` says (row 64).
+    static func typeHeaders(inTokens tokens: [String]) -> [TypeHeader] {
+        tokens.indices.compactMap { index in
+            Self.typeHeader(at: index, in: tokens)
+        }
+    }
+
+    /// The type that the keyword at `index` declares or extends, or nil when
+    /// it is no such keyword: `class` before `func`, `var` or another
+    /// keyword is a modifier, and `actor` before `=` a name.
+    static func typeHeader(at index: Int, in tokens: [String]) -> TypeHeader? {
+        let keyword = tokens[index]
+        let next = Self.token(at: index + 1, in: tokens)
+        guard TokenRules.inheritingKeywords.contains(keyword), Self.token(at: index - 1, in: tokens) != "." else {
+            return nil
+        }
+        guard keyword != "extension" else {
+            let name = Self.typeName(startingAt: index + 1, in: tokens)
+            let clause = Self.inheritanceClause(after: Self.endOfType(startingAt: index + 1, in: tokens), in: tokens)
+            return name.map { name in
+                TypeHeader(kind: .extension, name: name, inherits: clause)
+            }
+        }
+        guard Self.isIdentifier(next), !TokenRules.typeHeaderStops.contains(next) else {
+            return nil
+        }
+        let generic = Self.token(at: index + 2, in: tokens) == "<" ? Self.closing(index + 2, in: tokens) : nil
+        let clause = Self.inheritanceClause(after: (generic ?? index + 1) + 1, in: tokens)
+        return TypeHeader(kind: keyword == "class" ? .class : .type, name: next, inherits: clause)
+    }
+
+    /// The index just past the type named at `index`, as in an extension's
+    /// `Foo.Bar<Int>` or `[String: Int]`.
+    static func endOfType(startingAt index: Int, in tokens: [String]) -> Int {
+        var position = index
+        while tokens.indices.contains(position) {
+            let token = tokens[position]
+            if ["<", "["].contains(token) {
+                position = (Self.closing(position, in: tokens) ?? tokens.count) + 1
+            } else if Self.isIdentifier(token) && token != "where" || token == "." {
+                position += 1
+            } else {
+                break
+            }
+        }
+        return position
+    }
+
+    /// The last components of the types an inheritance clause names when one
+    /// starts at `index`, with `:`, as `TypeHeader.inherits` says; none when
+    /// none starts there.
+    static func inheritanceClause(after index: Int, in tokens: [String]) -> [String] {
+        guard Self.token(at: index, in: tokens) == ":" else {
+            return []
+        }
+        let clause = tokens[min(index + 1, tokens.count)...].prefix { token in
+            token != "{" && token != "where"
+        }
+        let entries = Self.atDepthZero(clause).split { token in
+            token == "," || token == "&"
+        }
+        return entries.compactMap(Self.inheritedName)
+    }
+
+    /// The last component of the type an entry of an inheritance clause
+    /// names, after its attributes, as `@unchecked`; nil for a suppressed
+    /// one, `~Copyable`, and for `class`, which only restricts a protocol to
+    /// classes.
+    static func inheritedName(_ entry: ArraySlice<String>) -> String? {
+        guard entry.first != "~", entry.first != "class" else {
+            return nil
+        }
+        guard entry.first == "@" else {
+            return Self.lastName(in: entry)
+        }
+        return Self.inheritedName(entry.dropFirst(2))
+    }
+
+    /// The items in their order, each kept where it first occurs.
+    static func removingRepeats<Item: Equatable>(_ items: [Item]) -> [Item] {
+        items.reduce(into: []) { kept, item in
+            guard !kept.contains(item) else {
+                return
+            }
+            kept.append(item)
+        }
     }
 
     /// The macros among `tokens` that give the file's own path, as
