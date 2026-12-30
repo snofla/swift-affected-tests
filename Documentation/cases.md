@@ -36,15 +36,19 @@ AN EXTENSION IN A FILE OF ITS OWN
             base class isn't enough, since the extension's file doesn't show it.
   Check     A change to the file selects OutputTests.
 
-A HELPER IN A TEST FILE
-  Shows     Tests/KitTests/OutputTests.swift: test file with helpers changed
-  Why       A top-level function, variable, type or extension that holds no tests, and isn't
-            private or fileprivate, may be called by other files' tests, so the file's change
-            runs its whole target.
-  Resolve   Make it private or fileprivate when only its file uses it. Or move it to a file of
-            helpers: a change to that file still runs the whole target, but a change to the
-            test file then selects only its tests.
-  Check     A change to the test file selects its suites.
+A HELPER THAT CODE USES WITHOUT ITS NAME
+  Shows     Tests/KitTests/Fixtures.swift: helper file changed; it declares the operator ==,
+            which code can use without naming it; running the whole target
+  Why       A change to a file of helpers, or to a test file that declares a helper, runs its
+            own tests and those of the test files of its target that use what it declares, by
+            name, directly or through other files' declarations. An operator, a precedence
+            group, a subscript, callAsFunction or an override is used without its name, and so
+            is a member of an extension of a type that a file of the target gives a
+            conformance, since it may meet one of its requirements. The reason names the
+            declaration, and the file that holds it when the helper reaches it.
+  Resolve   Move the declaration to a file of its own: a change to that file still runs the
+            whole target, but a change to the other helpers then selects only their users.
+  Check     A change to the helper file selects the suites that use it.
 
 A FUNCTION NAMED test… THAT ISN'T A TEST
   Shows     …: helper file changed

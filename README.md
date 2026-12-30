@@ -219,8 +219,9 @@ tests that read it. Without `--base`, only uncommitted and untracked changes
 count, so a change you've committed needs `--base origin/main`.
 
 **More is selected than you expected.** `--explain` says why. A test target's
-helper or fixture file, or a test file whose tests can't be named, runs that
-whole test target. `swift package affected-tests --help cases` lists the cases,
+fixture file, a helper that code can use without naming it, such as an
+operator, or a test file whose tests can't be named, runs that whole test
+target. `swift package affected-tests --help cases` lists the cases,
 and how to narrow each, as [Documentation/cases.md](Documentation/cases.md)
 does. `swift package affected-tests --check` lists, whatever changed, what
 makes a selection run more or miss tests: each dependency the tool can't tell

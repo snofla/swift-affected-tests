@@ -154,7 +154,7 @@ a { color: var(--affected); }
   <path d="M612,63 C628,63 624,112 638,112" class="edge" marker-end="url(#a1)"/>
   <path d="M612,215 C628,215 624,128 638,128" class="edge" marker-end="url(#a1)"/>
   <text x="381" y="128" text-anchor="middle" class="sub">Where it is unsure, safety rules widen the selection:</text>
-  <text x="381" y="146" text-anchor="middle" class="sub">a manifest change runs everything; a helper runs its whole test target.</text>
+  <text x="381" y="146" text-anchor="middle" class="sub">a manifest change runs everything; a fixture runs its whole test target.</text>
 </svg>
 <figcaption>Figure 1. The two ways side by side. The tool runs the union of what they select.</figcaption>
 </figure>
@@ -216,7 +216,7 @@ a { color: var(--affected); }
 <figcaption>Figure 2. The first way on a sample package. The change reaches every test that imports an affected module, whether or not that test uses the changed code.</figcaption>
 </figure>
 
-<p><strong>Safety rules</strong> widen the selection where an import says too little. A change to <code>Package.swift</code> or <code>Package.resolved</code> runs everything. A helper file in a test target, a test file that also declares a helper, or a fixture runs its whole test target, since other files may depend on it. A test target that declares a program or a dynamic library as a dependency runs whole when that program is affected, since its tests run it without importing it.</p>
+<p><strong>Safety rules</strong> widen the selection where an import says too little. A change to <code>Package.swift</code> or <code>Package.resolved</code> runs everything. A helper file in a test target, or a test file that also declares a helper, runs the test files that use what it declares, by name, and its whole test target where names can't lead to every use, as for an operator; a fixture runs its whole test target. A test target that declares a program or a dynamic library as a dependency runs whole when that program is affected, since its tests run it without importing it.</p>
 <p>Reading a file's imports and tests is the job of a <em>scanner</em>. The default parses the file with swift-syntax, as the compiler does; the older token scanner reads its tokens and needs no parser. Both find the same facts for ordinary code, so this document treats them as one layer beneath the first way.</p>
 
 <h2 id="map">3. The second way: the declared map</h2>
@@ -362,7 +362,7 @@ a { color: var(--affected); }
 <h3>Next: precision</h3>
 <ol class="ranked">
   <li><strong>Ignore changes to comments and white space only</strong> <span class="kind">row 62 · S–M</span></li>
-  <li><strong>Narrow the helper rule with a file dependency check</strong> <span class="kind">row 64 · M</span><br>A test file with helpers selects only the files that use what it declares, not its whole target.</li>
+  <li><strong>Narrow the helper rule with a file dependency check</strong> <span class="kind">row 64 · done</span><br>A helper, or a test file with helpers, selects only the files that use what it declares, not its whole target.</li>
   <li><strong>Name single tests and suites in the map</strong> <span class="kind">row 66 · S</span></li>
   <li><strong>Select by symbol, not by import</strong> <span class="kind">new · L</span><br>The compiler's index knows which declarations changed and who refers to them. It would break the hub effect of Figure 5, at the price of a build before selecting.</li>
 </ol>
