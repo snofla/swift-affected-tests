@@ -124,11 +124,127 @@ import Testing
         """)
         let declarations = facts.declarations
         #expect(declarations.map(\.names) == [
-            ["Files"], ["fixtures", "debugFixtures", "Bundle"], ["trimmed"], ["check"], ["left", "right"], ["Path"],
+            [], ["Files"], ["fixtures", "debugFixtures", "Bundle"], ["trimmed"], ["check"], ["left", "right"], ["Path"], [],
         ])
-        #expect(declarations.map(\.pathMacros) == [["#filePath"], [], [], [], [], []])
-        #expect(declarations[1].uses.isSuperset(of: ["Files", "data", "fixtures", "URL"]))
-        #expect(!declarations[2].uses.contains("Files"))
+        #expect(declarations.map(\.pathMacros) == [[], ["#filePath"], [], [], [], [], [], []])
+        #expect(declarations[2].uses.isSuperset(of: ["Files", "data", "fixtures", "URL"]))
+        #expect(!declarations[3].uses.contains("Files"))
+    }
+
+    /// What other code can use without naming it: an operator, an operator
+    /// function, a precedence group, and in an extension a subscript,
+    /// `callAsFunction` and an override; and the type each extension
+    /// extends (row 64).
+    @Test(arguments: Scanner.allCases)
+    func findsWhatCodeCanUseWithoutAName(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import Foundation
+        infix operator <*>: Grouping
+        precedencegroup Grouping { associativity: left }
+        func <*> (a: Int, b: Int) -> Int { a }
+        func == <T>(a: Box<T>, b: Box<T>) -> Bool { true }
+        prefix func √(x: Double) -> Double { x }
+        extension Picture {
+            subscript(index: Int) -> Int { index }
+            func callAsFunction() {}
+            override func setUp() {}
+            #if DEBUG
+            override var name: String { "" }
+            #endif
+            static func == (a: Picture, b: Picture) -> Bool { true }
+            func render(override: Bool) { let subscript = 1 }
+            static let sample = Picture()
+            subscript<T>(key: T) -> Int { 0 }
+            override subscript(index: Int) -> Int { index }
+            override class func < (a: Picture, b: Picture) -> Bool { true }
+            override typealias Unit = Int
+            override public init() {}
+        }
+        extension Foo.Bar { func baz() {} }
+        extension [String: Int] { var total: Int { 0 } }
+        extension [Int] { var sum: Int { 0 } }
+        struct Plain { subscript(i: Int) -> Int { i } }
+        """)
+        let declarations = facts.declarations
+        #expect(declarations.map(\.names) == [
+            [], [], [], [], [], ["callAsFunction", "setUp", "name", "render", "sample", "Unit", "Picture"], ["baz"], ["total"], ["sum"], ["Plain"],
+        ])
+        #expect(declarations.map(\.unnamedUses) == [
+            [.operator("<*>")],
+            [.precedenceGroup("Grouping")],
+            [.operator("<*>")],
+            [.operator("==")],
+            [.operator("√")],
+            [
+                .subscript, .callAsFunction, .override("setUp"), .override("name"), .operator("=="),
+                .override("subscript"), .override("<"), .operator("<"), .override(""), .override("init"),
+            ],
+            [], [], [], [],
+        ])
+        #expect(declarations.map(\.extended) == [nil, nil, nil, nil, nil, "Picture", "Bar", "Dictionary", "Array", nil])
+    }
+
+    /// Every type a file declares, at any depth, and every extension, with
+    /// the last component of each type its inheritance clause names (row
+    /// 64).
+    @Test(arguments: Scanner.allCases)
+    func findsTheTypesAndWhatTheyInherit(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import XCTest
+        struct Picture: Equatable, @unchecked Sendable {}
+        final class Base: XCTestCase, CustomStringConvertible {
+            class var shared: Base { Base() }
+            var description: String { "" }
+        }
+        class Plain {}
+        struct Unique: ~Copyable {}
+        enum Kind: String { case a }
+        protocol Shape<Unit>: Swift.Equatable {}
+        actor Store<Item: Hashable>: Sendable {}
+        final class Box<T>: Base<T>, P where T: Q {}
+        extension Picture: CustomStringConvertible & Hashable {}
+        extension Foo.Bar where Baz: Equatable {}
+        extension [String: Int]: Codable {}
+        func make() { struct Local: Error {} }
+        enum Outer { struct Inner: Codable {} }
+        let actor = 1
+        protocol Legacy: class {}
+        struct Broken<T
+        """)
+        #expect(facts.typeHeaders == [
+            TypeHeader(kind: .type, name: "Picture", inherits: ["Equatable", "Sendable"]),
+            TypeHeader(kind: .class, name: "Base", inherits: ["XCTestCase", "CustomStringConvertible"]),
+            TypeHeader(kind: .class, name: "Plain", inherits: []),
+            TypeHeader(kind: .type, name: "Unique", inherits: []),
+            TypeHeader(kind: .type, name: "Kind", inherits: ["String"]),
+            TypeHeader(kind: .type, name: "Shape", inherits: ["Equatable"]),
+            TypeHeader(kind: .type, name: "Store", inherits: ["Sendable"]),
+            TypeHeader(kind: .class, name: "Box", inherits: ["Base", "P"]),
+            TypeHeader(kind: .extension, name: "Picture", inherits: ["CustomStringConvertible", "Hashable"]),
+            TypeHeader(kind: .extension, name: "Bar", inherits: []),
+            TypeHeader(kind: .extension, name: "Dictionary", inherits: ["Codable"]),
+            TypeHeader(kind: .type, name: "Local", inherits: ["Error"]),
+            TypeHeader(kind: .type, name: "Outer", inherits: []),
+            TypeHeader(kind: .type, name: "Inner", inherits: ["Codable"]),
+            TypeHeader(kind: .type, name: "Legacy", inherits: []),
+            TypeHeader(kind: .type, name: "Broken", inherits: []),
+        ])
+    }
+
+    /// An override that the file ends in, as while it is typed, names no
+    /// member yet.
+    @Test(arguments: Scanner.allCases, ["extension Picture {\n    override", "extension Picture {\n    override var"])
+    func readsAnOverrideThatTheFileEndsIn(scanner: Scanner, source: String) {
+        let facts = scanner.scan(source)
+        #expect(facts.declarations.map(\.unnamedUses) == [[.override("")]])
+    }
+
+    /// An extension of an array whose bracket the file never closes, as
+    /// while it is typed.
+    @Test(arguments: Scanner.allCases)
+    func readsAnExtensionThatEndsInsideItsType(scanner: Scanner) {
+        let facts = scanner.scan("extension [Int")
+        #expect(facts.typeHeaders == [TypeHeader(kind: .extension, name: "Array", inherits: [])])
     }
 
     /// A suite nested in a type, and an extension of it by its dotted name,

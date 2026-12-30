@@ -36,22 +36,176 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             testCounts: Self.testCounts(in: declarations, of: file),
             xcTestTypes: file.types(Self.xcTestMethodCount(in:)),
             pathMacros: Self.pathMacros(in: Syntax(source)),
-            declarations: declarations.compactMap(Self.namedDeclaration)
+            declarations: declarations.compactMap(Self.namedDeclaration),
+            typeHeaders: Self.typeHeaders(in: Syntax(source))
         )
     }
 
     // MARK: Following names
 
     /// `declaration`, as `TestDeclarations.declarations` says (row 91), or
-    /// nil for an import, an operator and a precedence group, or for one that
-    /// names nothing.
+    /// nil for an import, or for one that names nothing and holds nothing
+    /// other code can use without a name.
     static func namedDeclaration(_ declaration: DeclSyntax) -> NamedDeclaration? {
         let names = Self.declaredNames(declaration)
-        guard !names.isEmpty else {
+        let unnamedUses = Self.unnamedUses(declaration)
+        guard !names.isEmpty || !unnamedUses.isEmpty else {
             return nil
         }
         let uses = Self.identifiers(in: Syntax(declaration))
-        return NamedDeclaration(names: names, pathMacros: Self.pathMacros(in: Syntax(declaration)), uses: Set(uses))
+        return NamedDeclaration(
+            names: names,
+            pathMacros: Self.pathMacros(in: Syntax(declaration)),
+            uses: Set(uses),
+            extended: declaration.as(ExtensionDeclSyntax.self).flatMap { Self.extendedName($0.extendedType) },
+            unnamedUses: unnamedUses
+        )
+    }
+
+    /// What other code can use in `declaration` without naming it, as
+    /// `NamedDeclaration.unnamedUses` says (row 64).
+    static func unnamedUses(_ declaration: DeclSyntax) -> [UnnamedUse] {
+        switch declaration.as(DeclSyntaxEnum.self) {
+        case .operatorDecl(let declared):
+            return [.operator(declared.name.text)]
+        case .precedenceGroupDecl(let group):
+            return [.precedenceGroup(group.name.text)]
+        case .functionDecl(let function) where Self.isOperator(function.name):
+            return [.operator(function.name.text)]
+        case .extensionDecl(let extended):
+            let members = Self.members(of: extended.memberBlock.members)
+            return Self.removingRepeats(members.flatMap(Self.memberUnnamedUses))
+        default:
+            return []
+        }
+    }
+
+    /// What an extension's member lets other code use without naming it:
+    /// an override, then an operator function, a subscript or
+    /// `callAsFunction`.
+    static func memberUnnamedUses(_ member: DeclSyntax) -> [UnnamedUse] {
+        let overrides = Self.overriddenName(member).map { [UnnamedUse.override($0)] } ?? []
+        switch member.as(DeclSyntaxEnum.self) {
+        case .subscriptDecl:
+            return overrides + [.subscript]
+        case .functionDecl(let function) where Self.isOperator(function.name):
+            return overrides + [.operator(function.name.text)]
+        case .functionDecl(let function) where function.name.text == "callAsFunction":
+            return overrides + [.callAsFunction]
+        default:
+            return overrides
+        }
+    }
+
+    /// The name of `member` when it overrides one: a function's, or its
+    /// operator's, a variable's, `init` or `subscript`; nil when it
+    /// overrides none.
+    static func overriddenName(_ member: DeclSyntax) -> String? {
+        guard let modifiers = member.asProtocol(WithModifiersSyntax.self)?.modifiers,
+              modifiers.contains(where: { $0.name.tokenKind == .keyword(.override) })
+        else {
+            return nil
+        }
+        switch member.as(DeclSyntaxEnum.self) {
+        case .functionDecl(let function):
+            return function.name.text
+        case .variableDecl(let variable):
+            return Self.identifiers(in: Syntax(variable.bindings)).first ?? ""
+        case .initializerDecl:
+            return "init"
+        case .subscriptDecl:
+            return "subscript"
+        default:
+            return ""
+        }
+    }
+
+    /// True when a function's name is an operator, as `==` is.
+    static func isOperator(_ name: TokenSyntax) -> Bool {
+        switch name.tokenKind {
+        case .binaryOperator, .prefixOperator, .postfixOperator:
+            true
+        default:
+            false
+        }
+    }
+
+    /// The last component of the type an extension extends, as
+    /// `NamedDeclaration.extended` says: `Bar` for `Foo.Bar`, and `Array`
+    /// or `Dictionary` for `[Int]` and `[String: Int]`.
+    static func extendedName(_ type: TypeSyntax) -> String? {
+        switch type.as(TypeSyntaxEnum.self) {
+        case .arrayType:
+            "Array"
+        case .dictionaryType:
+            "Dictionary"
+        default:
+            Self.lastName(of: type)
+        }
+    }
+
+    // MARK: Type headers
+
+    /// Every type under `node`, at any depth, and every extension, as
+    /// `TestDeclarations.typeHeaders` says (row 64).
+    static func typeHeaders(in node: Syntax) -> [TypeHeader] {
+        let own = Self.typeHeader(node).map { [$0] } ?? []
+        return own + node.children(viewMode: .sourceAccurate).flatMap(Self.typeHeaders(in:))
+    }
+
+    /// The type that `node` declares or extends, or nil when it is no such
+    /// declaration.
+    static func typeHeader(_ node: Syntax) -> TypeHeader? {
+        switch node.as(SyntaxEnum.self) {
+        case .structDecl(let type):
+            Self.typeHeader(.type, type.name, type.inheritanceClause)
+        case .enumDecl(let type):
+            Self.typeHeader(.type, type.name, type.inheritanceClause)
+        case .actorDecl(let type):
+            Self.typeHeader(.type, type.name, type.inheritanceClause)
+        case .protocolDecl(let type):
+            Self.typeHeader(.type, type.name, type.inheritanceClause)
+        case .classDecl(let type):
+            Self.typeHeader(.class, type.name, type.inheritanceClause)
+        case .extensionDecl(let type):
+            Self.extendedName(type.extendedType).map { name in
+                TypeHeader(kind: .extension, name: name, inherits: Self.inheritedNames(type.inheritanceClause))
+            }
+        default:
+            nil
+        }
+    }
+
+    /// The header of a type of `kind` named `name`, or nil when the name is
+    /// missing.
+    static func typeHeader(_ kind: TypeHeader.Kind, _ name: TokenSyntax, _ clause: InheritanceClauseSyntax?) -> TypeHeader? {
+        Self.name(name).map { name in
+            TypeHeader(kind: kind, name: name, inherits: Self.inheritedNames(clause))
+        }
+    }
+
+    /// The last components of the types `clause` names, as
+    /// `TypeHeader.inherits` says.
+    static func inheritedNames(_ clause: InheritanceClauseSyntax?) -> [String] {
+        clause?.inheritedTypes.flatMap { inherited in
+            Self.inheritedNames(inherited.type)
+        } ?? []
+    }
+
+    /// The last components of the types that `type`, an entry of an
+    /// inheritance clause, names: each of a composition's, none of a
+    /// suppressed one's, and an attributed one's type's.
+    static func inheritedNames(_ type: TypeSyntax) -> [String] {
+        switch type.as(TypeSyntaxEnum.self) {
+        case .compositionType(let composition):
+            composition.elements.flatMap { Self.inheritedNames($0.type) }
+        case .attributedType(let attributed):
+            Self.inheritedNames(attributed.baseType)
+        case .suppressedType:
+            []
+        default:
+            Self.lastName(of: type).map { [$0] } ?? []
+        }
     }
 
     /// The names `declaration` declares, as `NamedDeclaration.names` says.
@@ -468,13 +622,13 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         return identifier.name
     }
 
-    /// The names in their order, each kept where it first occurs.
-    static func removingRepeats(_ names: [String]) -> [String] {
-        names.reduce(into: []) { kept, name in
-            guard !kept.contains(name) else {
+    /// The items in their order, each kept where it first occurs.
+    static func removingRepeats<Item: Equatable>(_ items: [Item]) -> [Item] {
+        items.reduce(into: []) { kept, item in
+            guard !kept.contains(item) else {
                 return
             }
-            kept.append(name)
+            kept.append(item)
         }
     }
 }

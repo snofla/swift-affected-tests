@@ -41,6 +41,24 @@ enum TokenRules {
         "struct", "class", "enum", "actor", "protocol", "func", "var", "let", "typealias",
     ]
 
+    /// The modifiers that may come between an override and its member's
+    /// keyword, as in `override public final func` (row 64).
+    static let memberModifiers: Set<String> = Self.methodModifiers.union([
+        "required", "convenience", "mutating", "nonmutating", "lazy", "weak", "unowned", "isolated",
+    ])
+
+    /// The words after `class` that make it a modifier, or after `actor` a
+    /// name's use, rather than a type's declaration (row 64).
+    static let typeHeaderStops: Set<String> = Self.declarationKeywords.union(Self.methodModifiers).union([
+        "subscript", "init", "deinit", "mutating", "nonmutating", "required", "convenience", "where", "in",
+    ])
+
+    /// The punctuation no operator is spelled with: brackets, separators,
+    /// and the sigils of attributes, macros, names and literals (row 64).
+    static let nonOperatorPunctuation: Set<String> = [
+        "(", ")", "{", "}", "[", "]", ",", ":", ";", "@", "#", "`", "\"", "'", "\\", "$",
+    ]
+
     /// The keywords of the types whose methods XCTest runs: a test case is a
     /// class, and an extension may extend one (row 70).
     static let xcTestTypeKeywords: Set<String> = ["class", "extension"]
