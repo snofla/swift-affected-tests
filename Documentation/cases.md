@@ -43,9 +43,10 @@ A HELPER THAT CODE USES WITHOUT ITS NAME
             own tests and those of the test files of its target that use what it declares, by
             name, directly or through other files' declarations. An operator, a precedence
             group, a subscript, callAsFunction or an override is used without its name, and so
-            is a member of an extension of a type that a file of the target gives a
-            conformance, since it may meet one of its requirements. The reason names the
-            declaration, and the file that holds it when the helper reaches it.
+            is a conformance it declares for a type of another file, and a member of an
+            extension of a type that a file of the target gives a conformance, since it may
+            meet one of its requirements. The reason names the declaration, and the file that
+            holds it when the helper reaches it.
   Resolve   Move the declaration to a file of its own: a change to that file still runs the
             whole target, but a change to the other helpers then selects only their users.
   Check     A change to the helper file selects the suites that use it.
