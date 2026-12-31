@@ -714,8 +714,9 @@ public struct Selector: Sendable {
     /// those of the test files among `files`, its target's, that use a name
     /// it declares, directly or through a declaration of theirs that does,
     /// as row 91 follows names (row 64). The whole target when a name can't
-    /// lead to every use, as `blocker(in:of:among:)` says, when the scanner
-    /// found no declarations in the file, or when the file has `test…()`
+    /// lead to every use, as `blocker(in:of:among:)` says, when the file
+    /// declares a conformance, as `conformance(declaredIn:)` says (row 94),
+    /// when the scanner found no declarations in it, or when it has `test…()`
     /// methods that XCTest runs only if the map says so (row 71).
     func including(
         usersOf file: (path: String, facts: SourceFacts),
@@ -727,6 +728,9 @@ public struct Selector: Sendable {
         let hint = Self.xcTestHint(file.facts)
         guard hint.isEmpty else {
             return selection.runningAll(because: "\(relative): \(why)\(hint)")
+        }
+        if let conformance = Self.conformance(declaredIn: file.facts) {
+            return selection.runningAll(because: "\(relative): \(why); it \(conformance), which code can use without naming it; running the whole target")
         }
         guard !file.facts.declarations.isEmpty else {
             // - A scanner that finds no declarations gives no names to
@@ -820,6 +824,22 @@ public struct Selector: Sendable {
             return nil
         }
         return "extends \(type), which \(self.relative(conforming)) gives a conformance whose requirements code can call without naming them"
+    }
+
+    /// The first conformance that an extension in the file of `facts` gives
+    /// a type the file doesn't declare, as "declares a conformance of
+    /// Picture to Equatable", or nil when it gives none (row 94). Code that
+    /// uses it, as `==` or a generic function does, names nothing the file
+    /// declares, so a change to it can't be followed by name. A type the
+    /// file declares is followed by its own name.
+    static func conformance(declaredIn facts: SourceFacts) -> String? {
+        let declared = Set(facts.typeHeaders.filter { $0.kind != .extension }.map(\.name))
+        let header = facts.typeHeaders.first { header in
+            header.kind == .extension && !header.inherits.isEmpty && !declared.contains(header.name)
+        }
+        return header.map { header in
+            "declares a conformance of \(header.name) to \(Self.listed(header.inherits))"
+        }
     }
 
     /// For each type that a file among `files` gives a conformance, the

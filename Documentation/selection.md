@@ -62,7 +62,9 @@ FeatureTests: SharedTests, UsingTests
 Where names can't lead to every use, the **whole test target** runs, and the
 reason says why: when the changed file, or a file it reaches, declares an
 operator, a precedence group, a subscript, `callAsFunction` or an override,
-which code uses without naming them; when it extends a type that a file of the
+which code uses without naming them; when the changed file declares a
+conformance for a type that another file declares, which code uses where it
+compares, prints or passes a value; when it extends a type that a file of the
 target gives a conformance, or a subclass of it with more entries in its
 inheritance clause, since a member may meet a requirement that code calls
 through the protocol; when the scanner finds no declarations in the file; and

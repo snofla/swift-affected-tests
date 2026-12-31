@@ -124,6 +124,23 @@ import Testing
         #expect(s.testTargets[0].reasons[0].hasSuffix(" changed; \(why)"))
     }
 
+    /// A conformance that the changed file gives a type of another file is
+    /// used where code compares, prints or passes a value of it, naming
+    /// nothing the file declares: alone, or beside helpers (row 94).
+    @Test(arguments: Scanner.allCases, [
+        "extension Picture: @retroactive CustomStringConvertible {}\n",
+        "func makeKit() -> Int { 1 }\nextension Picture: Equatable, Hashable {}\n",
+    ])
+    func aConformanceTheFileDeclaresRunsTheWholeTarget(scanner: Scanner, helper: String) {
+        let files = ["Conformances.swift": helper, "KitTests.swift": Self.files["KitTests.swift"] ?? ""]
+        let s = Self.select(["Conformances.swift"], files: files, scanner: scanner)
+        let protocols = helper.contains("Equatable") ? "Equatable, Hashable" : "CustomStringConvertible"
+        #expect(s.testTargets.map(\.all) == [true])
+        #expect(s.testTargets[0].reasons == [
+            "Tests/KitTests/Conformances.swift: helper file changed; it declares a conformance of Picture to \(protocols), which code can use without naming it; running the whole target",
+        ])
+    }
+
     /// A type the helper declares itself is reached by its name wherever a
     /// value of it comes from, so a conformance of it elsewhere changes
     /// nothing.
