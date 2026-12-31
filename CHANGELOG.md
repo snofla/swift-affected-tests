@@ -11,6 +11,39 @@ Where a section names the README, a row, a pull request or a file, it means
 swift-affected-tests'; swift-affected-tests-plugin keeps a copy of this file,
 taken from each release, and its versions are the tool's.
 
+## 0.5.2
+
+A patch: a change to a test target's helpers selects the tests that use them,
+not the whole target. The options, the exit codes and the JSON are
+unchanged; the libraries' API only gains.
+
+- A changed file of helpers, or a test file that also declares a helper,
+  runs its own tests and those of the test files of its target that use
+  what it declares. Uses are followed by name, through other files'
+  declarations too; a name in a comment or a string doesn't count.
+  `--explain` says which names lead each file there: `uses makeShared,
+  which leads to Tests/FeatureTests/SharedTests.swift`. A helper that
+  imports an affected module selects the same. In this package, a change to
+  the test helper `LineScanner.swift` selects 69 of 346 test declarations,
+  where it selected 193 of 330 (row 64).
+- Where names can't lead to every use, the whole target still runs, and the
+  reason says why: an operator, precedence group, subscript,
+  `callAsFunction` or override in the file or in one it reaches; an
+  extension of a type that a file of the target gives a conformance; a file
+  with no declarations; and `test…()` methods that XCTest runs only if the
+  map names their class. `--help cases` shows the case, and
+  `Documentation/selection.md` lists them all. AffectedTestsCore gains
+  `UnnamedUse`, `TypeHeader`, `NamedDeclaration.extended` and
+  `.unnamedUses`, and `typeHeaders` in `TestDeclarations` and `SourceFacts`
+  (row 64).
+- A changed file that declares a conformance for a type of another file,
+  as `extension Picture: Equatable {}`, runs its whole target, with the
+  reason `it declares a conformance of Picture to Equatable`: code that
+  compares, prints or passes a value names nothing the file declares
+  (row 94).
+- The repository takes the Workflow repository at 4a8b58a, whose rows check
+  runs in a fraction of the time; the tool doesn't change with it (row 93).
+
 ## 0.5.1
 
 A patch: the report of test files with hidden inputs finds two kinds it
