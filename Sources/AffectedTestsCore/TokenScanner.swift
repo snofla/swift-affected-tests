@@ -84,8 +84,10 @@ public struct TokenScanner: SourceScanning, Sendable {
             case "XCTestCase" where Self.isInheritedOrExtended(at: index, in: tokens):
                 declaresTests = true
             case "func" where depth == 0 && pendingTestAttribute:
-                // A free function marked `@Test`.
-                Self.appendNew(next, to: &freeTestFunctions)
+                // A free function marked `@Test`, when it has a name.
+                if Self.isIdentifier(next) {
+                    Self.appendNew(Self.testFunctionName(next), to: &freeTestFunctions)
+                }
                 pendingTestAttribute = false
             case "func" where depth > 0:
                 // A function in a type, which is a test when marked `@Test`
@@ -204,9 +206,10 @@ public struct TokenScanner: SourceScanning, Sendable {
             return nil
         }
         let path = paths.compactMap { $0 }.flatMap { $0 }
+        let spelled = Self.testFunctionName(name)
         if marked {
             let labels = Self.argumentLabels(ofFunctionAt: index, in: tokens) ?? []
-            let call = name + "(" + labels.map { $0 + ":" }.joined() + ")"
+            let call = spelled + "(" + labels.map { $0 + ":" }.joined() + ")"
             return (path + [call]).joined(separator: "/")
         }
         guard scopes.count == 1, case .type(let keyword, let typePath) = scopes[0],
@@ -215,7 +218,14 @@ public struct TokenScanner: SourceScanning, Sendable {
         else {
             return nil
         }
-        return (path + [name]).joined(separator: "/")
+        return (path + [spelled]).joined(separator: "/")
+    }
+
+    /// The name token of a test function as a test's ID spells it (row 34):
+    /// a token without backticks is spelled as `TestName.spelledAsMember(_:)`
+    /// spells it, so `` func `init`() `` is `` `init` ``.
+    static func testFunctionName(_ token: String) -> String {
+        token.hasPrefix("`") ? token : TestName.spelledAsMember(token)
     }
 
     /// The scope of the type or extension that the keyword at `index`
@@ -297,15 +307,24 @@ public struct TokenScanner: SourceScanning, Sendable {
         return nil
     }
 
-    /// True for a token that is a name: a letter or `_` first, then letters,
-    /// digits and `_`, and no keyword that may stand where a declaration's
-    /// name does, as `func` in `class func`.
+    /// True for a token that is a name: a raw identifier, or a letter or `_`
+    /// first, then letters, digits and `_`, and no keyword that may stand
+    /// where a declaration's name does, as `func` in `class func`.
     static func isName(_ token: String) -> Bool {
+        guard !Self.isRawIdentifier(token) else {
+            return true
+        }
         guard let first = token.unicodeScalars.first, !CharacterSet.decimalDigits.contains(first) else {
             return false
         }
         let scalars = token.unicodeScalars.allSatisfy(TokenRules.isNameScalar)
         return scalars && token != "_" && !TokenRules.typeHeaderStops.contains(token) && !TokenRules.memberModifiers.contains(token)
+    }
+
+    /// Whether a token is a name that keeps its backticks, as `tokenize(_:)`
+    /// gives `` `adds two numbers` `` (row 34).
+    static func isRawIdentifier(_ token: String) -> Bool {
+        token.count > 1 && token.hasPrefix("`") && token.hasSuffix("`")
     }
 
     // MARK: Following names
@@ -892,9 +911,14 @@ public struct TokenScanner: SourceScanning, Sendable {
     }
 
     /// Splits code into identifiers/keywords and single-character punctuation.
+    /// A backticked identifier is one token, spelled as
+    /// `TestName.spelled(_:)` spells it: `` `default` `` is `default`, and
+    /// `` `adds two numbers` `` keeps its backticks (row 34). One that no
+    /// backtick closes on its line is read as if it had none.
     static func tokenize(_ code: String) -> [String] {
         var tokens: [String] = []
         var current = ""
+        var quoted: String?
 
         func flush() {
             guard !current.isEmpty else {
@@ -905,11 +929,23 @@ public struct TokenScanner: SourceScanning, Sendable {
         }
 
         for scalar in code.unicodeScalars {
+            if let name = quoted {
+                switch scalar {
+                case "`":
+                    tokens.append(TestName.spelled(name))
+                    quoted = nil
+                case "\n":
+                    tokens += Self.tokenize(name)
+                    quoted = nil
+                default:
+                    quoted = name + String(scalar)
+                }
+                continue
+            }
             switch scalar {
             case "`":
-                // Drops the backticks of a backticked identifier, keeping its
-                // name.
-                break
+                flush()
+                quoted = ""
             case _ where scalar == "_" || CharacterSet.alphanumerics.contains(scalar):
                 current.unicodeScalars.append(scalar)
             case _ where CharacterSet.whitespacesAndNewlines.contains(scalar):
@@ -920,6 +956,9 @@ public struct TokenScanner: SourceScanning, Sendable {
             }
         }
         flush()
+        if let name = quoted {
+            tokens += Self.tokenize(name)
+        }
         return tokens
     }
 
@@ -1397,6 +1436,8 @@ extension TokenScanner: CodeShapeScanning {
         var afterOperator = false
         var line = 1
         var column = 1
+        // Inside backticks, where white space is part of the name (row 34).
+        var quoted = false
 
         // Ends the name, number or literal being read, if any.
         func flush() {
@@ -1420,7 +1461,8 @@ extension TokenScanner: CodeShapeScanning {
 
         for (scalar, kind) in zip(scalars, kinds) {
             let blank = CharacterSet.whitespacesAndNewlines.contains(scalar)
-            let inName = scalar == "_" || scalar == "`" || CharacterSet.alphanumerics.contains(scalar)
+            let inName = quoted && scalar != "\n" || scalar == "_" || scalar == "`" || CharacterSet.alphanumerics.contains(scalar)
+            quoted = kind == .code && scalar == "`" ? !quoted : quoted && scalar != "\n"
             switch kind {
             case .literal where word?.kind == .literal, .code where inName && word?.kind == .code:
                 word?.text.append(scalar)

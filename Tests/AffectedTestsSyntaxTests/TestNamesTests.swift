@@ -56,6 +56,76 @@ import Testing
         #expect(xcTest.tests == ["LegacyTests/testHard", "LegacyTests/testHardTwo"])
     }
 
+    /// A raw identifier keeps its backticks, and a name that needs none loses
+    /// them, as `swift test list` printed them, measured with Swift 6.2 in
+    /// row 34: `init`, `self` and `_` keep them as a test's name, but not as
+    /// a suite's, and a `/` or a `.` inside backticks divides nothing. The
+    /// token scanner reads an escaped keyword, as `` `init` ``, as the keyword,
+    /// and misses its test (row 95).
+    @Test(arguments: Scanner.allCases)
+    func rawIdentifiersAreNamedAsSwiftTestListsThem(scanner: Scanner) {
+        let facts = scanner.scan("""
+            import Testing
+            @Test func `adds two numbers`() {}
+            @Test func `1st`() {}
+            @Test func `default`() {}
+            @Test func `café`() {}
+            @Test func `self`() {}
+            @Suite struct `Output checks` {
+                @Test func `hard case`() {}
+                @Test(arguments: [1]) func `with label`(value: Int) {}
+                @Test func `init`() {}
+                @Test func `_`() {}
+                @Test func `a/b`() {}
+                @Test func `dots.in.name`() {}
+                @Suite struct `Inner suite` {
+                    @Test func `deep one`() {}
+                }
+            }
+            extension `Output checks` {
+                @Test func `in extension`() {}
+            }
+            @Suite struct `a-b` {
+                @Test func a() {}
+            }
+            enum Outer {
+                @Suite struct `self` {
+                    @Test func a() {}
+                }
+            }
+            """)
+        let expected = [
+            "`adds two numbers`()",
+            "`1st`()",
+            "default()",
+            "café()",
+            "`self`()",
+            "`Output checks`/`hard case`()",
+            "`Output checks`/`with label`(value:)",
+            "`Output checks`/`init`()",
+            "`Output checks`/`_`()",
+            "`Output checks`/`a/b`()",
+            "`Output checks`/`dots.in.name`()",
+            "`Output checks`/`Inner suite`/`deep one`()",
+            "`Output checks`/`in extension`()",
+            "`a-b`/a()",
+            "Outer/self/a()",
+        ]
+        #expect(facts.tests == (scanner == .token ? expected.filter { $0 != "`Output checks`/`init`()" } : expected))
+        #expect(facts.freeTestFunctions == ["`adds two numbers`", "`1st`", "default", "café", "`self`"])
+        #expect(facts.topLevelTypes.starts(with: ["`Output checks`", "`a-b`"]))
+    }
+
+    /// A test function with no name, as in a file being written, names no
+    /// test.
+    @Test(arguments: Scanner.allCases)
+    func aTestWithoutANameIsNoTest(scanner: Scanner) {
+        let facts = scanner.scan("import Testing\n@Test func () {}\n@Suite struct S {\n@Test func () {}\n}\n")
+        #expect(facts.freeTestFunctions.isEmpty)
+        #expect(facts.tests.isEmpty)
+        #expect(scanner.scan("import Testing\n@Test func open() {}\n").freeTestFunctions == ["open"])
+    }
+
     /// Parameters whose types hold commas, generic clauses and closures still
     /// give one label each.
     @Test(arguments: Scanner.allCases)

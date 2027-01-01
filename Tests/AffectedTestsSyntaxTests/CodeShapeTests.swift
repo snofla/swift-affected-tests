@@ -50,6 +50,15 @@ import Testing
         #expect(!scanner.changesOnlyTrivia(in: Self.source, replacing: change.old, with: change.new))
     }
 
+    /// White space inside backticks is part of a raw identifier (row 34):
+    /// `` `adds two` `` and `` `adds  two` `` name different tests.
+    @Test(arguments: Scanner.allCases)
+    func whiteSpaceInARawIdentifierIsCode(scanner: Scanner) {
+        let source = "@Test func `adds two`() {}\n"
+        #expect(!scanner.changesOnlyTrivia(from: source, to: "@Test func `adds  two`() {}\n"))
+        #expect(scanner.changesOnlyTrivia(from: source, to: "@Test  func `adds two`()  {}\n"))
+    }
+
     /// White space that decides how code reads is code: around an operator,
     /// whether it is prefix or binary, and before a parenthesis, whether it
     /// calls what comes before it.

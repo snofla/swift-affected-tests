@@ -109,7 +109,7 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         }
         switch member.as(DeclSyntaxEnum.self) {
         case .functionDecl(let function):
-            return function.name.text
+            return Self.name(function.name) ?? function.name.text
         case .variableDecl(let variable):
             return Self.identifiers(in: Syntax(variable.bindings)).first ?? ""
         case .initializerDecl:
@@ -223,14 +223,15 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         return Self.removingRepeats(names + (initializes ? type : []))
     }
 
-    /// The identifiers under `node`, in source order.
+    /// The identifiers under `node`, in source order, each spelled as
+    /// `name(_:)` spells it.
     static func identifiers(in node: Syntax) -> [String] {
         node.tokens(viewMode: .sourceAccurate).filter { token in
             guard case .identifier = token.tokenKind else {
                 return false
             }
             return true
-        }.map(\.text)
+        }.compactMap(Self.name)
     }
 
     /// The members of a type's body, those in `#if` blocks included.
@@ -367,7 +368,7 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         }
         let swiftTesting = Self.isTest(function.attributes)
         guard swiftTesting || Self.isXCTestMethod(function, in: file),
-              let name = Self.name(function.name),
+              let name = Self.testFunctionName(function.name),
               let path = Self.suitePath(of: Syntax(function))
         else {
             return []
@@ -523,7 +524,7 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         guard let function = declaration.as(FunctionDeclSyntax.self), Self.isTest(function.attributes) else {
             return nil
         }
-        return Self.name(function.name)
+        return Self.testFunctionName(function.name)
     }
 
     /// True when the node, or any node inside it, declares a test: an `@Test`
@@ -682,14 +683,23 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         }
     }
 
-    /// The name a token spells, without backticks, or nil for a token that
-    /// is no name, or that the parser found missing, as in a `struct` with no
-    /// name.
+    /// The name a token spells, as `TestName.spelled(_:)` spells it, or
+    /// nil for a token that is no name, or that the parser found missing, as
+    /// in a `struct` with no name.
     static func name(_ token: TokenSyntax) -> String? {
         guard token.presence == .present, let identifier = token.identifier else {
             return nil
         }
-        return identifier.name
+        return TestName.spelled(identifier.name)
+    }
+
+    /// The name of a test function that a token spells, as
+    /// `TestName.spelledAsMember(_:)` spells it in a test's ID (row 34).
+    static func testFunctionName(_ token: TokenSyntax) -> String? {
+        guard token.presence == .present, let identifier = token.identifier else {
+            return nil
+        }
+        return TestName.spelledAsMember(identifier.name)
     }
 
     /// The items in their order, each kept where it first occurs.

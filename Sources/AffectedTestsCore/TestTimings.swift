@@ -31,23 +31,24 @@ public struct TestTimings: Equatable, Sendable {
 
         /// The top-level type the test is in, or nil for a free test.
         public var topLevelType: String? {
-            let components = self.classname.split(separator: ".", omittingEmptySubsequences: false)
-            return components.count > 1 ? String(components[1]) : nil
+            let components = TestName.components(of: self.classname, separatedBy: ".")
+            return components.count > 1 ? components[1] : nil
         }
 
         /// The test's name within its module, as `swift test list` names
         /// it: the classname's components after the module, then the name,
         /// `OutputTests/Inner/deep()` for `CoreTests.OutputTests.Inner` and
-        /// `deep()` (row 66).
+        /// `deep()` (row 66). A component in backticks is one, dots and all
+        /// (row 34).
         public var testName: String {
-            let components = self.classname.split(separator: ".", omittingEmptySubsequences: false).dropFirst()
-            return (components.map(String.init) + [self.name]).joined(separator: "/")
+            let components = TestName.components(of: self.classname, separatedBy: ".").dropFirst()
+            return (components + [self.name]).joined(separator: "/")
         }
 
         /// The name of the function, without its parameters: `freeAdd` for
-        /// `freeAdd()`.
+        /// `freeAdd()`, as `TestName.baseName(of:)` gives it.
         public var function: String {
-            String(self.name.prefix { $0 != "(" })
+            TestName.baseName(of: self.name)
         }
     }
 
