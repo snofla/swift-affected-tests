@@ -167,11 +167,13 @@ import Testing
         #expect(error?.description == "--check reads no change and selects nothing, so \(selecting[0]) can't be given with it")
     }
 
-    @Test func checkRefusesTheRegexFormat() {
+    /// The formats that print a selection (rows 89 and 56).
+    @Test(arguments: ["regex", "targets", "targets-json"])
+    func checkRefusesTheFormatsOfASelection(format: String) {
         let error = #expect(throws: CommandError.self) {
-            try Options.parse(BuiltIn.scannerArguments + ["--format", "regex", "--check"])
+            try Options.parse(BuiltIn.scannerArguments + ["--format", format, "--check"])
         }
-        #expect(error?.description == "--check prints text, or JSON with --format json, so --format regex can't be given with it")
+        #expect(error?.description == "--check prints text, or JSON with --format json, so --format \(format) can't be given with it")
     }
 
     @Test func anOptionWithoutItsValueIsAnError() {
@@ -188,8 +190,8 @@ import Testing
         #expect(error?.description == "unknown argument --nope\n\n\(Options.usage)")
     }
 
-    @Test(arguments: ["args", "regex", "json", "explain"])
-    func formatAcceptsTheFourFormats(format: String) throws {
+    @Test(arguments: ["args", "regex", "json", "explain", "targets", "targets-json"])
+    func formatAcceptsTheSixFormats(format: String) throws {
         #expect(try Options.format(format) == format)
     }
 

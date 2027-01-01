@@ -57,7 +57,7 @@ public enum Command {
         if let triviaWarning = Self.triviaWarning(options, about: selection) {
             console.writeError(triviaWarning)
         }
-        for line in try Self.output(of: selection, format: options.format) {
+        for line in try Self.output(of: selection, format: options.format, root: root) {
             console.write(line)
         }
         // Exits with 3 when `--format regex` has nothing to run, so a script
@@ -342,13 +342,18 @@ public enum Command {
         which gives the tool none, pass the list in a file
         """
 
-    /// The lines to print for `format`.
-    static func output(of selection: Selection, format: String) throws -> [String] {
+    /// The lines to print for `format`; `root` is the package whose test
+    /// targets all run when every test does.
+    static func output(of selection: Selection, format: String, root: Project.Unit) throws -> [String] {
         switch format {
         case "regex":
             return [selection.filterRegex].compactMap { $0 }
         case "json":
             return [try selection.json()]
+        case "targets":
+            return selection.targetLines(in: root)
+        case "targets-json":
+            return try selection.targetJSONLines(in: root)
         case "explain":
             return [selection.explanation]
         default:

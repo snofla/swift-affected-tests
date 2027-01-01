@@ -111,8 +111,9 @@ struct Options: Equatable {
 
     /// Throws when `arguments`, which hold `--check`, also hold an option
     /// that only selecting uses, the first of them named, or `--format
-    /// regex`, which prints a selection: `--check` reads no change and
-    /// selects nothing, and an option it ignored would surprise (row 89).
+    /// regex`, `targets` or `targets-json`, which print a selection:
+    /// `--check` reads no change and selects nothing, and an option it
+    /// ignored would surprise (rows 89 and 56).
     static func checkAllows(_ arguments: [String], format: String?) throws {
         let selecting = arguments.first { argument in
             Self.selectingOptions.contains(argument)
@@ -120,14 +121,15 @@ struct Options: Equatable {
         if let selecting {
             throw CommandError("--check reads no change and selects nothing, so \(selecting) can't be given with it")
         }
-        guard format != "regex" else {
-            throw CommandError("--check prints text, or JSON with --format json, so --format regex can't be given with it")
+        guard let format, ["regex", "targets", "targets-json"].contains(format) else {
+            return
         }
+        throw CommandError("--check prints text, or JSON with --format json, so --format \(format) can't be given with it")
     }
 
     /// The value of `--format`, when it names a format the tool knows.
     static func format(_ value: String) throws -> String {
-        guard ["args", "regex", "json", "explain"].contains(value) else {
+        guard ["args", "regex", "json", "explain", "targets", "targets-json"].contains(value) else {
             throw CommandError("unknown format \(value)")
         }
         return value
@@ -233,6 +235,10 @@ struct Options: Equatable {
       --format regex            Just the filter regex; prints nothing for "all" and "none" (see exit code).
       --format json             Full selection with reasons.
       --format explain          Human-readable explanation.
+      --format targets          One line for each test target that runs: its name, a tab, and the
+                                filter that runs its selected tests; every test target, whole, to
+                                run all, nothing to run none. For a runner with a process for each.
+      --format targets-json     The same, as one JSON object on each line: target, filter, all.
       --explain                 Also print the explanation to stderr.
       --timings <file>          With json, explain or --explain, also report the time the selected
                                 tests took in a recorded run, summed from a file that
