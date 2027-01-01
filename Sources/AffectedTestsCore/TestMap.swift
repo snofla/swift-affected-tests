@@ -61,17 +61,24 @@ public struct TestMap: Equatable, Sendable {
         public let pattern: PathPattern
     }
 
-    /// Tests an entry selects: a whole test target, or one test file in it.
+    /// Tests an entry selects: a whole test target, one test file in it, or
+    /// one suite or test that it declares (row 66).
     public struct Test: Equatable, Sendable {
-        public init(target: String, file: String?) {
+        public init(target: String, file: String?, name: String? = nil) {
             self.target = target
             self.file = file
+            self.name = name
         }
 
         /// The name of the test target.
         public let target: String
-        /// The test file's absolute path, or nil for the whole target.
+        /// The test file's absolute path, or nil for the whole target or a
+        /// named test.
         public let file: String?
+        /// The suite's or the test's name within the target's module, as
+        /// `swift test list` names it, such as `OutputTests/hardCase()`, or
+        /// nil for the whole target or a test file.
+        public let name: String?
     }
 
     public init(entries: [Entry], xcTestCases: XCTestCases = .none, unaffectedPaths: [PathPattern] = []) {
@@ -111,7 +118,7 @@ public struct TestMap: Equatable, Sendable {
 
     /// The keys the map's file knows, at its top level and in an entry.
     static let keys = ["entries", "unaffectedPaths", "xcTestCases"]
-    static let entryKeys = ["paths", "testTargets", "testFiles"]
+    static let entryKeys = ["paths", "testTargets", "testFiles", "tests"]
 
     /// Throws at the first of `found` that `known` doesn't list: a misspelt
     /// `entries` would otherwise leave the map empty, unnoticed.
@@ -133,7 +140,7 @@ public struct TestMap: Equatable, Sendable {
             Self.invalidJSON(context.underlyingError)
         case .keyNotFound(_, let context):
             // Only an entry's paths is required.
-            "entry \(Self.entryNumber(context.codingPath)) needs paths, and testTargets or testFiles"
+            "entry \(Self.entryNumber(context.codingPath)) needs paths, and testTargets, testFiles or tests"
         case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
             Self.expectation(at: context.codingPath)
         @unknown default:
@@ -400,17 +407,20 @@ extension TestMap {
             self.paths = try container.decode([String].self, forKey: .paths)
             self.testTargets = try container.decodeIfPresent([String].self, forKey: .testTargets)
             self.testFiles = try container.decodeIfPresent([String].self, forKey: .testFiles)
+            self.tests = try container.decodeIfPresent([String].self, forKey: .tests)
         }
 
         enum CodingKeys: String, CodingKey {
             case paths
             case testTargets
             case testFiles
+            case tests
         }
 
         let paths: [String]
         let testTargets: [String]?
         let testFiles: [String]?
+        let tests: [String]?
     }
 
     /// What an entry of the file is read against.
@@ -424,15 +434,17 @@ extension TestMap {
         func entry(_ entry: FileEntry, number: Int) throws -> Entry {
             let targets = entry.testTargets ?? []
             let files = entry.testFiles ?? []
-            guard !entry.paths.isEmpty, !targets.isEmpty || !files.isEmpty else {
-                throw TestMapError("entry \(number) needs paths, and testTargets or testFiles")
+            let names = entry.tests ?? []
+            guard !entry.paths.isEmpty, !targets.isEmpty || !files.isEmpty || !names.isEmpty else {
+                throw TestMapError("entry \(number) needs paths, and testTargets, testFiles or tests")
             }
             let patterns = try entry.paths.map { path in
                 try PathPattern(path, root: self.unit.directory, boundary: self.boundary)
             }
             let wholeTargets = try targets.flatMap(self.testTargets(matching:))
             let testFiles = try files.flatMap(self.testFiles(matching:))
-            let tests = (wholeTargets + testFiles).reduce(into: [Test]()) { tests, test in
+            let namedTests = try names.map(self.test(named:))
+            let tests = (wholeTargets + testFiles + namedTests).reduce(into: [Test]()) { tests, test in
                 if !tests.contains(test) {
                     tests.append(test)
                 }
@@ -452,6 +464,27 @@ extension TestMap {
             return targets.map { target in
                 Test(target: target.name, file: nil)
             }
+        }
+
+        /// The suite or test that `name` names, as `swift test list` does,
+        /// after its test target's module: `CoreTests.OutputTests`,
+        /// `CoreTests.OutputTests/hardCase()`, `CoreTests.freeCheck()` or
+        /// `CoreTests.LegacyTests/testHard` (row 66). Whether the target
+        /// declares it, the selector checks, since that needs its files.
+        func test(named name: String) throws -> Test {
+            let module = String(name.prefix { $0 != "." })
+            let rest = String(name.dropFirst(module.count + 1))
+            let parts = rest.split(separator: "/", omittingEmptySubsequences: false)
+            guard !module.isEmpty, !rest.isEmpty, !parts.contains(where: \.isEmpty) else {
+                throw TestMapError("tests: \"\(name)\" is no test's name; name it as swift test list does, as CoreTests.OutputTests/hardCase()")
+            }
+            let target = self.unit.targets.first { target in
+                target.kind == .test && target.moduleName == module
+            }
+            guard let target else {
+                throw TestMapError("tests: \"\(name)\" names no test target: \(module) is no test target's module")
+            }
+            return Test(target: target.name, file: nil, name: rest)
         }
 
         /// The Swift sources of test targets that `pattern`, a path pattern

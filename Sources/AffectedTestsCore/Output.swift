@@ -228,7 +228,14 @@ extension Selection.TestTargetSelection {
         let functions = Self.alternation(of: self.functions).map { names in
             "^\(module)\\.(?:\(names))\\("
         }
-        return [suites, functions].compactMap { $0 }
+        // A test's ID goes on after its name with `/` and its file, as in
+        // `CoreTests.OutputTests/hardCase()/OutputTests.swift:3:6`, and a
+        // nested suite's with `/` and a test; an XCTest method's ends with
+        // its name. Measured with Swift 6.2 in row 66.
+        let tests = Self.alternation(of: self.tests ?? []).map { names in
+            "^\(module)\\.(?:\(names))(?:/|$)"
+        }
+        return [suites, functions, tests].compactMap { $0 }
     }
 
     /// The target's lines in the explanation: what runs, then why.
@@ -236,7 +243,7 @@ extension Selection.TestTargetSelection {
         let calls = self.functions.map { function in
             function + "()"
         }
-        let items = (self.types + calls).joined(separator: ", ")
+        let items = (self.types + calls + (self.tests ?? [])).joined(separator: ", ")
         let runs = self.all ? "all tests" : items
         let reasons = self.reasons.map { reason in
             "  - \(reason)"
@@ -253,7 +260,11 @@ extension Selection.TestTargetSelection {
         guard !names.isEmpty else {
             return nil
         }
-        let escaped = names.map(NSRegularExpression.escapedPattern(for:))
+        // `/` is no metacharacter, which Foundation escapes on Linux and
+        // may not elsewhere: left unescaped, the filter is the same on each.
+        let escaped = names.map { name in
+            NSRegularExpression.escapedPattern(for: name).replacingOccurrences(of: "\\/", with: "/")
+        }
         return escaped.joined(separator: "|")
     }
 }

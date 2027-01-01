@@ -35,6 +35,15 @@ public struct TestTimings: Equatable, Sendable {
             return components.count > 1 ? String(components[1]) : nil
         }
 
+        /// The test's name within its module, as `swift test list` names
+        /// it: the classname's components after the module, then the name,
+        /// `OutputTests/Inner/deep()` for `CoreTests.OutputTests.Inner` and
+        /// `deep()` (row 66).
+        public var testName: String {
+            let components = self.classname.split(separator: ".", omittingEmptySubsequences: false).dropFirst()
+            return (components.map(String.init) + [self.name]).joined(separator: "/")
+        }
+
         /// The name of the function, without its parameters: `freeAdd` for
         /// `freeAdd()`.
         public var function: String {

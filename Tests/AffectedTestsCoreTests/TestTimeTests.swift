@@ -33,6 +33,15 @@ import Testing
         #expect(Self.selector.timing(selection, with: Self.timings).testTime?.untimed == 3)
     }
 
+    /// A suite or a test that the map names takes its own tests' time, and
+    /// one the timings have nothing for is counted (row 66).
+    @Test func aNamedTestTakesItsOwnTime() {
+        let nested = Self.selection([Self.target("CoreTests", tests: ["AddTests/Nested"])])
+        #expect(Self.selector.timing(nested, with: Self.timings).testTime == .init(selected: 0.25, total: 2.25, timedTests: 4, untimed: 0))
+        let single = Self.selection([Self.target("CoreTests", tests: ["AddTests/adds()", "AddTests/removed()"])])
+        #expect(Self.selector.timing(single, with: Self.timings).testTime == .init(selected: 1, total: 2.25, timedTests: 4, untimed: 1))
+    }
+
     /// The counting and the check of the map's paths keep the time.
     @Test func theTimeIsKeptByTheStepsAfterIt() {
         let timed = Self.selector.timing(Self.selection([]), with: Self.timings)
@@ -57,8 +66,8 @@ import Testing
         .init(classname: "Other.Tests", name: "elsewhere()", seconds: 9),
     ])
 
-    static func target(_ name: String, all: Bool = false, types: [String] = [], functions: [String] = []) -> Selection.TestTargetSelection {
-        Selection.TestTargetSelection(target: name, moduleName: name, all: all, types: types, functions: functions, reasons: [])
+    static func target(_ name: String, all: Bool = false, types: [String] = [], functions: [String] = [], tests: [String]? = nil) -> Selection.TestTargetSelection {
+        Selection.TestTargetSelection(target: name, moduleName: name, all: all, types: types, functions: functions, tests: tests, reasons: [])
     }
 
     static func selection(_ testTargets: [Selection.TestTargetSelection], time: Selection.TestTime? = nil) -> Selection {

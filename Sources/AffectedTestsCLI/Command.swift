@@ -47,7 +47,7 @@ public enum Command {
             console.writeError(listWarning)
         }
         let timings = try Self.timings(options)
-        let selection = Self.selection(options, project: project, testMap: testMap, changedFiles: changed, timings: timings)
+        let selection = try Self.selection(options, project: project, testMap: testMap, changedFiles: changed, timings: timings)
         if options.explain {
             console.writeError(selection.explanation)
         }
@@ -71,6 +71,7 @@ public enum Command {
     static func check(_ options: Options, project: Project.Model, console: Console) throws -> Int32 {
         let testMap = try TestMap.load(for: project.root, boundary: Self.base(ofChangedFiles: project.root))
         let checker = Self.checker(options, project: project, testMap: testMap)
+        try checker.checkNamedTests()
         let check = checker.check(source: Self.source(options))
         let checked = Self.trackedFiles(project.root, testMap: testMap).map { top, files in
             checker.checkingPaths(check, trackedFiles: files, in: top)
@@ -124,13 +125,13 @@ public enum Command {
         testMap: TestMap,
         changedFiles: [String],
         timings: TestTimings? = nil
-    ) -> Selection {
+    ) throws -> Selection {
         #if SyntaxScanner
         guard options.scanner == "token" else {
-            return Self.selection(SyntaxScanner.self, options, project: project, testMap: testMap, changedFiles: changedFiles, timings: timings)
+            return try Self.selection(SyntaxScanner.self, options, project: project, testMap: testMap, changedFiles: changedFiles, timings: timings)
         }
         #endif
-        return Self.selection(TokenScanner.self, options, project: project, testMap: testMap, changedFiles: changedFiles, timings: timings)
+        return try Self.selection(TokenScanner.self, options, project: project, testMap: testMap, changedFiles: changedFiles, timings: timings)
     }
 
     /// The timings the `--timings` files hold, together, or nil when none is
@@ -169,7 +170,7 @@ public enum Command {
         testMap: TestMap,
         changedFiles: [String],
         timings: TestTimings?
-    ) -> Selection {
+    ) throws -> Selection {
         let selector = Selector(
             project: project,
             options: .init(
@@ -179,6 +180,7 @@ public enum Command {
             ),
             scanner: scanner
         )
+        try selector.checkNamedTests()
         let selection = selector.select(changedFiles: changedFiles)
         guard Self.counts(options) else {
             return selection
