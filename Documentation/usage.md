@@ -115,6 +115,8 @@ Two ways to get it wrong:
 | `--format regex` | the regex alone; nothing and exit 0 to run all tests, nothing and exit **3** to run none |
 | `--format json` | the whole selection, with the reasons for each test target |
 | `--format explain` | the explanation, on standard output |
+| `--format targets` | one line for each test target that runs: its name, a tab, and its filter |
+| `--format targets-json` | the same, as one JSON object on each line |
 
 In the JSON:
 - `runAllReason`, present only when all tests must run, says why.
@@ -143,6 +145,19 @@ In the JSON:
   "Tests/KitTests/GoldenTests.swift", "macros": ["#filePath"]}`; `through`,
   present only for a file that reaches a macro through a helper, lists the
   files that hold the macros, as `"through": ["Tests/Support/Files.swift"]`.
+
+`--format targets` and `--format targets-json` are for a runner that starts a
+`swift test` process for each test target (row 56). Each line holds the filter
+that runs the target's selected tests, the part of `--format regex`'s regex
+that names the target, as in `KitTests<tab>^KitTests\.(?:OutputTests)/`; a
+target that runs whole has `^KitTests\.`. When every test runs, every test
+target of the package runs whole, each on its line; when none runs, the output
+is empty. Both exit 0. A line of `--format targets-json` is
+`{"all":false,"filter":"^KitTests\\.(?:OutputTests)/","target":"KitTests"}`:
+`all` says whether the target runs whole. The targets that don't run are left
+out; `--format json` lists the ones that do, with their reasons.
+[Run only those tests](../README.md#run-only-those-tests) in the README shows a
+runner.
 
 Only `--format json`, `--format explain` and `--explain` count the test
 declarations, look for hidden inputs and read `--timings`, since that reads
@@ -292,7 +307,7 @@ the 3 of `--format regex`; its error line names the 4.
 | `--ignore-unowned` | Ignore such a file instead, and warn of it, as before 0.4.0. |
 | `--scanner syntax` | The default: read each Swift file's imports and tests from its syntax tree. |
 | `--scanner token` | Read them from its tokens, with no parser. |
-| `--format args`, `regex`, `json`, `explain` | The output, as [Other formats](#other-formats) says. |
+| `--format args`, `regex`, `json`, `explain`, `targets`, `targets-json` | The output, as [Other formats](#other-formats) says. |
 | `--explain` | Also write the explanation on standard error. |
 | `--timings <file>` | With `json`, `explain` or `--explain`, also say how long the selected tests took in a recorded run, from a file that `swift test --xunit-output` wrote; once for each file. |
 | `--check` | Check the project instead of selecting, as [Checking the project](#checking-the-project) says. |
