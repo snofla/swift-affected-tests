@@ -190,6 +190,56 @@ option only in `swift test --help-hidden`; measured on Linux with Swift 6.2.
 When every test runs, every test target is a line; when none runs, the file is
 empty. `--format targets-json` prints the same as one JSON object on each line.
 
+### Build only those test targets
+
+`swift test --filter` runs the selected tests, but builds every test target and
+the libraries they use. SwiftPM's options can't narrow that: `swift build
+--target` doesn't link the test binary, which holds every test target, and
+`swift build --product <Package>PackageTests` builds all of them. A package
+that wants to skip the build of the rest can leave the other test targets out
+of its manifest, by an environment variable:
+
+```swift
+let testTargets: [Target] = [
+    .testTarget(name: "KitTests", dependencies: ["Kit"]),
+    .testTarget(name: "EngineTests", dependencies: ["Engine"]),
+]
+// TEST_TARGETS, when set, names the test targets to build, with commas.
+let selected = ProcessInfo.processInfo.environment["TEST_TARGETS"].map { names in
+    names.split(separator: ",").map(String.init)
+}
+
+let package = Package(
+    name: "MyPackage",
+    targets: [
+        .target(name: "Kit"),
+        .target(name: "Engine"),
+    ] + testTargets.filter { target in
+        selected?.contains(target.name) ?? true
+    }
+)
+```
+
+The manifest imports `Foundation` for `ProcessInfo`. A script then sets the
+variable from `--format targets`, after the selection and not before it, so
+that the tool reads every test target:
+
+```sh
+swift package affected-tests --base origin/main --format targets > targets.txt || exit 1
+if [ ! -s targets.txt ]; then echo "No tests to run"; exit 0; fi
+export TEST_TARGETS=$(cut -f1 targets.txt | paste -sd, -)
+filter=$(cut -f2 targets.txt | paste -sd'|' -)
+swift build --product MyPackagePackageTests || exit 1
+swift test --skip-build --filter "$filter"
+```
+
+The product is the package's name followed by `PackageTests`. Don't let the
+script reach the build with nothing to run: with no test target left, the
+product doesn't exist, and the build fails. A library that no selected test
+target uses isn't compiled. Measured in row 57 on a build from nothing, with a
+library of 40 files that only the test target left out uses: 3.5 s in place
+of 12.7 s on macOS, 5.9 s in place of 8.6 s on Linux, with Swift 6.2.
+
 `swift package affected-tests --help ci` says how to set up a CI job around
 these lines, with a GitHub Actions workflow: which runs should select, the
 history the checkout needs, and how to get the reasons into the log.
