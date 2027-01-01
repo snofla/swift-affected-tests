@@ -49,8 +49,10 @@ ENTRIES
                 target's module: "KitTests.OutputTests" for a suite, "KitTests.OutputTests/Inner"
                 for one nested in it, "KitTests.OutputTests/hardCase()" for a test in a suite,
                 with its argument labels, as in "sized(value:)", "KitTests.freeCheck()" for a
-                free test, and "KitTests.LegacyTests/testHard" for an XCTest method. A name
-                takes no wildcards, and runs just what it names.
+                free test, and "KitTests.LegacyTests/testHard" for an XCTest method. A raw
+                identifier keeps its backticks, as in "KitTests.`Output checks`/`hard case`()",
+                and a name that needs none loses them. A name takes no wildcards, and runs just
+                what it names.
 
   A name in testTargets or testFiles that matches nothing is an error, so that a typo can't
   select nothing, and so is one in tests that its target's files don't declare: the tool reads
