@@ -325,6 +325,40 @@ public struct Selector: Sendable {
 
     /// The Swift files of each of `targets` that can be read, with what
     /// they hold.
+    /// Throws when an entry of the map names a suite or a test that its test
+    /// target doesn't declare, which would select nothing without a word
+    /// (row 66). Reads the Swift files of the targets the names are in.
+    /// - Throws: `TestMapError`, for the first such name.
+    public func checkNamedTests() throws {
+        let named = self.options.testMap.entries.flatMap(\.tests).compactMap { test in
+            test.name.map { (target: test.target, name: $0) }
+        }
+        let targets = self.project.root.targets.filter { target in
+            named.contains { $0.target == target.name }
+        }
+        for (target, files) in zip(targets, self.swiftFiles(of: targets)) {
+            let declared = Self.declaredNames(in: files.map(\.facts))
+            let unknown = named.first { test in
+                test.target == target.name && !declared.contains(test.name)
+            }
+            if let unknown {
+                throw TestMapError("tests: \"\(target.moduleName).\(unknown.name)\" is no suite or test that \(target.name) declares; name it as swift test list does")
+            }
+        }
+    }
+
+    /// The suites and tests that `facts` declare, as `TestDeclarations.tests`
+    /// names them: each test, and each suite its name passes through.
+    static func declaredNames(in facts: [SourceFacts]) -> Set<String> {
+        let names = facts.flatMap(\.tests).flatMap { test in
+            let parts = test.split(separator: "/")
+            return (1...parts.count).map { count in
+                parts.prefix(count).joined(separator: "/")
+            }
+        }
+        return Set(names)
+    }
+
     func swiftFiles(of targets: [Project.Target]) -> [[(path: String, facts: SourceFacts)]] {
         targets.map { target in
             target.sources.filter { file in
@@ -385,7 +419,7 @@ public struct Selector: Sendable {
         guard let type = test.topLevelType else {
             return selected.functions.contains(test.function)
         }
-        return selected.types.contains(type)
+        return selected.types.contains(type) || Self.names(test.testName, among: selected.tests ?? [])
     }
 
     /// How many of what `selection` runs, a whole test target, a type or a
@@ -405,7 +439,10 @@ public struct Selector: Sendable {
             let functions = selected.functions.filter { function in
                 !inTarget.contains { $0.topLevelType == nil && $0.function == function }
             }
-            return types.count + functions.count
+            let tests = (selected.tests ?? []).filter { name in
+                !inTarget.contains { Self.names($0.testName, among: [name]) }
+            }
+            return types.count + functions.count + tests.count
         }.reduce(0, +)
     }
 
@@ -630,7 +667,21 @@ public struct Selector: Sendable {
             }
         }
         let free = facts.flatMap(\.freeTestFunctions).filter(functions.contains)
-        return Selection.TestDeclarationCount(selected: inTypes.reduce(free.count, +), total: total)
+        // A single test, or one of a nested suite, outside the types that run
+        // whole (row 66).
+        let single = facts.flatMap(\.tests).filter { test in
+            let type = String(test.prefix { $0 != "/" })
+            return test.contains("/") && !types.contains(type) && Self.names(test, among: selected?.tests ?? [])
+        }
+        return Selection.TestDeclarationCount(selected: inTypes.reduce(free.count + single.count, +), total: total)
+    }
+
+    /// True when `test`, as `TestDeclarations.tests` names it, is one of
+    /// `names`, or in a suite one of them names (row 66).
+    static func names(_ test: String, among names: [String]) -> Bool {
+        names.contains { name in
+            test == name || test.hasPrefix(name + "/")
+        }
     }
 
     /// The affected targets among `target`'s dependencies that its tests can
@@ -671,6 +722,9 @@ public struct Selector: Sendable {
     /// entry of their own (row 79).
     func including(_ mapping: Mapping, in selection: Selection.TestTargetSelection) -> Selection.TestTargetSelection {
         let reason = "\(mapping.changedFile) changed, which \(TestMap.fileName) maps with \"\(mapping.pattern)\" to"
+        if let name = mapping.test.name {
+            return selection.including(test: name, reason: "\(reason) it")
+        }
         guard let file = mapping.test.file else {
             return selection.runningAll(because: "\(reason) the whole target")
         }
@@ -954,6 +1008,7 @@ public struct Selection: Codable, Equatable, Sendable {
             all: Bool,
             types: [String],
             functions: [String],
+            tests: [String]? = nil,
             reasons: [String]
         ) {
             self.target = target
@@ -961,6 +1016,7 @@ public struct Selection: Codable, Equatable, Sendable {
             self.all = all
             self.types = types
             self.functions = functions
+            self.tests = tests
             self.reasons = reasons
         }
 
@@ -972,6 +1028,11 @@ public struct Selection: Codable, Equatable, Sendable {
         public let types: [String]
         /// Top-level `@Test` functions to run, when `all` is false.
         public let functions: [String]
+        /// Single tests and nested suites to run, when `all` is false, each
+        /// as `swift test list` names it within the module, such as
+        /// `OutputTests/hardCase()`, which the map names (row 66); nil when
+        /// there are none, and left out of the JSON then.
+        public let tests: [String]?
         /// Why this target was selected, one line per reason.
         public let reasons: [String]
     }
@@ -1316,7 +1377,31 @@ extension Selection.TestTargetSelection {
             all: self.all,
             types: self.types,
             functions: self.functions,
+            tests: self.tests,
             reasons: self.reasons + [reason]
+        )
+    }
+
+    /// This selection with the suite or the test `name`, as
+    /// `TestMap.Test.name` names it, for `reason` (row 66): a top-level
+    /// suite among its types, a free test among its functions, and any
+    /// other among its tests.
+    func including(test name: String, reason: String) -> Self {
+        let nested = name.contains("/")
+        let free = !nested && name.hasSuffix(")")
+        let function = String(name.prefix { $0 != "(" })
+        let types = nested || free || self.types.contains(name) ? self.types : self.types + [name]
+        let functions = free && !self.functions.contains(function) ? self.functions + [function] : self.functions
+        let tests = self.tests ?? []
+        let single = nested && !tests.contains(name) ? tests + [name] : tests
+        return Self(
+            target: self.target,
+            moduleName: self.moduleName,
+            all: self.all,
+            types: types,
+            functions: functions,
+            tests: single.isEmpty ? nil : single,
+            reasons: self.reasons + ["\(self.moduleName).\(name): \(reason)"]
         )
     }
 
@@ -1338,6 +1423,7 @@ extension Selection.TestTargetSelection {
             all: self.all,
             types: self.types + types,
             functions: self.functions + functions,
+            tests: self.tests,
             reasons: self.reasons + ["\(file): \(reason)"]
         )
     }
@@ -1350,6 +1436,7 @@ extension Selection.TestTargetSelection {
             all: true,
             types: self.types,
             functions: self.functions,
+            tests: self.tests,
             reasons: self.reasons + [reason]
         )
     }
@@ -1357,12 +1444,12 @@ extension Selection.TestTargetSelection {
     /// The selection as it is reported: nil when it runs nothing, and with no
     /// types or functions when it runs the whole target.
     var reported: Self? {
-        guard self.all || !self.types.isEmpty || !self.functions.isEmpty else {
+        guard self.all || !self.types.isEmpty || !self.functions.isEmpty || self.tests != nil else {
             return nil
         }
         guard self.all else {
             return self
         }
-        return Self(target: self.target, moduleName: self.moduleName, all: true, types: [], functions: [], reasons: self.reasons)
+        return Self(target: self.target, moduleName: self.moduleName, all: true, types: [], functions: [], tests: nil, reasons: self.reasons)
     }
 }

@@ -78,9 +78,9 @@ import Testing
         (#"{"entries": [{"paths": ["data", 3], "testTargets": ["CoreTests"]}]}"#, "entry 1: paths must be a list of strings"),
         (#"{"entries": [{"paths": null, "testTargets": ["CoreTests"]}]}"#, "entry 1: paths must be a list of strings"),
         (#"{"entries": [{"paths": ["data"], "testFiles": "Tests"}]}"#, "entry 1: testFiles must be a list of strings"),
-        (#"{"entries": [{"paths": ["data"], "testTargets": ["CoreTests"]}, {"testTargets": ["CoreTests"]}]}"#, "entry 2 needs paths, and testTargets or testFiles"),
-        (#"{"entries": [{"paths": [], "testTargets": ["CoreTests"]}]}"#, "entry 1 needs paths, and testTargets or testFiles"),
-        (#"{"entries": [{"paths": ["data"], "testTargets": []}]}"#, "entry 1 needs paths, and testTargets or testFiles"),
+        (#"{"entries": [{"paths": ["data"], "testTargets": ["CoreTests"]}, {"testTargets": ["CoreTests"]}]}"#, "entry 2 needs paths, and testTargets, testFiles or tests"),
+        (#"{"entries": [{"paths": [], "testTargets": ["CoreTests"]}]}"#, "entry 1 needs paths, and testTargets, testFiles or tests"),
+        (#"{"entries": [{"paths": ["data"], "testTargets": []}]}"#, "entry 1 needs paths, and testTargets, testFiles or tests"),
         (#"{"entries": [{"paths": ["data"], "testTargets": ["Core"]}]}"#, "\"Core\" matches no test target"),
         (#"{"entries": [{"paths": ["data"], "testTargets": ["Missing"]}]}"#, "\"Missing\" matches no test target"),
         (#"{"entries": [{"paths": ["data"], "testFiles": ["Sources/Core/Core.swift"]}]}"#, "\"Sources/Core/Core.swift\" matches no Swift file of a test target"),
@@ -92,11 +92,17 @@ import Testing
         (#"{"unaffectedPaths": "*.md"}"#, "unaffectedPaths must be a list of strings"),
         (#"{"unaffectedPaths": ["/etc"]}"#, "the path \"/etc\" isn't relative to the package"),
         (#"{"unaffectedPaths": ["../../x"]}"#, "the path \"../../x\" leads out of /repo"),
-        (#"{"entries": [{"paths": ["data"], "testTarget": ["CoreTests"]}]}"#, "an entry holds the unknown key \"testTarget\"; its keys are paths, testTargets and testFiles"),
+        (#"{"entries": [{"paths": ["data"], "testTarget": ["CoreTests"]}]}"#, "an entry holds the unknown key \"testTarget\"; its keys are paths, testTargets, testFiles and tests"),
         (#"{"xcTestCases": ["Kit.BaseCase"]}"#, "xcTestCases: \"Kit.BaseCase\" is no class name"),
         (#"{"xcTestCases": [""]}"#, "xcTestCases: \"\" is no class name"),
         (#"{"xcTestCases": "BaseCase"}"#, "xcTestCases must be a list of strings"),
         (#"{"xcTestCases": [null]}"#, "xcTestCases must be a list of strings"),
+        (#"{"entries": [{"paths": ["data"], "tests": "CoreTests.AddTests"}]}"#, "entry 1: tests must be a list of strings"),
+        (#"{"entries": [{"paths": ["data"], "tests": ["CoreTests"]}]}"#, "tests: \"CoreTests\" is no test's name; name it as swift test list does, as CoreTests.OutputTests/hardCase()"),
+        (#"{"entries": [{"paths": ["data"], "tests": [".AddTests"]}]}"#, "tests: \".AddTests\" is no test's name"),
+        (#"{"entries": [{"paths": ["data"], "tests": ["CoreTests.AddTests//adds()"]}]}"#, "tests: \"CoreTests.AddTests//adds()\" is no test's name"),
+        (#"{"entries": [{"paths": ["data"], "tests": ["CoreTests.AddTests/"]}]}"#, "tests: \"CoreTests.AddTests/\" is no test's name"),
+        (#"{"entries": [{"paths": ["data"], "tests": ["Core.AddTests"]}]}"#, "tests: \"Core.AddTests\" names no test target: Core is no test target's module"),
     ])
     func aMapThatCannotBeReadSaysWhy(json: String, reason: String) {
         #expect {
@@ -235,6 +241,20 @@ import Testing
     }
 
     /// The map `json` of the package `/repo/pkg`, in the repository `/repo`.
+    /// `tests` names suites and tests after their test target's module, as
+    /// `swift test list` does, beside the entry's other tests (row 66).
+    @Test func testsNamesSuitesAndTestsInTheirTarget() throws {
+        let json = #"{"entries": [{"paths": ["data"], "testTargets": ["CoreTests"], "tests": ["CoreTests.AddTests", "CoreTests.AddTests/Nested/adds(value:)", "CoreTests.AddTests"]}]}"#
+        let map = try self.map(json)
+        #expect(map.entries[0].tests == [
+            TestMap.Test(target: "CoreTests", file: nil),
+            TestMap.Test(target: "CoreTests", file: nil, name: "AddTests"),
+            TestMap.Test(target: "CoreTests", file: nil, name: "AddTests/Nested/adds(value:)"),
+        ])
+        let alone = try self.map(#"{"entries": [{"paths": ["data"], "tests": ["CoreTests.freeAdd()"]}]}"#)
+        #expect(alone.entries[0].tests == [TestMap.Test(target: "CoreTests", file: nil, name: "freeAdd()")])
+    }
+
     func map(_ json: String) throws -> TestMap {
         try TestMap(json: Data(json.utf8), unit: Self.unit, boundary: "/repo")
     }

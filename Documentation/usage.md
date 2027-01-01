@@ -123,6 +123,10 @@ In the JSON:
 - `testDeclarations` is the count, as `{"selected": 739, "total": 1013}`.
 - `testTime`, present only with `--timings`, is the time in seconds, as
   `{"selected": 48.24, "total": 50.06, "timedTests": 1119, "untimed": 0}`.
+- Each of `testTargets` holds `tests`, present only when there are any: the
+  single tests and nested suites that the map's
+  [`tests`](selection.md#declaring-what-a-path-affects) names, as `swift test
+  list` names them within the module.
 - `ignoredFiles` lists the changed files no target owns, but for those the map's
   [`unaffectedPaths`](selection.md#declaring-what-a-path-affects) names.
 - `triviaOnlyFiles`, present only when there are any, lists the changed Swift

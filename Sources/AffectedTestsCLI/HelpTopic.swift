@@ -37,6 +37,7 @@ enum HelpTopic: String, CaseIterable, Equatable {
     {
       "entries": [
         { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
+        { "paths": ["../golden/hard"], "tests": ["KitTests.OutputTests/hardCase()"] },
         { "paths": ["Sources/analyze", "../samples"], "testTargets": ["Analyze*Tests"] }
       ],
       "unaffectedPaths": ["*.md", "../.github"],
@@ -52,7 +53,8 @@ enum HelpTopic: String, CaseIterable, Equatable {
 
     ENTRIES
       A change to one of an entry's paths runs the tests it names, besides what the changed file's
-      own target selects. An entry needs paths, and testTargets or testFiles, or both.
+      own target selects. An entry needs paths, and testTargets, testFiles or tests, or more than
+      one.
 
       paths         Paths relative to the package root, written as in .gitignore: * matches
                     within one name, ? one character, ** any number of names. A path matches what
@@ -68,10 +70,17 @@ enum HelpTopic: String, CaseIterable, Equatable {
                     all of them. A test file runs its suites and free tests, also when it declares
                     a helper; tests in other files that reach the paths through that helper need
                     an entry of their own. A file of helpers alone runs its whole target.
+      tests         Suites and tests, named as swift test list names them, after their test
+                    target's module: "KitTests.OutputTests" for a suite, "KitTests.OutputTests/Inner"
+                    for one nested in it, "KitTests.OutputTests/hardCase()" for a test in a suite,
+                    with its argument labels, as in "sized(value:)", "KitTests.freeCheck()" for a
+                    free test, and "KitTests.LegacyTests/testHard" for an XCTest method. A name
+                    takes no wildcards, and runs just what it names.
 
       A name in testTargets or testFiles that matches nothing is an error, so that a typo can't
-      select nothing. A mapped file outside every target isn't unowned: it runs the tests its
-      entries name, not every test.
+      select nothing, and so is one in tests that its target's files don't declare: the tool reads
+      them on every run when the map names a test. A mapped file outside every target isn't
+      unowned: it runs the tests its entries name, not every test.
 
       A path that matches nothing isn't an error, since a change may delete the last file it
       matched; --explain and --format json report it, in a git repository, when it matches no file
