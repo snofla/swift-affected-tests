@@ -9,6 +9,12 @@ import Testing
         #expect(facts.freeTestFunctions == ["checks"])
     }
 
+    /// A test whose parameter clause never closes, as in a file cut short,
+    /// is named with no labels: the token scanner can't tell them (row 66).
+    @Test func aTestWhoseParametersNeverCloseIsNamedWithoutLabels() {
+        #expect(TokenScanner.scan("import Testing\n@Test func cut(value: Int").tests == ["cut()"])
+    }
+
     @Test func parseBlanksCommentsAndStringsAndKeepsTheLines() {
         let parsed = TokenScanner.parse("""
         import Core // and more

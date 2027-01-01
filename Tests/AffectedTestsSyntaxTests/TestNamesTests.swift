@@ -27,6 +27,9 @@ import Testing
             struct Plain {
                 @Test func inPlain() {}
             }
+            actor Isolated {
+                @Test func inActor() {}
+            }
             """)
         #expect(swiftTesting.tests == [
             "OutputTests/hardCase()",
@@ -38,6 +41,7 @@ import Testing
             "OutputTests/Inner/extended()",
             "freeCheck()",
             "Plain/inPlain()",
+            "Isolated/inActor()",
         ])
         let xcTest = scanner.scan("""
             import XCTest
@@ -117,6 +121,13 @@ import Testing
             """
         #expect(scanner.scan(source).tests.isEmpty)
         #expect(scanner.scan(source, xcTestCases: XCTestCases(["LegacyTests"])).tests == ["LegacyTests/testExtended"])
+    }
+
+    /// A test that the file leaves unfinished, with no parameter clause,
+    /// is named with none, as the parser reads it.
+    @Test(arguments: Scanner.allCases)
+    func anUnfinishedTestIsNamedWithoutLabels(scanner: Scanner) {
+        #expect(scanner.scan("import Testing\n@Test func unfinished").tests == ["unfinished()"])
     }
 
     /// A test in an extension of a type that is no path of names, such as
