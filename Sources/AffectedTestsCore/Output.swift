@@ -55,15 +55,15 @@ extension Selection {
     /// there are none, or when every test runs anyway (row 62). A test that
     /// reads such a file as text isn't selected.
     public var triviaOnlyFilesWarning: String? {
-        guard self.runAllReason == nil, !self.triviaOnlyFiles.isEmpty else {
+        guard self.runAllReason == nil, let triviaOnlyFiles = self.triviaOnlyFiles else {
             return nil
         }
-        let count = self.triviaOnlyFiles.count
+        let count = triviaOnlyFiles.count
         let files = count == 1
             ? "1 changed Swift file changes only comments and white space and was"
             : "\(count) changed Swift files change only comments and white space and were"
         let nothing = self.runsNothing ? "no tests selected; " : ""
-        return "warning: \(nothing)\(files) left out: \(Self.listed(self.triviaOnlyFiles))"
+        return "warning: \(nothing)\(files) left out: \(Self.listed(triviaOnlyFiles))"
     }
 
     /// A human-readable explanation.
@@ -154,11 +154,11 @@ extension Selection {
     /// 62). When every test runs they aren't left out, as ignored files
     /// aren't.
     var triviaOnlyFilesLine: String? {
-        guard !self.triviaOnlyFiles.isEmpty else {
+        guard let triviaOnlyFiles = self.triviaOnlyFiles else {
             return nil
         }
         let label = self.runAllReason == nil ? "Left out (comments and white space only)" : "Comments and white space only"
-        return "\(label): \(Self.listed(self.triviaOnlyFiles))"
+        return "\(label): \(Self.listed(triviaOnlyFiles))"
     }
 
     /// The warning that paths of the map match no file, or nil when every

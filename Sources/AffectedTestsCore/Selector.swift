@@ -78,7 +78,7 @@ public struct Selector: Sendable {
             affectedModules: affected.sorted(),
             testTargets: testTargets,
             ignoredFiles: changes.ignoredFiles,
-            triviaOnlyFiles: changes.triviaOnlyFiles
+            triviaOnlyFiles: changes.triviaOnlyFiles.isEmpty ? nil : changes.triviaOnlyFiles
         )
     }
 
@@ -1040,7 +1040,7 @@ public struct Selection: Codable, Equatable, Sendable {
         affectedModules: [String],
         testTargets: [TestTargetSelection],
         ignoredFiles: [String],
-        triviaOnlyFiles: [String] = [],
+        triviaOnlyFiles: [String]? = nil,
         testDeclarations: TestDeclarationCount? = nil,
         testTime: TestTime? = nil,
         unusedXCTestCases: [String]? = nil,
@@ -1072,8 +1072,9 @@ public struct Selection: Codable, Equatable, Sendable {
     /// those the map's `unaffectedPaths` names, which are left out.
     public let ignoredFiles: [String]
     /// Changed Swift files of the targets whose change touches only comments
-    /// and white space, which were left out (row 62).
-    public let triviaOnlyFiles: [String]
+    /// and white space, which were left out unless every test runs; nil when
+    /// there are none, and left out of the JSON then (row 62).
+    public let triviaOnlyFiles: [String]?
     /// How many test declarations the selection runs, of the package's;
     /// nil until `Selector.counting(_:)` counts them.
     public let testDeclarations: TestDeclarationCount?

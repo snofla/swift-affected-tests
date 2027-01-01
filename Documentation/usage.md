@@ -125,8 +125,9 @@ In the JSON:
   `{"selected": 48.24, "total": 50.06, "timedTests": 1119, "untimed": 0}`.
 - `ignoredFiles` lists the changed files no target owns, but for those the map's
   [`unaffectedPaths`](selection.md#declaring-what-a-path-affects) names.
-- `triviaOnlyFiles` lists the changed Swift files whose change touches only
-  comments and white space, which were left out unless every test runs.
+- `triviaOnlyFiles`, present only when there are any, lists the changed Swift
+  files whose change touches only comments and white space, which were left
+  out unless every test runs.
 - `unusedXCTestCases`, present only when there are any, lists the names in the
   map's `xcTestCases` that match no class, superclass or extension of the test
   targets.

@@ -27,7 +27,7 @@ import Testing
     @Test func aChangeToCodeCounts() {
         let s = Self.select(["/pkg/Sources/Other/Other.swift"], triviaOnly: [])
         #expect(s.testTargets.map(\.target) == ["FeatureTests"])
-        #expect(s.triviaOnlyFiles.isEmpty)
+        #expect(s.triviaOnlyFiles == nil)
         #expect(s.triviaOnlyFilesWarning == nil)
         #expect(!s.explanation.contains("comments and white space"))
     }
@@ -38,7 +38,7 @@ import Testing
         let fixture = "/pkg/Tests/FeatureTests/Resources/sample.json"
         let s = Self.select([fixture], triviaOnly: [fixture])
         #expect(s.testTargets.map(\.target) == ["FeatureTests"])
-        #expect(s.triviaOnlyFiles.isEmpty)
+        #expect(s.triviaOnlyFiles == nil)
     }
 
     /// A file the map names counts as changed, since a test may read it as
@@ -48,7 +48,7 @@ import Testing
         let s = Self.select(["/pkg/Sources/Core/Core.swift"], triviaOnly: ["/pkg/Sources/Core/Core.swift"], map: map)
         #expect(s.changedModules == ["Core"])
         #expect(s.testTargets.map(\.target) == ["CoreTests", "FeatureTests"])
-        #expect(s.triviaOnlyFiles.isEmpty)
+        #expect(s.triviaOnlyFiles == nil)
     }
 
     /// When every test runs, the files aren't left out, and the warning
@@ -76,6 +76,17 @@ import Testing
         let s = Self.select(["/pkg/Sources/Core/Core.swift"], triviaOnly: ["/pkg/Sources/Core/Core.swift"])
         let json = try JSONSerialization.jsonObject(with: Data(try s.json().utf8)) as? [String: Any]
         #expect(json?["triviaOnlyFiles"] as? [String] == ["Sources/Core/Core.swift"])
+    }
+
+    /// Like the other keys added since the first release, `triviaOnlyFiles`
+    /// is present only when there are any, so that JSON written before it
+    /// still decodes.
+    @Test func jsonLeavesTheKeyOutWhenNoFileIsLeftOut() throws {
+        let s = Self.select(["/pkg/Sources/Other/Other.swift"], triviaOnly: [])
+        let json = try s.json()
+        let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        #expect(object?["triviaOnlyFiles"] == nil)
+        #expect(try JSONDecoder().decode(Selection.self, from: Data(json.utf8)) == s)
     }
 
     /// Selects `changed` in `SelectorTests`' package, where the change to
