@@ -132,8 +132,180 @@ public struct TokenScanner: SourceScanning, Sendable {
             xcTestTypes: file.types(testMethods: testMethods),
             pathMacros: Self.pathMacros(inTokens: tokens),
             declarations: Self.namedDeclarations(inTokens: tokens),
-            typeHeaders: Self.typeHeaders(inTokens: tokens)
+            typeHeaders: Self.typeHeaders(inTokens: tokens),
+            tests: Self.testNames(inTokens: tokens, file: file)
         )
+    }
+
+    // MARK: Naming tests
+
+    /// A scope that a `{` opens: a type's or an extension's body, with the
+    /// keyword that declares it and the names of its path, or any other.
+    enum Scope {
+        case type(keyword: String, path: [String])
+        case other
+    }
+
+    /// The tests that tokens declare, as `TestDeclarations.tests` names them
+    /// (row 66): a function marked `@Test` in the bodies of types only, or
+    /// at the top level, and a method XCTest runs in a top-level test case
+    /// of `file`. One in a function's or a property's body is left out.
+    static func testNames(inTokens tokens: [String], file: XCTestFile) -> [String] {
+        var names: [String] = []
+        var scopes: [Scope] = []
+        var pendingType: Scope? = nil
+        var pendingTest = false
+        var index = tokens.startIndex
+        while index < tokens.endIndex {
+            let token = tokens[index]
+            let previous = Self.token(at: index - 1, in: tokens)
+            switch token {
+            case "{":
+                scopes.append(pendingType ?? .other)
+                pendingType = nil
+                pendingTest = false
+            case "}":
+                scopes = scopes.dropLast()
+                pendingTest = false
+            case "@" where Self.attributeName(at: index, in: tokens) == "Test":
+                pendingTest = true
+                // Past the attribute's arguments, whose closures open no
+                // scope of the declaration.
+                index = Self.closingIndex(ofParenthesisAt: index + 2, in: tokens) ?? index
+            case "func":
+                let test = Self.testName(ofFunctionAt: index, in: tokens, scopes: scopes, marked: pendingTest, file: file)
+                if let test, !names.contains(test) {
+                    names.append(test)
+                }
+                pendingTest = false
+            case _ where previous != "." && TokenRules.typeKeywords.contains(token):
+                pendingType = Self.typeScope(declaredAt: index, in: tokens) ?? pendingType
+            default:
+                break
+            }
+            index += 1
+        }
+        return names
+    }
+
+    /// The name of the test that the `func` at `index` declares, in
+    /// `scopes`, or nil when it declares none: when it isn't `marked` with
+    /// `@Test` and isn't a method XCTest runs, or when a scope that is no
+    /// type's holds it.
+    static func testName(ofFunctionAt index: Int, in tokens: [String], scopes: [Scope], marked: Bool, file: XCTestFile) -> String? {
+        let paths = scopes.map { scope -> [String]? in
+            guard case .type(_, let path) = scope else {
+                return nil
+            }
+            return path
+        }
+        let name = Self.token(at: index + 1, in: tokens)
+        guard !paths.contains(where: { $0 == nil }), Self.isName(name) else {
+            return nil
+        }
+        let path = paths.compactMap { $0 }.flatMap { $0 }
+        if marked {
+            let labels = Self.argumentLabels(ofFunctionAt: index, in: tokens) ?? []
+            let call = name + "(" + labels.map { $0 + ":" }.joined() + ")"
+            return (path + [call]).joined(separator: "/")
+        }
+        guard scopes.count == 1, case .type(let keyword, let typePath) = scopes[0],
+              file.isTestCase(keyword, typePath[0]),
+              Self.isXCTestMethod(at: index, in: tokens, inTypeDeclaredBy: keyword)
+        else {
+            return nil
+        }
+        return (path + [name]).joined(separator: "/")
+    }
+
+    /// The scope of the type or extension that the keyword at `index`
+    /// declares, with the names of its path, or nil where the keyword
+    /// declares none, as `class` in `class func` does.
+    static func typeScope(declaredAt index: Int, in tokens: [String]) -> Scope? {
+        let keyword = tokens[index]
+        let name = Self.token(at: index + 1, in: tokens)
+        guard Self.isName(name) else {
+            return nil
+        }
+        var path = [name]
+        var next = index + 2
+        while keyword == "extension", Self.token(at: next, in: tokens) == ".", Self.isName(Self.token(at: next + 1, in: tokens)) {
+            path.append(tokens[next + 1])
+            next += 2
+        }
+        return .type(keyword: keyword, path: path)
+    }
+
+    /// The argument labels of the function declared at `index`, the first
+    /// name of each parameter, `_` included; nil when no parameter clause
+    /// follows its name and generic clause.
+    static func argumentLabels(ofFunctionAt index: Int, in tokens: [String]) -> [String]? {
+        var open = index + 2
+        if Self.token(at: open, in: tokens) == "<" {
+            var depth = 0
+            while open < tokens.endIndex {
+                depth += tokens[open] == "<" ? 1 : (tokens[open] == ">" ? -1 : 0)
+                open += 1
+                if depth == 0 {
+                    break
+                }
+            }
+        }
+        guard Self.token(at: open, in: tokens) == "(", let close = Self.closingIndex(ofParenthesisAt: open, in: tokens) else {
+            return nil
+        }
+        var labels: [String] = []
+        var depth = 0
+        var expectsLabel = true
+        for position in (open + 1)..<close {
+            let token = tokens[position]
+            let arrow = token == ">" && Self.token(at: position - 1, in: tokens) == "-"
+            switch token {
+            case "(", "[", "{", "<":
+                depth += 1
+            case ")", "]", "}":
+                depth -= 1
+            case ">" where !arrow:
+                depth -= 1
+            case "," where depth == 0:
+                expectsLabel = true
+                continue
+            default:
+                break
+            }
+            if expectsLabel, depth == 0, Self.isName(token) || token == "_" {
+                labels.append(token)
+            }
+            expectsLabel = false
+        }
+        return labels
+    }
+
+    /// The index of the `)` that closes the `(` at `index`, or nil when no
+    /// `(` is there, or none closes it.
+    static func closingIndex(ofParenthesisAt index: Int, in tokens: [String]) -> Int? {
+        guard Self.token(at: index, in: tokens) == "(" else {
+            return nil
+        }
+        var depth = 0
+        for position in index..<tokens.endIndex {
+            depth += tokens[position] == "(" ? 1 : (tokens[position] == ")" ? -1 : 0)
+            if depth == 0 {
+                return position
+            }
+        }
+        return nil
+    }
+
+    /// True for a token that is a name: a letter or `_` first, then letters,
+    /// digits and `_`, and no keyword that may stand where a declaration's
+    /// name does, as `func` in `class func`.
+    static func isName(_ token: String) -> Bool {
+        guard let first = token.unicodeScalars.first, !CharacterSet.decimalDigits.contains(first) else {
+            return false
+        }
+        let scalars = token.unicodeScalars.allSatisfy(TokenRules.isNameScalar)
+        return scalars && token != "_" && !TokenRules.typeHeaderStops.contains(token) && !TokenRules.memberModifiers.contains(token)
     }
 
     // MARK: Following names

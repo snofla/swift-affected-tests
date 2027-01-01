@@ -37,7 +37,8 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             xcTestTypes: file.types(Self.xcTestMethodCount(in:)),
             pathMacros: Self.pathMacros(in: Syntax(source)),
             declarations: declarations.compactMap(Self.namedDeclaration),
-            typeHeaders: Self.typeHeaders(in: Syntax(source))
+            typeHeaders: Self.typeHeaders(in: Syntax(source)),
+            tests: Self.removingRepeats(Self.testNames(in: Syntax(source), of: file))
         )
     }
 
@@ -351,6 +352,75 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             return counts.reduce(0, +)
         }
         return Self.isTest(function.attributes) || Self.isXCTestMethod(function, in: file) ? 1 : 0
+    }
+
+    // MARK: Naming tests
+
+    /// The tests the node holds, as `TestDeclarations.tests` names them (row
+    /// 66), reached as `testCount(in:of:)` reaches them. A test whose path
+    /// can't be named, as in an extension of `[A]`, is left out.
+    static func testNames(in node: Syntax, of file: XCTestFile) -> [String] {
+        guard let function = node.as(FunctionDeclSyntax.self) else {
+            return node.children(viewMode: .sourceAccurate).flatMap { child in
+                Self.testNames(in: child, of: file)
+            }
+        }
+        let swiftTesting = Self.isTest(function.attributes)
+        guard swiftTesting || Self.isXCTestMethod(function, in: file),
+              let name = Self.name(function.name),
+              let path = Self.suitePath(of: Syntax(function))
+        else {
+            return []
+        }
+        let labels = function.signature.parameterClause.parameters.map { parameter in
+            (Self.name(parameter.firstName) ?? parameter.firstName.text) + ":"
+        }
+        let last = swiftTesting ? "\(name)(\(labels.joined()))" : name
+        return [(path + [last]).joined(separator: "/")]
+    }
+
+    /// The names of the types around the node, outermost first, with an
+    /// extension's extended type by its path: `["OutputTests", "Inner"]`
+    /// for a member of `extension OutputTests.Inner`. Nil when one has no
+    /// path, as `extension [A]` has none.
+    static func suitePath(of node: Syntax) -> [String]? {
+        guard let parent = node.parent else {
+            return []
+        }
+        guard let outer = Self.suitePath(of: parent) else {
+            return nil
+        }
+        let declaration = parent.as(DeclSyntax.self)
+        let own: [String]? = switch declaration?.as(DeclSyntaxEnum.self) {
+        case .structDecl(let type)?:
+            Self.name(type.name).map { [$0] }
+        case .classDecl(let type)?:
+            Self.name(type.name).map { [$0] }
+        case .enumDecl(let type)?:
+            Self.name(type.name).map { [$0] }
+        case .actorDecl(let type)?:
+            Self.name(type.name).map { [$0] }
+        case .extensionDecl(let type)?:
+            Self.typePath(of: type.extendedType)
+        default:
+            []
+        }
+        return own.map { outer + $0 }
+    }
+
+    /// The names a type is written with, `["A", "B"]` for `A.B`, or nil for
+    /// one that isn't a path of names, such as `[A]`.
+    static func typePath(of type: TypeSyntax) -> [String]? {
+        switch type.as(TypeSyntaxEnum.self) {
+        case .identifierType(let identifier):
+            Self.name(identifier.name).map { [$0] }
+        case .memberType(let member):
+            Self.typePath(of: member.baseType).flatMap { base in
+                Self.name(member.name).map { base + [$0] }
+            }
+        default:
+            nil
+        }
     }
 
     /// How many methods the node holds that XCTest would run in a test

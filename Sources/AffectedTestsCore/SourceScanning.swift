@@ -72,7 +72,8 @@ extension SourceScanning {
             xcTestTypes: declarations.xcTestTypes,
             pathMacros: declarations.pathMacros,
             declarations: declarations.declarations,
-            typeHeaders: declarations.typeHeaders
+            typeHeaders: declarations.typeHeaders,
+            tests: declarations.tests
         )
     }
 
@@ -106,7 +107,8 @@ public struct TestDeclarations: Equatable, Sendable {
         xcTestTypes: [XCTestType] = [],
         pathMacros: [String] = [],
         declarations: [NamedDeclaration] = [],
-        typeHeaders: [TypeHeader] = []
+        typeHeaders: [TypeHeader] = [],
+        tests: [String] = []
     ) {
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
@@ -117,6 +119,7 @@ public struct TestDeclarations: Equatable, Sendable {
         self.pathMacros = pathMacros
         self.declarations = declarations
         self.typeHeaders = typeHeaders
+        self.tests = tests
     }
 
     /// Names of top-level types declared or extended in the file
@@ -161,6 +164,15 @@ public struct TestDeclarations: Equatable, Sendable {
     /// file gives a type a conformance, which may call an extension's
     /// members without naming them (row 64).
     public let typeHeaders: [TypeHeader]
+    /// The tests the file declares, each as `swift test list` names it
+    /// within its module, in the order they occur (row 66): a test in a
+    /// suite after the suite's path, `OutputTests/hardCase()` and
+    /// `OutputTests/Inner/deep()`, with its argument labels, as
+    /// `sized(value:)`; a free `@Test` function alone, `freeCheck()`; and a
+    /// method XCTest runs with no parentheses, `LegacyTests/testHard`. A
+    /// test in an extension is in the suite it extends. The suites are the
+    /// paths before the tests' last names.
+    public let tests: [String]
 }
 
 
@@ -260,7 +272,8 @@ public struct SourceFacts: Equatable, Sendable {
         xcTestTypes: [XCTestType] = [],
         pathMacros: [String] = [],
         declarations: [NamedDeclaration] = [],
-        typeHeaders: [TypeHeader] = []
+        typeHeaders: [TypeHeader] = [],
+        tests: [String] = []
     ) {
         self.imports = imports
         self.topLevelTypes = topLevelTypes
@@ -272,6 +285,7 @@ public struct SourceFacts: Equatable, Sendable {
         self.pathMacros = pathMacros
         self.declarations = declarations
         self.typeHeaders = typeHeaders
+        self.tests = tests
     }
 
     /// Modules named in `import` statements (including `@testable import`).
@@ -300,6 +314,8 @@ public struct SourceFacts: Equatable, Sendable {
     public let declarations: [NamedDeclaration]
     /// The types and extensions, as `TestDeclarations.typeHeaders` says.
     public let typeHeaders: [TypeHeader]
+    /// The tests the file declares, as `TestDeclarations.tests` says.
+    public let tests: [String]
 
     /// True when a change to the file may change tests in other files of its
     /// target: it declares no tests, or it declares helpers beside them.
