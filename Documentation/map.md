@@ -1,20 +1,22 @@
 # The map: `.affected-tests.json`
 
-`affected-tests --help map` prints this: what `.affected-tests.json` declares: the tests a path affects, and the XCTest test cases the files don't show. Through the plugin, `swift package affected-tests --help map` prints the same. A test keeps this copy equal to what the tool prints.
+`affected-tests --help map` prints this: what `.affected-tests.json` declares: the tests a path affects, the XCTest test cases the files don't show, and the tagged tests that always run. Through the plugin, `swift package affected-tests --help map` prints the same. A test keeps this copy equal to what the tool prints.
 
 ```text
 THE MAP: .affected-tests.json
 
 A package declares in .affected-tests.json, at its root, what its targets don't show: which
-tests a path affects, which paths affect no tests, and which classes are XCTest test cases. The
-tool and the plugin read it by themselves.
+tests a path affects, which paths affect no tests, which classes are XCTest test cases, and
+which tagged tests always run. The tool and the plugin read it by themselves.
 
 {
+  "alwaysRunTags": ["smoke"],
   "entries": [
     { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
     { "paths": ["../golden/hard"], "tests": ["KitTests.OutputTests/hardCase()"] },
     { "paths": ["Sources/analyze", "../samples"], "testTargets": ["Analyze*Tests"] }
   ],
+  "neverSkipTags": ["readsFiles"],
   "unaffectedPaths": ["*.md", "../.github"],
   "xcTestCases": ["BaseTestCase", "*Tests"]
 }
@@ -119,6 +121,31 @@ XCTESTCASES
   letters, digits, _, * and ?; anything else is an error. --explain and --format json report
   each name that matches no class, superclass or extension of the test targets, since it
   narrows nothing.
+
+ALWAYSRUNTAGS AND NEVERSKIPTAGS
+  Swift Testing tags, written as .tags(...) writes them without the leading dot: "smoke" for
+  .tags(.smoke) and .tags(Tag.smoke), "Area.parsing" for a tag declared in a type nested in
+  Tag. A tag marks the @Test or the @Suite whose .tags(...) names it, and a suite's tags take
+  in every suite and test in it.
+
+  alwaysRunTags    The tests they mark join every selection that runs something, as smoke
+                   tests may. A change that selects nothing still runs nothing.
+  neverSkipTags    The tests they mark run whatever the selection, also when nothing else is
+                   selected, as tests that depend on what the tool can't see may: files
+                   they read from disk, or a service.
+
+  Both scanners read the tags. The tool reads every test file on each run when the map
+  names a tag that applies; when every test runs, the tags add nothing. A tag passed as a
+  variable, as in .tags(chosen), isn't seen. --explain gives the tag as the reason:
+
+  KitTests.SmokeTests: tagged .smoke, which alwaysRunTags in .affected-tests.json names
+
+  A name holds letters, digits and _, in parts joined by dots; anything else is an error.
+  --explain, --format json and --check report each tag that marks no suite or test, since
+  it adds nothing, and --check fails on it:
+
+  Warning: in .affected-tests.json's alwaysRunTags and neverSkipTags, "smok" marks no
+  suite or test in the test targets
 
 With --explain, each reason that the map gives names the pattern that matched:
 
