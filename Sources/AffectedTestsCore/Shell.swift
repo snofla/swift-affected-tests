@@ -41,6 +41,28 @@ public enum Git {
         return Self.names(output)
     }
 
+    /// The merge base of `base` and HEAD in the working tree whose top level
+    /// is `top`: what HEAD's changes are compared with (row 62).
+    public static func mergeBase(of base: String, inTopLevel top: String) throws -> String {
+        let output = try Shell.run(["git", "--no-optional-locks", "merge-base", base, "HEAD"], in: top)
+        return output.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The contents of the file at the absolute `path` in `revision`, of the
+    /// working tree whose top level is `top`, or nil when it has none there,
+    /// as a file added since, or lies outside the working tree (row 62).
+    public static func contents(of path: String, at revision: String, inTopLevel top: String) -> String? {
+        guard Paths.isInside(path, top) else {
+            return nil
+        }
+        let relative = String(path.dropFirst(top.count).drop { $0 == "/" })
+        let output = try? Shell.execute(["git", "--no-optional-locks", "cat-file", "blob", "\(revision):\(relative)"], in: top)
+        guard let output, output.status == 0 else {
+            return nil
+        }
+        return String(decoding: output.stdout, as: UTF8.self)
+    }
+
     /// The names in the output of a git command run with `-z`.
     static func names(_ s: String) -> [String] {
         // Splits the bytes, not the characters, which is many times faster

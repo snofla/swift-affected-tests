@@ -15,11 +15,13 @@ public struct Selector: Sendable {
         public init(
             runAllOnUnownedFiles: Bool = true,
             runAllFiles: [String] = ["Package.swift", "Package.resolved", TestMap.fileName],
-            testMap: TestMap = .empty
+            testMap: TestMap = .empty,
+            changesOnlyTrivia: (@Sendable (String) -> Bool)? = nil
         ) {
             self.runAllOnUnownedFiles = runAllOnUnownedFiles
             self.runAllFiles = runAllFiles
             self.testMap = testMap
+            self.changesOnlyTrivia = changesOnlyTrivia
         }
 
         /// When true, as by default, a changed file inside the package that
@@ -34,6 +36,11 @@ public struct Selector: Sendable {
         /// The tests that paths affect beyond what the targets show, from the
         /// package's `.affected-tests.json`.
         public let testMap: TestMap
+        /// True for the absolute path of a changed Swift file whose change
+        /// touches only its comments and white space, which is then left out
+        /// where a target owns it and the map names it not (row 62); nil
+        /// when there is nothing to compare with, and every change counts.
+        public let changesOnlyTrivia: (@Sendable (String) -> Bool)?
     }
 
 
@@ -70,7 +77,8 @@ public struct Selector: Sendable {
             changedModules: changes.sourceTargets.sorted(),
             affectedModules: affected.sorted(),
             testTargets: testTargets,
-            ignoredFiles: changes.ignoredFiles
+            ignoredFiles: changes.ignoredFiles,
+            triviaOnlyFiles: changes.triviaOnlyFiles
         )
     }
 
@@ -99,6 +107,10 @@ public struct Selector: Sendable {
             return changes
         case (let runAllFile?, _):
             return changes.runningAll(because: "\(runAllFile) changed")
+        case (nil, _?) where matches.isEmpty && self.changesOnlyTrivia(file):
+            // A change to comments and white space changes no test, but for
+            // one that reads the file, as the map would say (row 62).
+            return changes.leavingOut(relative)
         case (nil, nil) where !matches.isEmpty:
             // A file the package's map names belongs to the tests it maps
             // it to, whether or not a target owns it.
@@ -137,6 +149,15 @@ public struct Selector: Sendable {
     /// folder, such as a package's inside the root's own (row 88).
     func isInRootOnly(_ file: String) -> Bool {
         Paths.isInside(file, self.project.root.directory) && self.project.unit(containing: file) == nil
+    }
+
+    /// True when `file` is a Swift file whose change touches only comments
+    /// and white space, as `Options.changesOnlyTrivia` says (row 62).
+    func changesOnlyTrivia(_ file: String) -> Bool {
+        guard file.hasSuffix(".swift"), let changesOnlyTrivia = self.options.changesOnlyTrivia else {
+            return false
+        }
+        return changesOnlyTrivia(file)
     }
 
     /// The entry of `runAllFiles` that is `file`, or nil when there is none.
@@ -294,6 +315,7 @@ public struct Selector: Sendable {
             affectedModules: selection.affectedModules,
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
+            triviaOnlyFiles: selection.triviaOnlyFiles,
             testDeclarations: count,
             testTime: selection.testTime,
             unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 }),
@@ -510,6 +532,7 @@ public struct Selector: Sendable {
             affectedModules: selection.affectedModules,
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
+            triviaOnlyFiles: selection.triviaOnlyFiles,
             testDeclarations: selection.testDeclarations,
             testTime: selection.testTime,
             unusedXCTestCases: selection.unusedXCTestCases,
@@ -1017,6 +1040,7 @@ public struct Selection: Codable, Equatable, Sendable {
         affectedModules: [String],
         testTargets: [TestTargetSelection],
         ignoredFiles: [String],
+        triviaOnlyFiles: [String] = [],
         testDeclarations: TestDeclarationCount? = nil,
         testTime: TestTime? = nil,
         unusedXCTestCases: [String]? = nil,
@@ -1028,6 +1052,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.affectedModules = affectedModules
         self.testTargets = testTargets
         self.ignoredFiles = ignoredFiles
+        self.triviaOnlyFiles = triviaOnlyFiles
         self.testDeclarations = testDeclarations
         self.testTime = testTime
         self.unusedXCTestCases = unusedXCTestCases
@@ -1046,6 +1071,9 @@ public struct Selection: Codable, Equatable, Sendable {
     /// Changed files that belong to no target and were ignored, but for
     /// those the map's `unaffectedPaths` names, which are left out.
     public let ignoredFiles: [String]
+    /// Changed Swift files of the targets whose change touches only comments
+    /// and white space, which were left out (row 62).
+    public let triviaOnlyFiles: [String]
     /// How many test declarations the selection runs, of the package's;
     /// nil until `Selector.counting(_:)` counts them.
     public let testDeclarations: TestDeclarationCount?
@@ -1074,6 +1102,7 @@ public struct Selection: Codable, Equatable, Sendable {
             affectedModules: self.affectedModules,
             testTargets: self.testTargets,
             ignoredFiles: self.ignoredFiles,
+            triviaOnlyFiles: self.triviaOnlyFiles,
             testDeclarations: self.testDeclarations,
             testTime: testTime,
             unusedXCTestCases: self.unusedXCTestCases,
@@ -1135,18 +1164,20 @@ extension Selector {
             sourceTargets: Set<String>,
             testFiles: [String: [String]],
             mappedTests: [String: [Mapping]],
-            ignoredFiles: [String]
+            ignoredFiles: [String],
+            triviaOnlyFiles: [String]
         ) {
             self.runAllReason = runAllReason
             self.sourceTargets = sourceTargets
             self.testFiles = testFiles
             self.mappedTests = mappedTests
             self.ignoredFiles = ignoredFiles
+            self.triviaOnlyFiles = triviaOnlyFiles
         }
 
         /// No changed files.
         init() {
-            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], mappedTests: [:], ignoredFiles: [])
+            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], mappedTests: [:], ignoredFiles: [], triviaOnlyFiles: [])
         }
 
         /// These changes, where every test must run, for `reason`.
@@ -1156,7 +1187,8 @@ extension Selector {
                 sourceTargets: self.sourceTargets,
                 testFiles: self.testFiles,
                 mappedTests: self.mappedTests,
-                ignoredFiles: self.ignoredFiles
+                ignoredFiles: self.ignoredFiles,
+                triviaOnlyFiles: self.triviaOnlyFiles
             )
         }
 
@@ -1168,7 +1200,21 @@ extension Selector {
                 sourceTargets: self.sourceTargets,
                 testFiles: self.testFiles,
                 mappedTests: self.mappedTests,
-                ignoredFiles: self.ignoredFiles + [file]
+                ignoredFiles: self.ignoredFiles + [file],
+                triviaOnlyFiles: self.triviaOnlyFiles
+            )
+        }
+
+        /// These changes with a Swift file, given relative to the package
+        /// root, whose change touches only comments and white space (row 62).
+        func leavingOut(_ file: String) -> Self {
+            Self(
+                runAllReason: self.runAllReason,
+                sourceTargets: self.sourceTargets,
+                testFiles: self.testFiles,
+                mappedTests: self.mappedTests,
+                ignoredFiles: self.ignoredFiles,
+                triviaOnlyFiles: self.triviaOnlyFiles + [file]
             )
         }
 
@@ -1183,7 +1229,8 @@ extension Selector {
                 sourceTargets: self.sourceTargets,
                 testFiles: testFiles,
                 mappedTests: self.mappedTests,
-                ignoredFiles: self.ignoredFiles
+                ignoredFiles: self.ignoredFiles,
+                triviaOnlyFiles: self.triviaOnlyFiles
             )
         }
 
@@ -1195,7 +1242,8 @@ extension Selector {
                 sourceTargets: sourceTargets,
                 testFiles: self.testFiles,
                 mappedTests: self.mappedTests,
-                ignoredFiles: self.ignoredFiles
+                ignoredFiles: self.ignoredFiles,
+                triviaOnlyFiles: self.triviaOnlyFiles
             )
         }
 
@@ -1214,7 +1262,8 @@ extension Selector {
                 sourceTargets: self.sourceTargets,
                 testFiles: self.testFiles,
                 mappedTests: mappedTests,
-                ignoredFiles: self.ignoredFiles
+                ignoredFiles: self.ignoredFiles,
+                triviaOnlyFiles: self.triviaOnlyFiles
             )
         }
 
@@ -1229,6 +1278,9 @@ extension Selector {
         let mappedTests: [String: [Mapping]]
         /// Changed files that belong to no target, relative to the package root.
         let ignoredFiles: [String]
+        /// Changed Swift files whose change touches only comments and white
+        /// space, relative to the package root (row 62).
+        let triviaOnlyFiles: [String]
     }
 
     /// A changed file the package's map names, and one of the tests it maps
