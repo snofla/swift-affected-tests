@@ -116,6 +116,16 @@ import Testing
         #expect(facts.topLevelTypes.starts(with: ["`Output checks`", "`a-b`"]))
     }
 
+    /// A test function with no name, as in a file being written, names no
+    /// test.
+    @Test(arguments: Scanner.allCases)
+    func aTestWithoutANameIsNoTest(scanner: Scanner) {
+        let facts = scanner.scan("import Testing\n@Test func () {}\n@Suite struct S {\n@Test func () {}\n}\n")
+        #expect(facts.freeTestFunctions.isEmpty)
+        #expect(facts.tests.isEmpty)
+        #expect(scanner.scan("import Testing\n@Test func open() {}\n").freeTestFunctions == ["open"])
+    }
+
     /// Parameters whose types hold commas, generic clauses and closures still
     /// give one label each.
     @Test(arguments: Scanner.allCases)

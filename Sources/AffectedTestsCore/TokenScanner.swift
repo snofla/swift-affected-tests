@@ -84,8 +84,10 @@ public struct TokenScanner: SourceScanning, Sendable {
             case "XCTestCase" where Self.isInheritedOrExtended(at: index, in: tokens):
                 declaresTests = true
             case "func" where depth == 0 && pendingTestAttribute:
-                // A free function marked `@Test`.
-                Self.appendNew(Self.testFunctionName(next), to: &freeTestFunctions)
+                // A free function marked `@Test`, when it has a name.
+                if Self.isIdentifier(next) {
+                    Self.appendNew(Self.testFunctionName(next), to: &freeTestFunctions)
+                }
                 pendingTestAttribute = false
             case "func" where depth > 0:
                 // A function in a type, which is a test when marked `@Test`
