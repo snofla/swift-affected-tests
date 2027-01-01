@@ -40,6 +40,7 @@ whatever changed.
 | File outside every target (README, fixtures, scripts, CI configuration, …) | inside the package's folder, run **everything**, or nothing with `--ignore-unowned`; outside it, ignored; anywhere in the repository, map it, or name it in `unaffectedPaths`, in [`.affected-tests.json`](#declaring-what-a-path-affects) |
 | File of a package it depends on by path that no target owns, that package's own tests included | ignored, with a warning, unless the map names it: no test of the package can see it |
 | `.build/`, `.swiftpm/`, of the package or of a package it depends on by path | always ignored |
+| Swift file of a target whose change touches only comments and white space, and that the map doesn't name | [left out](#leaving-out-a-change-to-comments), with a [warning](usage.md#warnings) |
 | Change that reaches a dependency the tool can't tell for sure: a product name that two local packages have, which `describe` gives without its package, or a target name that two packages have, as module aliases allow | run the **whole test targets** that depend on the ambiguous target, and [warn](usage.md#warnings) on every run |
 
 ### Following a helper to its users
@@ -71,6 +72,32 @@ through the protocol; when the scanner finds no declarations in the file; and
 when a file it reaches holds `test…()` methods that XCTest runs only if the map
 says so. An extension's members are otherwise followed by their names, those of
 an extension of `XCTestCase` included.
+
+### Leaving out a change to comments
+
+A changed Swift file whose change touches only its comments and white space
+changes no test, and is left out (row 62). Each scanner reads what the change
+touches its own way, and counts a change to the code where it is unsure:
+
+- **`--scanner syntax`** compares the two versions' syntax trees: every node,
+  each token by its kind and text. Comments and white space are trivia, and no
+  part of them, except where white space changes how the code parses: `a -b`
+  and `a - b`, or a parenthesis on a line of its own, which no longer calls
+  what is before it.
+- **`--scanner token`** compares the tokens, each literal whole with its white
+  space, and the white space before each punctuation mark and after an
+  operator: whether it is none, spaces or a line break, which is how the code
+  parses in those cases. A comment counts as white space.
+
+A change inside a string literal, a multi-line one's indentation included,
+counts as a change to the code. A comment that adds or removes a line moves the
+code below it, which counts only where the file uses where its code is: `#line`,
+`#column`, `#sourceLocation` or `SourceLocation`. There, moving code, or the
+white space within a line, counts.
+
+A file that [the map](#declaring-what-a-path-affects) names is never left out:
+a test may read it as text, where its comments matter. How the tool finds the
+version to compare with is in [usage.md](usage.md#which-changes).
 
 ## Declaring what a path affects
 
@@ -204,6 +231,10 @@ same text.
   taken away after the build to find such tests, as
   [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-test-that-reads-a-file-by-a-relative-path)
   shows (row 92).
+- **A test that reads a Swift file as text** isn't selected when the file's
+  change touches only comments and white space, which the tool
+  [leaves out](#leaving-out-a-change-to-comments). The warning names the file;
+  name it in the map, and it counts as changed.
 - **SwiftPM only.** Xcode projects and workspaces are not supported in this
   version.
 - **Swift scanning is syntactic.** The scanner reads each file on its own, with

@@ -50,6 +50,22 @@ extension Selection {
         return "warning: \(nothing)\(files) ignored: \(self.ignoredFilesList)"
     }
 
+    /// A warning that names the changed Swift files the selection left out,
+    /// since their changes touch only comments and white space, or nil when
+    /// there are none, or when every test runs anyway (row 62). A test that
+    /// reads such a file as text isn't selected.
+    public var triviaOnlyFilesWarning: String? {
+        guard self.runAllReason == nil, let triviaOnlyFiles = self.triviaOnlyFiles else {
+            return nil
+        }
+        let count = triviaOnlyFiles.count
+        let files = count == 1
+            ? "1 changed Swift file changes only comments and white space and was"
+            : "\(count) changed Swift files change only comments and white space and were"
+        let nothing = self.runsNothing ? "no tests selected; " : ""
+        return "warning: \(nothing)\(files) left out: \(Self.listed(triviaOnlyFiles))"
+    }
+
     /// A human-readable explanation.
     public var explanation: String {
         let summary: String? = if let reason = self.runAllReason {
@@ -70,7 +86,7 @@ extension Selection {
             Self.line("Affected through dependencies", listing: dependents),
         ]
         let targets = self.testTargets.flatMap(\.explanation)
-        let footer = [self.ignoredFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine, self.hiddenInputsLine]
+        let footer = [self.ignoredFilesLine, self.triviaOnlyFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine, self.hiddenInputsLine]
         let lines = header.compactMap { $0 } + targets + footer.compactMap { $0 }
         return lines.joined(separator: "\n")
     }
@@ -133,6 +149,18 @@ extension Selection {
         return "\(label): \(self.ignoredFilesList)"
     }
 
+    /// The line that lists the Swift files whose changes touch only comments
+    /// and white space, up to ten of them, or nil when there are none (row
+    /// 62). When every test runs they aren't left out, as ignored files
+    /// aren't.
+    var triviaOnlyFilesLine: String? {
+        guard let triviaOnlyFiles = self.triviaOnlyFiles else {
+            return nil
+        }
+        let label = self.runAllReason == nil ? "Left out (comments and white space only)" : "Comments and white space only"
+        return "\(label): \(Self.listed(triviaOnlyFiles))"
+    }
+
     /// The warning that paths of the map match no file, or nil when every
     /// one matches one (row 77).
     var unmatchedPathsLine: String? {
@@ -174,8 +202,13 @@ extension Selection {
 
     /// The ignored files, up to ten of them, and how many more there are.
     var ignoredFilesList: String {
-        let shown = self.ignoredFiles.prefix(10).joined(separator: ", ")
-        let hidden = self.ignoredFiles.count - 10
+        Self.listed(self.ignoredFiles)
+    }
+
+    /// `files`, up to ten of them, and how many more there are.
+    static func listed(_ files: [String]) -> String {
+        let shown = files.prefix(10).joined(separator: ", ")
+        let hidden = files.count - 10
         let more = hidden > 0 ? " and \(hidden) more" : ""
         return shown + more
     }

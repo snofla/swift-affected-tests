@@ -312,3 +312,75 @@ public struct SourceFacts: Equatable, Sendable {
         self.testCounts.values.reduce(self.freeTestFunctions.count, +)
     }
 }
+
+
+/// Finds the shape of a file's code, which tells a change to its code from
+/// one to its comments and white space (row 62).
+public protocol CodeShapeScanning: SendableMetatype {
+    static func codeShape(of source: String) -> CodeShape
+}
+
+
+extension CodeShapeScanning {
+    /// True when `new` differs from `old` only in comments and white space,
+    /// as the two shapes say.
+    public static func changesOnlyTrivia(from old: String, to new: String) -> Bool {
+        Self.codeShape(of: old).matches(Self.codeShape(of: new))
+    }
+}
+
+
+/// A file's code without its comments and white space: the elements a
+/// scanner reads it into, each where it starts, and whether the code uses
+/// where it is, as `#line` does (row 62).
+public struct CodeShape: Equatable, Sendable {
+    /// A token, or a syntax node, as a text that tells it from every other,
+    /// and the line and column where it starts.
+    public struct Element: Equatable, Sendable {
+        public init(_ text: String, line: Int, column: Int) {
+            self.text = text
+            self.line = line
+            self.column = column
+        }
+
+        public let text: String
+        public let line: Int
+        public let column: Int
+    }
+
+    public init(elements: [Element], usesPositions: Bool) {
+        self.elements = elements
+        self.usesPositions = usesPositions
+    }
+
+    /// True when code of this shape and of `other` does the same: the same
+    /// elements, and, where either uses positions, at the same places, since
+    /// a comment that adds a line moves what `#line` gives.
+    public func matches(_ other: CodeShape) -> Bool {
+        let texts = self.elements.map(\.text) == other.elements.map(\.text)
+        guard self.usesPositions || other.usesPositions else {
+            return texts
+        }
+        return texts && self.elements == other.elements
+    }
+
+    /// True when `tokens`, a file's tokens in their order, use where code
+    /// is: `#line`, `#column` or `#sourceLocation`, a `#` and its name or
+    /// one token, or the type `SourceLocation`.
+    public static func usesPositions(_ tokens: [String]) -> Bool {
+        let macro = zip(tokens, tokens.dropFirst()).contains { pound, name in
+            pound == "#" && Self.positionMacros.contains(name)
+        }
+        return macro || tokens.contains { token in
+            token == "#sourceLocation" || token == "SourceLocation"
+        }
+    }
+
+    /// The elements, in the order of the code.
+    public let elements: [Element]
+    /// True when the code uses where it is.
+    public let usesPositions: Bool
+
+    /// The macros whose value is where they are.
+    static let positionMacros: Set<String> = ["line", "column", "sourceLocation"]
+}

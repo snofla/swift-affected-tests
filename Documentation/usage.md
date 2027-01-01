@@ -14,6 +14,15 @@ cases.
 - **`--changed-files <file>`**: the paths in a file, one per line, for instance
   from your CI provider. See [Options](#options).
 
+A changed Swift file whose change touches only comments and white space is left
+out, with a [warning](#warnings). The tool compares it with its version at the
+merge base, or at `HEAD` without `--base`, and with what the change takes: the
+working tree, or `HEAD` with `--base` and no `--include-uncommitted`. A
+`--changed-files` list names no base, so its files are compared only when
+`--base` names one too, and outside git never.
+[selection.md](selection.md#leaving-out-a-change-to-comments) says what counts
+as a change to the code.
+
 ## Reading the output
 
 The default output, `--format args`, is one `swift test` argument per line:
@@ -116,6 +125,9 @@ In the JSON:
   `{"selected": 48.24, "total": 50.06, "timedTests": 1119, "untimed": 0}`.
 - `ignoredFiles` lists the changed files no target owns, but for those the map's
   [`unaffectedPaths`](selection.md#declaring-what-a-path-affects) names.
+- `triviaOnlyFiles`, present only when there are any, lists the changed Swift
+  files whose change touches only comments and white space, which were left
+  out unless every test runs.
 - `unusedXCTestCases`, present only when there are any, lists the names in the
   map's `xcTestCases` that match no class, superclass or extension of the test
   targets.
@@ -139,7 +151,7 @@ tool directly.
 
 ## Warnings
 
-The tool warns on standard error, and keeps its output and exit status, in three
+The tool warns on standard error, and keeps its output and exit status, in four
 cases.
 
 **Changed files outside the package were ignored because no target owns them.**
@@ -164,6 +176,20 @@ a file, map it to them in
 [`.affected-tests.json`](selection.md#declaring-what-a-path-affects); if none
 do, as for a README, name it in the map's `unaffectedPaths`, and the tool leaves
 it out without a word.
+
+**Changed Swift files were left out because their changes touch only comments
+and white space.** A test that reads such a file as text isn't selected, so the
+warning names them, up to ten, as the one above does, and gives none when every
+test runs anyway:
+
+```
+warning: 1 changed Swift file changes only comments and white space and was left out: Sources/Kit/Kit.swift
+```
+
+`--explain` and `--format explain` list the files on their *Left out (comments
+and white space only)* line instead. If a test reads such a file, map the file
+to it in [`.affected-tests.json`](selection.md#declaring-what-a-path-affects):
+a file the map names always counts as changed.
 
 **A `--changed-files` list names no path inside the package.** The paths may be
 relative to another directory, or come from another checkout:
@@ -253,7 +279,7 @@ the 3 of `--format regex`; its error line names the 4.
 
 | Option | What it does |
 |---|---|
-| `--base <ref>` | Take the commits since the merge base of `HEAD` and `<ref>`. |
+| `--base <ref>` | Take the commits since the merge base of `HEAD` and `<ref>`. With `--changed-files`, compare its Swift files with that merge base, to leave out a change to comments. |
 | `--include-uncommitted` | Also take uncommitted and untracked files; the default without `--base`. |
 | `--changed-files <file>` | Read the changed paths from a file, one per line; `-` reads standard input. |
 | `--package-path <dir>` | The package root; the current directory by default. |

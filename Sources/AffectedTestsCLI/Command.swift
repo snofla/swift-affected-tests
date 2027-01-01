@@ -54,6 +54,9 @@ public enum Command {
         if let ignoredWarning = Self.warning(options, about: selection, warned: listWarning != nil) {
             console.writeError(ignoredWarning)
         }
+        if let triviaWarning = Self.triviaWarning(options, about: selection) {
+            console.writeError(triviaWarning)
+        }
         for line in try Self.output(of: selection, format: options.format) {
             console.write(line)
         }
@@ -159,7 +162,7 @@ public enum Command {
     }
 
     /// The tests that `changedFiles` affect, as `scanner` finds them.
-    static func selection<Scanner: SourceScanning>(
+    static func selection<Scanner: SourceScanning & CodeShapeScanning>(
         _ scanner: Scanner.Type,
         _ options: Options,
         project: Project.Model,
@@ -169,7 +172,11 @@ public enum Command {
     ) -> Selection {
         let selector = Selector(
             project: project,
-            options: .init(runAllOnUnownedFiles: options.runAllOnUnowned, testMap: testMap),
+            options: .init(
+                runAllOnUnownedFiles: options.runAllOnUnowned,
+                testMap: testMap,
+                changesOnlyTrivia: Self.changesOnlyTrivia(options, root: project.root, scanner: scanner)
+            ),
             scanner: scanner
         )
         let selection = selector.select(changedFiles: changedFiles)
@@ -183,6 +190,38 @@ public enum Command {
             return counted
         }
         return selector.checkingPaths(counted, trackedFiles: tracked, in: top, changedFiles: changedFiles)
+    }
+
+    /// True for a changed file whose change touches only comments and white
+    /// space, as `scanner` reads it (row 62). It compares the file with its
+    /// version at the merge base of `--base` and HEAD, or at HEAD without
+    /// `--base`; and the working tree's, or HEAD's when only commits count,
+    /// with `--base` and no `--include-uncommitted`. With `--changed-files`,
+    /// only `--base` names something to compare with. Nil when nothing does,
+    /// or the package is in no git repository: every change then counts.
+    static func changesOnlyTrivia<Scanner: CodeShapeScanning>(
+        _ options: Options,
+        root: Project.Unit,
+        scanner: Scanner.Type
+    ) -> (@Sendable (String) -> Bool)? {
+        let listed = options.changedFilesPath != nil
+        guard !listed || options.base != nil,
+              let top = try? Git.topLevel(of: root.directory),
+              let base = try? Git.mergeBase(of: options.base ?? "HEAD", inTopLevel: top)
+        else {
+            return nil
+        }
+        let committed = !listed && options.base != nil && !options.includeUncommitted
+        return { path in
+            let old = Git.contents(of: path, at: base, inTopLevel: top)
+            let new = committed
+                ? Git.contents(of: path, at: "HEAD", inTopLevel: top)
+                : FileManager.default.contents(atPath: path).map { String(decoding: $0, as: UTF8.self) }
+            guard let old, let new else {
+                return false
+            }
+            return Scanner.changesOnlyTrivia(from: old, to: new)
+        }
     }
 
     /// The top level of the git repository that holds the package, and the
@@ -257,6 +296,16 @@ public enum Command {
             return nil
         }
         return selection.ignoredFilesWarning
+    }
+
+    /// The selection's warning about the Swift files left out for changing
+    /// only comments and white space, unless the explanation already lists
+    /// them, with `--explain` or `--format explain` (row 62).
+    static func triviaWarning(_ options: Options, about selection: Selection) -> String? {
+        guard !options.explain, options.format != "explain" else {
+            return nil
+        }
+        return selection.triviaOnlyFilesWarning
     }
 
     /// What relative paths in `--changed-files` are relative to: the top
