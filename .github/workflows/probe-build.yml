@@ -1,0 +1,42 @@
+# A probe of row 57, on its probe branch only: whether a build of the
+# selected test targets alone runs their tests on macOS, and what it saves
+# on a build from nothing. probe-build's manifest leaves out the test
+# targets that TEST_TARGETS doesn't name.
+name: Probe narrow build
+on:
+  push:
+    branches: [probe/todo-00057-build-macos]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode
+        run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
+      - name: Measure
+        working-directory: probe-build
+        run: |
+          swift --version
+          slow() { echo "Slow objects: $(find "$1" -path '*Slow.build*' -name '*.o' | wc -l)"; }
+          for run in 1 2; do
+            echo "== run $run: A, swift build --build-tests"
+            /usr/bin/time -p swift build --build-tests --scratch-path /tmp/a$run 2>&1 | tail -4
+            swift test --skip-build --scratch-path /tmp/a$run --filter '^FastTests\.' 2>&1 | grep -E 'Test run|error' || true
+            echo "== run $run: B, swift build --target FastTests"
+            /usr/bin/time -p swift build --target FastTests --scratch-path /tmp/b$run 2>&1 | tail -4
+            slow /tmp/b$run
+            swift test --skip-build --scratch-path /tmp/b$run --filter '^FastTests\.' 2>&1 | grep -E 'Test run|error' || true
+            echo "== run $run: C, swift build --product ProbePackageTests"
+            /usr/bin/time -p swift build --product ProbePackageTests --scratch-path /tmp/c$run 2>&1 | tail -4
+            slow /tmp/c$run
+            echo "== run $run: F, TEST_TARGETS=FastTests swift build --product ProbePackageTests"
+            TEST_TARGETS=FastTests /usr/bin/time -p swift build --product ProbePackageTests --scratch-path /tmp/f$run 2>&1 | tail -4
+            slow /tmp/f$run
+            TEST_TARGETS=FastTests swift test --skip-build --scratch-path /tmp/f$run --filter '^FastTests\.' 2>&1 | grep -E 'Test run|error' || true
+            echo "== run $run: G, TEST_TARGETS=SlowTests swift build --product ProbePackageTests"
+            TEST_TARGETS=SlowTests /usr/bin/time -p swift build --product ProbePackageTests --scratch-path /tmp/g$run 2>&1 | tail -4
+            slow /tmp/g$run
+            TEST_TARGETS=SlowTests swift test --skip-build --scratch-path /tmp/g$run 2>&1 | grep -E 'Test run|error' || true
+          done
