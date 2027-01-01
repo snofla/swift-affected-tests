@@ -114,6 +114,22 @@ import Testing
         #expect(Git.contents(of: "/elsewhere/Core.swift", at: "base", inTopLevel: package.path) == nil)
     }
 
+    /// A path that reaches the working tree through a symlink is read in it:
+    /// on macOS, a normalized path is under /var, where git's top level is
+    /// under /private/var.
+    @Test func aPathThroughASymlinkIsReadInTheWorkingTree() throws {
+        let package = try Self.repository()
+        let links = try TemporaryDirectory()
+        defer {
+            package.remove()
+            links.remove()
+        }
+        let link = links.path(of: "package")
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: package.path)
+        let top = try Git.topLevel(of: package.path)
+        #expect(Git.contents(of: link + "/Sources/Core/Core.swift", at: "base", inTopLevel: top) == "public let core = 1\n")
+    }
+
     /// Runs the command on the model in `package`'s `model.json`, asking git
     /// what changed, unless `arguments` list the changed files.
     static func run(_ package: TemporaryDirectory, _ arguments: [String] = []) throws -> Run {

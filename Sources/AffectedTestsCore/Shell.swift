@@ -51,11 +51,16 @@ public enum Git {
     /// The contents of the file at the absolute `path` in `revision`, of the
     /// working tree whose top level is `top`, or nil when it has none there,
     /// as a file added since, or lies outside the working tree (row 62).
+    /// Both paths are normalized, as the selector's are: on macOS a
+    /// normalized path is under /var, where git's top level is under
+    /// /private/var.
     public static func contents(of path: String, at revision: String, inTopLevel top: String) -> String? {
-        guard Paths.isInside(path, top) else {
+        let file = Paths.normalize(path)
+        let base = Paths.normalize(top)
+        guard Paths.isInside(file, base) else {
             return nil
         }
-        let relative = String(path.dropFirst(top.count).drop { $0 == "/" })
+        let relative = Paths.relative(file, to: base)
         let output = try? Shell.execute(["git", "--no-optional-locks", "cat-file", "blob", "\(revision):\(relative)"], in: top)
         guard let output, output.status == 0 else {
             return nil
