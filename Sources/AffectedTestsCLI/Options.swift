@@ -204,7 +204,8 @@ struct Options: Equatable {
     CHANGES (default: uncommitted changes against HEAD)
       --base <ref>              Compare HEAD with the merge base of <ref> (e.g. origin/main).
       --include-uncommitted     Also include uncommitted and untracked files (default when --base is not given).
-      --changed-files <file>    Read changed paths from a file, one per line ('-' for stdin).
+      --changed-files <file>    Read changed paths from a file, one per line ('-' for stdin); with
+                                --base, its Swift files are compared with the merge base.
                                 Relative paths are resolved against the top level of the git
                                 repository that holds the package, as git and CI name files,
                                 or against the package root outside git.
