@@ -474,7 +474,7 @@ extension TestMap {
         func test(named name: String) throws -> Test {
             let module = String(name.prefix { $0 != "." })
             let rest = String(name.dropFirst(module.count + 1))
-            let parts = rest.split(separator: "/", omittingEmptySubsequences: false)
+            let parts = TestName.components(of: rest, separatedBy: "/")
             guard !module.isEmpty, !rest.isEmpty, !parts.contains(where: \.isEmpty) else {
                 throw TestMapError("tests: \"\(name)\" is no test's name; name it as swift test list does, as CoreTests.OutputTests/hardCase()")
             }

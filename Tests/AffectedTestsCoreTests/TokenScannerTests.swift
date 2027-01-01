@@ -9,6 +9,15 @@ import Testing
         #expect(facts.freeTestFunctions == ["checks"])
     }
 
+    /// A backticked name is one token, with its backticks where it needs
+    /// them, and one that no backtick closes on its line is read as if it
+    /// had none (row 34).
+    @Test func aBacktickedNameIsOneToken() {
+        #expect(TokenScanner.tokenize("x.`adds two`(`default`)") == ["x", ".", "`adds two`", "(", "default", ")"])
+        #expect(TokenScanner.tokenize("a `b c\nd") == ["a", "b", "c", "d"])
+        #expect(TokenScanner.tokenize("a `b c") == ["a", "b", "c"])
+    }
+
     /// A test whose parameter clause never closes, as in a file cut short,
     /// is named with no labels: the token scanner can't tell them (row 66).
     @Test func aTestWhoseParametersNeverCloseIsNamedWithoutLabels() {

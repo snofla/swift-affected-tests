@@ -48,6 +48,19 @@ import Testing
         #expect(cases.map(\.function) == ["freeAdd", "parameterized", "inner", "adds"])
     }
 
+    /// A raw identifier is one component, dots, slashes and parentheses
+    /// inside its backticks and all, as xUnit wrote them with Swift 6.2
+    /// (row 34).
+    @Test func aRawIdentifierIsOneComponent() throws {
+        let cases = try TestTimings(xUnit: """
+            <testcase classname="CoreTests.`a.b`.`Inner suite`" name="`deep one`()" time="0.1" />
+            <testcase classname="CoreTests.Named" name="`f(x)`(value:)" time="0.1" />
+            """).cases
+        #expect(cases.map(\.topLevelType) == ["`a.b`", "Named"])
+        #expect(cases.map(\.testName) == ["`a.b`/`Inner suite`/`deep one`()", "Named/`f(x)`(value:)"])
+        #expect(cases.map(\.function) == ["`deep one`", "`f(x)`"])
+    }
+
     @Test func attributesMayBeSingleQuotedAndHoldEntities() throws {
         let timings = try TestTimings(xUnit: "<testcase name='a &amp;lt; &quot;b&quot; &amp; &apos;c&apos; &gt;' time = '1.5' classname='M.T'/>")
         #expect(timings.cases == [.init(classname: "M.T", name: "a &lt; \"b\" & 'c' >", seconds: 1.5)])

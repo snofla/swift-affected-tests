@@ -26,6 +26,20 @@ import Testing
         }
     }
 
+    /// A helper's name and its uses are spelled alike, with backticks only
+    /// where a name needs them, so that a use in backticks finds the
+    /// declaration (row 34).
+    @Test(arguments: Scanner.allCases)
+    func aBacktickedNameIsSpelledAsItsDeclaration(scanner: Scanner) throws {
+        let facts = scanner.scan("""
+            @Test func a() {}
+            func `make board`() -> Int { `Helper`.make() + `Output checks`.make() }
+            """)
+        let declaration = try #require(facts.declarations.first { $0.names == ["`make board`"] })
+        #expect(declaration.uses.isSuperset(of: ["Helper", "`Output checks`"]))
+        #expect(!declaration.uses.contains("`Helper`"))
+    }
+
     @Test(arguments: Scanner.allCases)
     func testsImportsAndWhatStaysInTheFileAreNoHelpers(scanner: Scanner) {
         let sources = [

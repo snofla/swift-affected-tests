@@ -351,7 +351,7 @@ public struct Selector: Sendable {
     /// names them: each test, and each suite its name passes through.
     static func declaredNames(in facts: [SourceFacts]) -> Set<String> {
         let names = facts.flatMap(\.tests).flatMap { test in
-            let parts = test.split(separator: "/")
+            let parts = TestName.components(of: test, separatedBy: "/")
             return (1...parts.count).map { count in
                 parts.prefix(count).joined(separator: "/")
             }
@@ -670,8 +670,8 @@ public struct Selector: Sendable {
         // A single test, or one of a nested suite, outside the types that run
         // whole (row 66).
         let single = facts.flatMap(\.tests).filter { test in
-            let type = String(test.prefix { $0 != "/" })
-            return test.contains("/") && !types.contains(type) && Self.names(test, among: selected?.tests ?? [])
+            let parts = TestName.components(of: test, separatedBy: "/")
+            return parts.count > 1 && !types.contains(parts[0]) && Self.names(test, among: selected?.tests ?? [])
         }
         return Selection.TestDeclarationCount(selected: inTypes.reduce(free.count + single.count, +), total: total)
     }
@@ -1387,9 +1387,9 @@ extension Selection.TestTargetSelection {
     /// suite among its types, a free test among its functions, and any
     /// other among its tests.
     func including(test name: String, reason: String) -> Self {
-        let nested = name.contains("/")
+        let nested = TestName.components(of: name, separatedBy: "/").count > 1
         let free = !nested && name.hasSuffix(")")
-        let function = String(name.prefix { $0 != "(" })
+        let function = TestName.baseName(of: name)
         let types = nested || free || self.types.contains(name) ? self.types : self.types + [name]
         let functions = free && !self.functions.contains(function) ? self.functions + [function] : self.functions
         let tests = self.tests ?? []
