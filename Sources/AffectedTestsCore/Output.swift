@@ -34,6 +34,47 @@ extension Selection {
         return alternatives.joined(separator: "|")
     }
 
+    /// The test targets that run, each with the filter that runs its
+    /// selected tests, for a runner that starts a `swift test` process for
+    /// each (row 56), by name. When every test runs, every test target of
+    /// `root`, the package `swift test` runs in, whole; when none runs, none.
+    public func targetFilters(in root: Project.Unit) -> [TargetFilter] {
+        guard self.runAllReason == nil else {
+            let testTargets = root.targets.filter { target in
+                target.kind == .test
+            }
+            return testTargets.sorted { $0.name < $1.name }.map { target in
+                TargetFilter(target: target.name, filter: "^\(NSRegularExpression.escapedPattern(for: target.moduleName))\\.", all: true)
+            }
+        }
+        let filters = self.testTargets.compactMap { target -> TargetFilter? in
+            let alternatives = target.filterAlternatives
+            guard !alternatives.isEmpty else {
+                return nil
+            }
+            return TargetFilter(target: target.target, filter: alternatives.joined(separator: "|"), all: target.all)
+        }
+        return filters.sorted { $0.target < $1.target }
+    }
+
+    /// `targetFilters(in:)` as `--format targets` prints them: each target's
+    /// name, a tab, and its filter.
+    public func targetLines(in root: Project.Unit) -> [String] {
+        self.targetFilters(in: root).map { filter in
+            filter.target + "\t" + filter.filter
+        }
+    }
+
+    /// `targetFilters(in:)` as `--format targets-json` prints them: one JSON
+    /// object on each line, with `target`, `filter` and `all`.
+    public func targetJSONLines(in root: Project.Unit) throws -> [String] {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try self.targetFilters(in: root).map { filter in
+            String(decoding: try encoder.encode(filter), as: UTF8.self)
+        }
+    }
+
     /// A warning that names the changed files the selection ignored, or nil
     /// when there are none, or when every test runs anyway (rows 61 and 76).
     /// A test that reads such a file isn't selected, whether or not other
@@ -214,6 +255,26 @@ extension Selection {
     }
 }
 
+
+extension Selection {
+    /// A test target that a selection runs, and the filter for `swift test
+    /// --filter` that runs its selected tests (row 56).
+    public struct TargetFilter: Codable, Equatable, Sendable {
+        public init(target: String, filter: String, all: Bool) {
+            self.target = target
+            self.filter = filter
+            self.all = all
+        }
+
+        /// The test target's name.
+        public let target: String
+        /// The filter, the alternatives of `filterRegex` for this target:
+        /// `^KitTests\.` when it runs whole.
+        public let filter: String
+        /// Whether every test of the target runs.
+        public let all: Bool
+    }
+}
 
 extension Selection.TestTargetSelection {
     /// The alternatives of the filter regex that select this target's tests.

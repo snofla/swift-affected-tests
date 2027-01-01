@@ -167,6 +167,29 @@ Two shortcuts look fine but aren't:
 - **Don't pass `$(swift package affected-tests …)` unquoted.** The shell expands
   `--skip .*` into the names of hidden files, and `swift test` fails.
 
+A runner that starts a `swift test` process for each test target reads
+`--format targets`: one line for each test target that runs, its name, a tab,
+and the filter that runs its selected tests:
+
+```sh
+swift build --build-tests || exit 1
+swift package affected-tests --base origin/main --format targets > targets.txt || exit 1
+pids=()
+while IFS=$'\t' read -r target filter; do
+  swift test --skip-build --ignore-lock --filter "$filter" > "$target.log" 2>&1 &
+  pids+=($!)
+done < targets.txt
+status=0
+for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+exit $status
+```
+
+Without `--ignore-lock`, each `swift test` waits until the one before it lets go
+of `.build`, so the processes run one after the other. SwiftPM lists the
+option only in `swift test --help-hidden`; measured on Linux with Swift 6.2.
+When every test runs, every test target is a line; when none runs, the file is
+empty. `--format targets-json` prints the same as one JSON object on each line.
+
 `swift package affected-tests --help ci` says how to set up a CI job around
 these lines, with a GitHub Actions workflow: which runs should select, the
 history the checkout needs, and how to get the reasons into the log.
