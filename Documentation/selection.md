@@ -207,9 +207,10 @@ same text.
   suites. Only [the map's `tests`](#declaring-what-a-path-affects) runs a
   single test.
 - **A raw identifier**, as in `` @Test func `adds two numbers`() ``, is named
-  with its backticks, as `swift test` names it (row 34). XCTest on Linux can't
-  run a class or a method named so: the code SwiftPM generates to find the
-  tests doesn't compile. The token scanner misses a suite or a test whose
+  with its backticks, as `swift test` names it (row 34). XCTest can't run a
+  class or a method named so: on macOS the compiler finds no Objective-C name
+  for it, and on Linux the code SwiftPM generates to find the tests doesn't
+  compile. The token scanner misses a suite or a test whose
   name is an escaped keyword, as `` struct `class` `` or `` func `init`() ``,
   which it reads as the keyword (row 95); the syntax scanner names them.
 - **A helper is followed by its names**, without types: a test file that uses
