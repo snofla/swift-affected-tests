@@ -88,7 +88,7 @@ import Testing
         (#"{"entries": [{"paths": ["data"], "testFiles": ["../pkg2/Tests/A.swift"]}]}"#, "the path \"../pkg2/Tests/A.swift\" leads out of /repo/pkg"),
         (#"{"entries": [{"paths": ["data"], "testFiles": ["Tests/FeatureTests/*.json"]}]}"#, "\"Tests/FeatureTests/*.json\" matches no Swift file of a test target"),
         (#"{"entries": [{"paths": ["data"], "testTargets": ["Tests/*"]}]}"#, "\"Tests/*\" matches no test target"),
-        (#"{"entrys": [{"paths": ["data"], "testTargets": ["CoreTests"]}]}"#, "the map holds the unknown key \"entrys\"; its keys are entries, unaffectedPaths and xcTestCases"),
+        (#"{"entrys": [{"paths": ["data"], "testTargets": ["CoreTests"]}]}"#, "the map holds the unknown key \"entrys\"; its keys are alwaysRunTags, entries, neverSkipTags, unaffectedPaths and xcTestCases"),
         (#"{"unaffectedPaths": "*.md"}"#, "unaffectedPaths must be a list of strings"),
         (#"{"unaffectedPaths": ["/etc"]}"#, "the path \"/etc\" isn't relative to the package"),
         (#"{"unaffectedPaths": ["../../x"]}"#, "the path \"../../x\" leads out of /repo"),
@@ -97,6 +97,11 @@ import Testing
         (#"{"xcTestCases": [""]}"#, "xcTestCases: \"\" is no class name"),
         (#"{"xcTestCases": "BaseCase"}"#, "xcTestCases must be a list of strings"),
         (#"{"xcTestCases": [null]}"#, "xcTestCases must be a list of strings"),
+        (#"{"alwaysRunTags": "smoke"}"#, "alwaysRunTags must be a list of strings"),
+        (#"{"alwaysRunTags": [".smoke"]}"#, "alwaysRunTags: \".smoke\" is no tag name; write it as .tags(...) does, without the leading dot, as \"smoke\" for .tags(.smoke)"),
+        (#"{"neverSkipTags": ["Area..parsing"]}"#, "neverSkipTags: \"Area..parsing\" is no tag name"),
+        (#"{"neverSkipTags": [""]}"#, "neverSkipTags: \"\" is no tag name"),
+        (#"{"neverSkipTags": ["reads files"]}"#, "neverSkipTags: \"reads files\" is no tag name"),
         (#"{"entries": [{"paths": ["data"], "tests": "CoreTests.AddTests"}]}"#, "entry 1: tests must be a list of strings"),
         (#"{"entries": [{"paths": ["data"], "tests": ["CoreTests"]}]}"#, "tests: \"CoreTests\" is no test's name; name it as swift test list does, as CoreTests.OutputTests/hardCase()"),
         (#"{"entries": [{"paths": ["data"], "tests": [".AddTests"]}]}"#, "tests: \".AddTests\" is no test's name"),
@@ -209,6 +214,16 @@ import Testing
         #expect(alone.xcTestCases.patterns == ["BaseCase"])
         #expect(try self.map("{}") == .empty)
         #expect(TestMap.empty.xcTestCases == .none)
+    }
+
+    /// `alwaysRunTags` and `neverSkipTags` name tags as `.tags(...)` writes
+    /// them, without the leading dot (row 38).
+    @Test func aMapReadsTheTagsThatAlwaysRunAndThatAreNeverSkipped() throws {
+        let map = try self.map(#"{"alwaysRunTags": ["smoke", "Area.parsing"], "neverSkipTags": ["readsFiles"]}"#)
+        #expect(map.alwaysRunTags == ["smoke", "Area.parsing"])
+        #expect(map.neverSkipTags == ["readsFiles"])
+        #expect(TestMap.empty.alwaysRunTags.isEmpty)
+        #expect(TestMap.empty.neverSkipTags.isEmpty)
     }
 
     /// The map's objects have string keys only.

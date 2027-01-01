@@ -72,6 +72,27 @@ import Testing
         #expect(check.text.hasSuffix("\nCheck failed: 1 xcTestCases name that matches nothing."))
     }
 
+    /// A tag of the map's `alwaysRunTags` or `neverSkipTags` that marks no
+    /// suite or test is a problem, listed in its section (row 38).
+    @Test func aTagThatMarksNothingFailsTheCheck() throws {
+        let file = "\(LocalPackagesTests.a)/Tests/ACoreTests/ACoreTests.swift"
+        let files = LocalPackagesTests.files.merging([file: "import Testing\nimport ACore\n@Test(.tags(.smoke)) func a() {}\n"]) { _, new in
+            new
+        }
+        let map = TestMap(entries: [], alwaysRunTags: ["smoke", "smok"], neverSkipTags: ["readsFiles"])
+        let selector = Selector(project: LocalPackagesTests.project, options: .init(testMap: map)) { path in
+            files[path].map(TokenScanner.scan)
+        }
+        let check = selector.check(source: "swift package describe")
+        #expect(check.unusedTags == ["smok", "readsFiles"])
+        #expect(check.problems == 2)
+        #expect(check.text.contains("\nTags in alwaysRunTags and neverSkipTags of .affected-tests.json that mark no suite or test: 2\n  \"smok\"\n  \"readsFiles\"\n"))
+        #expect(check.text.hasSuffix("\nCheck failed: 2 tags that mark nothing."))
+        #expect(try check.json().contains(#""unusedTags" : ["#))
+        let one = Check(source: "x", units: [], ambiguities: [], unmatchedPaths: [], unusedXCTestCases: [], unusedTags: ["smok"], hiddenInputs: [])
+        #expect(one.text.hasSuffix("\nCheck failed: 1 tag that marks nothing."))
+    }
+
     /// A test file with hidden inputs is listed, and is no problem.
     @Test func hiddenInputsAreListedAndDontFailTheCheck() {
         let file = "\(LocalPackagesTests.a)/Tests/ACoreTests/ACoreTests.swift"
@@ -106,6 +127,7 @@ import Testing
             "Names in xcTestCases of .affected-tests.json that match no class or extension: 2",
             "  \"Missing*\"",
             "  \"UI?\"",
+            "Tags in alwaysRunTags and neverSkipTags of .affected-tests.json that mark no suite or test: none",
             "Test files with hidden inputs (#filePath or #file, themselves or through another file), which no entry of .affected-tests.json names: 2",
             "  Tests/ACoreTests/Golden.swift: #filePath, #file",
             "  Tests/ACoreTests/Uses.swift: #filePath, through Tests/Support/Files.swift, Tests/Support/More.swift",
@@ -141,6 +163,8 @@ import Testing
         let passed = try passing.json()
         #expect(passed.contains(#""passed" : true"#))
         #expect(!passed.contains("unmatchedPaths"))
+        #expect(!passed.contains("unusedTags"))
+        #expect(passing.text.contains("\nTags in alwaysRunTags and neverSkipTags of .affected-tests.json that mark no suite or test: none\n"))
     }
 
     /// A selector on the local packages' project, reading its files.

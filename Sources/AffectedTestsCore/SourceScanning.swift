@@ -73,7 +73,8 @@ extension SourceScanning {
             pathMacros: declarations.pathMacros,
             declarations: declarations.declarations,
             typeHeaders: declarations.typeHeaders,
-            tests: declarations.tests
+            tests: declarations.tests,
+            tags: declarations.tags
         )
     }
 
@@ -108,7 +109,8 @@ public struct TestDeclarations: Equatable, Sendable {
         pathMacros: [String] = [],
         declarations: [NamedDeclaration] = [],
         typeHeaders: [TypeHeader] = [],
-        tests: [String] = []
+        tests: [String] = [],
+        tags: [String: [String]] = [:]
     ) {
         self.topLevelTypes = topLevelTypes
         self.freeTestFunctions = freeTestFunctions
@@ -120,6 +122,7 @@ public struct TestDeclarations: Equatable, Sendable {
         self.declarations = declarations
         self.typeHeaders = typeHeaders
         self.tests = tests
+        self.tags = tags
     }
 
     /// Names of top-level types declared or extended in the file
@@ -173,6 +176,13 @@ public struct TestDeclarations: Equatable, Sendable {
     /// test in an extension is in the suite it extends. The suites are the
     /// paths before the tests' last names.
     public let tests: [String]
+    /// The Swift Testing tags of each suite and test that `.tags(...)` in
+    /// its `@Suite` or `@Test` gives any, by its name as `tests` names it,
+    /// a suite by its path, `OutputTests/Inner` (row 38): a tag as
+    /// `.tags(...)` writes it, without the leading dot, `smoke` for
+    /// `.smoke` and for `Tag.smoke`. A suite's tags apply to every suite and
+    /// test in it too, which this leaves to the reader.
+    public let tags: [String: [String]]
 }
 
 
@@ -273,7 +283,8 @@ public struct SourceFacts: Equatable, Sendable {
         pathMacros: [String] = [],
         declarations: [NamedDeclaration] = [],
         typeHeaders: [TypeHeader] = [],
-        tests: [String] = []
+        tests: [String] = [],
+        tags: [String: [String]] = [:]
     ) {
         self.imports = imports
         self.topLevelTypes = topLevelTypes
@@ -286,6 +297,7 @@ public struct SourceFacts: Equatable, Sendable {
         self.declarations = declarations
         self.typeHeaders = typeHeaders
         self.tests = tests
+        self.tags = tags
     }
 
     /// Modules named in `import` statements (including `@testable import`).
@@ -316,6 +328,8 @@ public struct SourceFacts: Equatable, Sendable {
     public let typeHeaders: [TypeHeader]
     /// The tests the file declares, as `TestDeclarations.tests` says.
     public let tests: [String]
+    /// The tags of its suites and tests, as `TestDeclarations.tags` says.
+    public let tags: [String: [String]]
 
     /// True when a change to the file may change tests in other files of its
     /// target: it declares no tests, or it declares helpers beside them.

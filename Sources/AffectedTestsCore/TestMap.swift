@@ -23,7 +23,11 @@ import Foundation
 /// `"xcTestCases": ["BaseTestCase", "*Tests"]`. `unaffectedPaths` names
 /// files that no target owns and that affect no tests, such as a README,
 /// in paths as an entry writes them (row 76): `"unaffectedPaths":
-/// ["*.md", ".github"]`.
+/// ["*.md", ".github"]`. `alwaysRunTags` and `neverSkipTags` name Swift
+/// Testing tags, as `.tags(...)` writes them without the leading dot (row
+/// 38): `"alwaysRunTags": ["smoke"]`. The tests an always-run tag marks
+/// join every selection that runs something; those a never-skip tag marks
+/// also run when nothing else is selected.
 public struct TestMap: Equatable, Sendable {
     /// One entry of the map: the paths it covers, and the tests a change to
     /// one of them selects.
@@ -81,10 +85,18 @@ public struct TestMap: Equatable, Sendable {
         public let name: String?
     }
 
-    public init(entries: [Entry], xcTestCases: XCTestCases = .none, unaffectedPaths: [PathPattern] = []) {
+    public init(
+        entries: [Entry],
+        xcTestCases: XCTestCases = .none,
+        unaffectedPaths: [PathPattern] = [],
+        alwaysRunTags: [String] = [],
+        neverSkipTags: [String] = []
+    ) {
         self.entries = entries
         self.xcTestCases = xcTestCases
         self.unaffectedPaths = unaffectedPaths
+        self.alwaysRunTags = alwaysRunTags
+        self.neverSkipTags = neverSkipTags
     }
 
     /// The map in `json`, its paths relative to `unit`'s folder.
@@ -93,8 +105,9 @@ public struct TestMap: Equatable, Sendable {
     /// - Throws: `TestMapError` when the JSON isn't a map, holds a value of
     ///   the wrong type or a key the
     ///   map doesn't know, a path leads out of `boundary`, a test pattern
-    ///   matches no test target or test file, or a name in `xcTestCases`
-    ///   is no class name.
+    ///   matches no test target or test file, a name in `xcTestCases` is no
+    ///   class name, or one in `alwaysRunTags` or `neverSkipTags` no tag
+    ///   name.
     public init(json: Data, unit: Project.Unit, boundary: String) throws {
         let file: File
         do {
@@ -114,10 +127,12 @@ public struct TestMap: Equatable, Sendable {
         self.unaffectedPaths = try (file.unaffectedPaths ?? []).map { path in
             try PathPattern(path, root: context.unit.directory, boundary: context.boundary)
         }
+        self.alwaysRunTags = try Self.tags(file.alwaysRunTags ?? [], key: File.CodingKeys.alwaysRunTags.rawValue)
+        self.neverSkipTags = try Self.tags(file.neverSkipTags ?? [], key: File.CodingKeys.neverSkipTags.rawValue)
     }
 
     /// The keys the map's file knows, at its top level and in an entry.
-    static let keys = ["entries", "unaffectedPaths", "xcTestCases"]
+    static let keys = ["alwaysRunTags", "entries", "neverSkipTags", "unaffectedPaths", "xcTestCases"]
     static let entryKeys = ["paths", "testTargets", "testFiles", "tests"]
 
     /// Throws at the first of `found` that `known` doesn't list: a misspelt
@@ -187,6 +202,25 @@ public struct TestMap: Equatable, Sendable {
     /// `names` as a sentence lists them: `a, b and c`.
     static func listed(_ names: [String]) -> String {
         names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    }
+
+    /// `names`, the tags that `key` names, when each is a tag's name.
+    /// - Throws: `TestMapError` for the first that isn't one.
+    static func tags(_ names: [String], key: String) throws -> [String] {
+        for name in names where !Self.isTagName(name) {
+            throw TestMapError("\(key): \"\(name)\" is no tag name; write it as .tags(...) does, without the leading dot, as \"smoke\" for .tags(.smoke)")
+        }
+        return names
+    }
+
+    /// True for a tag's name as `.tags(...)` writes it without the leading
+    /// dot: names of letters, digits and `_`, joined by dots, as `smoke` or
+    /// `Area.parsing` for a tag declared in a type nested in `Tag`.
+    static func isTagName(_ name: String) -> Bool {
+        let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.allSatisfy { part in
+            !part.isEmpty && part.unicodeScalars.allSatisfy(TokenRules.isNameScalar)
+        }
     }
 
     /// True for a pattern of a class's name: letters, digits, `_`, `*` and
@@ -267,6 +301,12 @@ public struct TestMap: Equatable, Sendable {
     /// The paths of files that no target owns and that affect no tests: a
     /// change to one is left out, with no warning (row 76).
     public let unaffectedPaths: [PathPattern]
+    /// The tags whose tests join every selection that runs something (row
+    /// 38).
+    public let alwaysRunTags: [String]
+    /// The tags whose tests run whatever the selection, also when nothing
+    /// else is selected (row 38).
+    public let neverSkipTags: [String]
 }
 
 
@@ -369,17 +409,23 @@ extension TestMap {
             self.entries = try container.decodeIfPresent([FileEntry].self, forKey: .entries)
             self.xcTestCases = try container.decodeIfPresent([String].self, forKey: .xcTestCases)
             self.unaffectedPaths = try container.decodeIfPresent([String].self, forKey: .unaffectedPaths)
+            self.alwaysRunTags = try container.decodeIfPresent([String].self, forKey: .alwaysRunTags)
+            self.neverSkipTags = try container.decodeIfPresent([String].self, forKey: .neverSkipTags)
         }
 
         enum CodingKeys: String, CodingKey {
             case entries
             case xcTestCases
             case unaffectedPaths
+            case alwaysRunTags
+            case neverSkipTags
         }
 
         let entries: [FileEntry]?
         let xcTestCases: [String]?
         let unaffectedPaths: [String]?
+        let alwaysRunTags: [String]?
+        let neverSkipTags: [String]?
     }
 
     /// Any key a JSON object holds, to tell the keys the map doesn't know.

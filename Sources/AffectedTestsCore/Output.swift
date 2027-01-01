@@ -127,7 +127,7 @@ extension Selection {
             Self.line("Affected through dependencies", listing: dependents),
         ]
         let targets = self.testTargets.flatMap(\.explanation)
-        let footer = [self.ignoredFilesLine, self.triviaOnlyFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine, self.hiddenInputsLine]
+        let footer = [self.ignoredFilesLine, self.triviaOnlyFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine, self.unusedTagsLine, self.hiddenInputsLine]
         let lines = header.compactMap { $0 } + targets + footer.compactMap { $0 }
         return lines.joined(separator: "\n")
     }
@@ -238,6 +238,17 @@ extension Selection {
             let quoted = names.map { "\"\($0)\"" }.joined(separator: ", ")
             let verb = names.count == 1 ? "matches" : "match"
             return "Warning: in .affected-tests.json's xcTestCases, \(quoted) \(verb) no class or extension in the test targets"
+        }
+    }
+
+    /// The warning that tags of the map's `alwaysRunTags` and
+    /// `neverSkipTags` mark nothing, or nil when every one marks a suite or a
+    /// test (row 38).
+    var unusedTagsLine: String? {
+        self.unusedTags.map { tags in
+            let quoted = tags.map { "\"\($0)\"" }.joined(separator: ", ")
+            let verb = tags.count == 1 ? "marks" : "mark"
+            return "Warning: in .affected-tests.json's alwaysRunTags and neverSkipTags, \(quoted) \(verb) no suite or test in the test targets"
         }
     }
 

@@ -38,7 +38,8 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             pathMacros: Self.pathMacros(in: Syntax(source)),
             declarations: declarations.compactMap(Self.namedDeclaration),
             typeHeaders: Self.typeHeaders(in: Syntax(source)),
-            tests: Self.removingRepeats(Self.testNames(in: Syntax(source), of: file))
+            tests: Self.removingRepeats(Self.testNames(in: Syntax(source), of: file)),
+            tags: Self.tags(in: Syntax(source))
         )
     }
 
@@ -366,18 +367,138 @@ public struct SyntaxScanner: SourceScanning, Sendable {
                 Self.testNames(in: child, of: file)
             }
         }
-        let swiftTesting = Self.isTest(function.attributes)
-        guard swiftTesting || Self.isXCTestMethod(function, in: file),
+        guard !Self.isTest(function.attributes) else {
+            return Self.swiftTestingName(of: function).map { [$0] } ?? []
+        }
+        guard Self.isXCTestMethod(function, in: file),
               let name = Self.testFunctionName(function.name),
               let path = Self.suitePath(of: Syntax(function))
         else {
             return []
         }
+        return [(path + [name]).joined(separator: "/")]
+    }
+
+    // MARK: Tags
+
+    /// The tags of the suites and tests the node holds, as
+    /// `TestDeclarations.tags` says (row 38). A name that two declarations
+    /// share, as a suite and its extension may, holds the tags of both.
+    static func tags(in node: Syntax) -> [String: [String]] {
+        let tagged = Self.taggedDeclarations(in: node)
+        return tagged.reduce(into: [String: [String]]()) { tags, declaration in
+            let known = tags[declaration.name] ?? []
+            tags[declaration.name] = known + declaration.tags.filter { !known.contains($0) }
+        }
+    }
+
+    /// The suites and tests the node holds that `.tags(...)` gives tags, in
+    /// source order, each by its name as `TestDeclarations.tests` names it.
+    static func taggedDeclarations(in node: Syntax) -> [(name: String, tags: [String])] {
+        let own = Self.taggedDeclaration(node).map { [$0] } ?? []
+        return own + node.children(viewMode: .sourceAccurate).flatMap { child in
+            Self.taggedDeclarations(in: child)
+        }
+    }
+
+    /// The node's name and tags, when it is a `@Test` function or a
+    /// `@Suite` type whose attribute gives it tags.
+    static func taggedDeclaration(_ node: Syntax) -> (name: String, tags: [String])? {
+        let named: (attributes: AttributeListSyntax, attribute: String, name: String?)? = switch node.as(DeclSyntax.self)?.as(DeclSyntaxEnum.self) {
+        case .functionDecl(let function)?:
+            (function.attributes, "Test", Self.swiftTestingName(of: function))
+        case .structDecl(let type)?:
+            (type.attributes, "Suite", Self.suiteName(of: node, named: type.name))
+        case .classDecl(let type)?:
+            (type.attributes, "Suite", Self.suiteName(of: node, named: type.name))
+        case .enumDecl(let type)?:
+            (type.attributes, "Suite", Self.suiteName(of: node, named: type.name))
+        case .actorDecl(let type)?:
+            (type.attributes, "Suite", Self.suiteName(of: node, named: type.name))
+        default:
+            nil
+        }
+        guard let named, let name = named.name else {
+            return nil
+        }
+        let tags = Self.tags(in: named.attributes, of: named.attribute)
+        return tags.isEmpty ? nil : (name, tags)
+    }
+
+    /// A `@Test` function's name as `TestDeclarations.tests` names it, or nil
+    /// when its path can't be named.
+    static func swiftTestingName(of function: FunctionDeclSyntax) -> String? {
+        guard let name = Self.testFunctionName(function.name), let path = Self.suitePath(of: Syntax(function)) else {
+            return nil
+        }
         let labels = function.signature.parameterClause.parameters.map { parameter in
             (Self.name(parameter.firstName) ?? parameter.firstName.text) + ":"
         }
-        let last = swiftTesting ? "\(name)(\(labels.joined()))" : name
-        return [(path + [last]).joined(separator: "/")]
+        return (path + ["\(name)(\(labels.joined()))"]).joined(separator: "/")
+    }
+
+    /// A type's path, as a suite's in `TestDeclarations.tests`, or nil when
+    /// it can't be named.
+    static func suiteName(of node: Syntax, named token: TokenSyntax) -> String? {
+        guard let name = Self.name(token), let path = Self.suitePath(of: node) else {
+            return nil
+        }
+        return (path + [name]).joined(separator: "/")
+    }
+
+    /// The tags that `.tags(...)` gives in the attributes named `attribute`,
+    /// `Test` or `Suite`, in order, without repeats.
+    static func tags(in attributes: AttributeListSyntax, of attribute: String) -> [String] {
+        let arguments = attributes.flatMap { element -> [LabeledExprSyntax] in
+            guard case .attribute(let found) = element,
+                  Self.attributeName(found) == attribute,
+                  let list = found.arguments?.as(LabeledExprListSyntax.self)
+            else {
+                return []
+            }
+            return Array(list)
+        }
+        let tags = arguments.flatMap { argument -> [String] in
+            guard let call = argument.expression.as(FunctionCallExprSyntax.self),
+                  let callee = call.calledExpression.as(MemberAccessExprSyntax.self),
+                  callee.base == nil,
+                  callee.declName.baseName.text == "tags"
+            else {
+                return []
+            }
+            return call.arguments.compactMap { tag in
+                Self.tagName(tag.expression)
+            }
+        }
+        return Self.removingRepeats(tags)
+    }
+
+    /// A tag's name as `.tags(...)` writes it, without the leading dot:
+    /// `smoke` for `.smoke` and for `Tag.smoke`, `Area.parsing` for
+    /// `Tag.Area.parsing`; nil for an expression that is no such path, as a
+    /// variable or a call.
+    static func tagName(_ expression: ExprSyntax) -> String? {
+        guard let member = expression.as(MemberAccessExprSyntax.self),
+              let path = Self.tagPath(member),
+              path.allSatisfy(TestName.isPlain)
+        else {
+            return nil
+        }
+        return path.joined(separator: ".")
+    }
+
+    /// The names of a member access after its leading dot, or after the
+    /// `Tag` it starts with: `["smoke"]` for `.smoke` and `Tag.smoke`; nil
+    /// for one that starts with anything else.
+    static func tagPath(_ member: MemberAccessExprSyntax) -> [String]? {
+        let name = member.declName.baseName.text
+        guard let base = member.base else {
+            return [name]
+        }
+        if let reference = base.as(DeclReferenceExprSyntax.self) {
+            return reference.baseName.text == "Tag" ? [name] : nil
+        }
+        return base.as(MemberAccessExprSyntax.self).flatMap(Self.tagPath).map { $0 + [name] }
     }
 
     /// The names of the types around the node, outermost first, with an
