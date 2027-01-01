@@ -111,10 +111,11 @@ public struct TokenScanner: SourceScanning, Sendable {
             case _ where depth == 0 && TokenRules.typeKeywords.contains(token) && !TokenRules.typeKeywords.contains(next):
                 // A top-level type or extension.
                 // - `class func` and `class var` can't occur at depth 0.
-                Self.appendNew(next, to: &topLevelTypes)
-                currentType = next
+                let name = Self.spelledName(next)
+                Self.appendNew(name, to: &topLevelTypes)
+                currentType = name
                 currentKeyword = token
-                currentIsTestCase = file.isTestCase(token, next)
+                currentIsTestCase = file.isTestCase(token, name)
                 // A test case declares tests, with or without methods yet.
                 declaresTests = declaresTests || (token == "class" && currentIsTestCase)
                 pendingTestAttribute = false
@@ -221,11 +222,23 @@ public struct TokenScanner: SourceScanning, Sendable {
         return (path + [spelled]).joined(separator: "/")
     }
 
-    /// The name token of a test function as a test's ID spells it (row 34):
-    /// a token without backticks is spelled as `TestName.spelledAsMember(_:)`
-    /// spells it, so `` func `init`() `` is `` `init` ``.
+    /// The name token of a test function as a test's ID spells it (row 34),
+    /// as `TestName.spelledAsMember(_:)` spells the name without backticks:
+    /// `` func `init`() `` is `` `init` ``, `` func `class`() `` is `class`.
     static func testFunctionName(_ token: String) -> String {
-        token.hasPrefix("`") ? token : TestName.spelledAsMember(token)
+        TestName.spelledAsMember(Self.unquoted(token))
+    }
+
+    /// A name token as the facts spell it, as `TestName.spelled(_:)` spells
+    /// the name without backticks: `` `class` `` is `class`, and
+    /// `` `Output checks` `` stays as it is (row 95).
+    static func spelledName(_ token: String) -> String {
+        Self.isRawIdentifier(token) ? TestName.spelled(Self.unquoted(token)) : token
+    }
+
+    /// A token without the backticks of a raw identifier.
+    static func unquoted(_ token: String) -> String {
+        Self.isRawIdentifier(token) ? String(token.dropFirst().dropLast()) : token
     }
 
     /// The scope of the type or extension that the keyword at `index`
@@ -237,10 +250,10 @@ public struct TokenScanner: SourceScanning, Sendable {
         guard Self.isName(name) else {
             return nil
         }
-        var path = [name]
+        var path = [Self.spelledName(name)]
         var next = index + 2
         while keyword == "extension", Self.token(at: next, in: tokens) == ".", Self.isName(Self.token(at: next + 1, in: tokens)) {
-            path.append(tokens[next + 1])
+            path.append(Self.spelledName(tokens[next + 1]))
             next += 2
         }
         return .type(keyword: keyword, path: path)
@@ -284,7 +297,7 @@ public struct TokenScanner: SourceScanning, Sendable {
                 break
             }
             if expectsLabel, depth == 0, Self.isName(token) || token == "_" {
-                labels.append(token)
+                labels.append(Self.spelledName(token))
             }
             expectsLabel = false
         }
@@ -361,11 +374,16 @@ public struct TokenScanner: SourceScanning, Sendable {
             return nil
         }
         return NamedDeclaration(
-            names: names,
+            names: names.map(Self.spelledName),
             pathMacros: Self.pathMacros(inTokens: tokens),
-            uses: Set(tokens.filter(Self.isIdentifier)),
-            extended: Self.token(at: 0, in: tokens) == "extension" ? Self.typeName(startingAt: 1, in: tokens) : nil,
-            unnamedUses: unnamedUses
+            uses: Set(tokens.filter(Self.isIdentifier).map(Self.spelledName)),
+            extended: Self.token(at: 0, in: tokens) == "extension" ? Self.typeName(startingAt: 1, in: tokens).map(Self.spelledName) : nil,
+            unnamedUses: unnamedUses.map { use in
+                guard case .override(let name) = use else {
+                    return use
+                }
+                return .override(Self.spelledName(name))
+            }
         )
     }
 
@@ -570,7 +588,7 @@ public struct TokenScanner: SourceScanning, Sendable {
             let name = Self.typeName(startingAt: index + 1, in: tokens)
             let clause = Self.inheritanceClause(after: Self.endOfType(startingAt: index + 1, in: tokens), in: tokens)
             return name.map { name in
-                TypeHeader(kind: .extension, name: name, inherits: clause)
+                TypeHeader(kind: .extension, name: Self.spelledName(name), inherits: clause.map(Self.spelledName))
             }
         }
         guard Self.isIdentifier(next), !TokenRules.typeHeaderStops.contains(next) else {
@@ -578,7 +596,7 @@ public struct TokenScanner: SourceScanning, Sendable {
         }
         let generic = Self.token(at: index + 2, in: tokens) == "<" ? Self.closing(index + 2, in: tokens) : nil
         let clause = Self.inheritanceClause(after: (generic ?? index + 1) + 1, in: tokens)
-        return TypeHeader(kind: keyword == "class" ? .class : .type, name: next, inherits: clause)
+        return TypeHeader(kind: keyword == "class" ? .class : .type, name: Self.spelledName(next), inherits: clause.map(Self.spelledName))
     }
 
     /// The index just past the type named at `index`, as in an extension's
@@ -912,9 +930,11 @@ public struct TokenScanner: SourceScanning, Sendable {
 
     /// Splits code into identifiers/keywords and single-character punctuation.
     /// A backticked identifier is one token, spelled as
-    /// `TestName.spelled(_:)` spells it: `` `default` `` is `default`, and
-    /// `` `adds two numbers` `` keeps its backticks (row 34). One that no
-    /// backtick closes on its line is read as if it had none.
+    /// `TestName.spelled(_:)` spells it: `` `café` `` is `café`, and
+    /// `` `adds two numbers` `` keeps its backticks (row 34), as does a word
+    /// the scanner reads as a keyword, as `` `class` `` (row 95), which
+    /// `spelledName(_:)` spells for the facts. One that no backtick closes on
+    /// its line is read as if it had none.
     static func tokenize(_ code: String) -> [String] {
         var tokens: [String] = []
         var current = ""
@@ -932,7 +952,7 @@ public struct TokenScanner: SourceScanning, Sendable {
             if let name = quoted {
                 switch scalar {
                 case "`":
-                    tokens.append(TestName.spelled(name))
+                    tokens.append(TokenRules.escapedKeywords.contains(name) ? "`\(name)`" : TestName.spelled(name))
                     quoted = nil
                 case "\n":
                     tokens += Self.tokenize(name)
@@ -1296,9 +1316,10 @@ extension TokenScanner {
                 guard token == "extension" || superclass != nil, next != "XCTestCase" else {
                     continue
                 }
-                declarations.append((token, next))
-                if let superclass, classes[next] == nil {
-                    classes[next] = superclass
+                let name = TokenScanner.spelledName(next)
+                declarations.append((token, name))
+                if let superclass, classes[name] == nil {
+                    classes[name] = TokenScanner.spelledName(superclass)
                 }
             }
             self.declarations = declarations

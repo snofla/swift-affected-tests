@@ -10,10 +10,14 @@ import Testing
     }
 
     /// A backticked name is one token, with its backticks where it needs
-    /// them, and one that no backtick closes on its line is read as if it
-    /// had none (row 34).
+    /// them (row 34) or where the scanner reads the word as a keyword (row
+    /// 95), and one that no backtick closes on its line is read as if it had
+    /// none.
     @Test func aBacktickedNameIsOneToken() {
-        #expect(TokenScanner.tokenize("x.`adds two`(`default`)") == ["x", ".", "`adds two`", "(", "default", ")"])
+        #expect(TokenScanner.tokenize("x.`adds two`(`default`, `café`)") == ["x", ".", "`adds two`", "(", "`default`", ",", "café", ")"])
+        #expect(TokenScanner.spelledName("`default`") == "default")
+        #expect(TokenScanner.spelledName("`adds two`") == "`adds two`")
+        #expect(TokenScanner.spelledName("café") == "café")
         #expect(TokenScanner.tokenize("a `b c\nd") == ["a", "b", "c", "d"])
         #expect(TokenScanner.tokenize("a `b c") == ["a", "b", "c"])
     }
