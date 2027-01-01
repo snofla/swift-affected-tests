@@ -1,0 +1,34 @@
+# A probe of row 34, on its probe branch only: what swift test lists, writes
+# to xUnit and matches with --filter for raw identifiers on macOS.
+name: Probe raw identifiers
+on:
+  push:
+    branches: [probe/todo-00034-raw-macos]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode
+        run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
+      - name: Swift Testing
+        working-directory: probe-raw
+        run: |
+          swift --version
+          swift build --build-tests
+          echo "== list"; swift test list
+          echo "== xunit"; swift test --skip-build --xunit-output x.xml > /dev/null 2>&1 || true
+          grep testcase x-swift-testing.xml || true
+          grep testcase x.xml || true
+          echo "== suite filter"; swift test --skip-build --filter '^CoreTests\.`Output checks`/' 2>&1 | grep -E '✔ Test "|Test run'
+          echo "== test filter"; swift test --skip-build --filter '^CoreTests\.`Output checks`/`hard case`\(\)(?:/|$)' 2>&1 | grep -E '✔ Test "|Test run'
+          echo "== free filter"; swift test --skip-build --filter '^CoreTests\.(?:`adds two numbers`)\(' 2>&1 | grep -E '✔ Test "|Test run'
+          echo "== no backticks"; swift test --skip-build --filter '^CoreTests\.(?:Output checks)/' 2>&1 | grep -E '✔ Test "|Test run'
+      - name: XCTest
+        working-directory: probe-raw-xctest
+        run: |
+          swift build --build-tests 2>&1 | tail -20 || true
+          echo "== list"; swift test list 2>&1 || true
+          echo "== run"; swift test --skip-build 2>&1 | grep -E "Test Case .*(passed|failed)" || true
