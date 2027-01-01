@@ -283,6 +283,35 @@ affected-tests --help map` describes every key, and
 says how each takes part in the selection. This repository's own
 [`.affected-tests.json`](.affected-tests.json) is another example.
 
+Tests that should run whatever the change selects are marked with Swift
+Testing tags, which the map names. Those of an `alwaysRunTags` tag join every
+selection that runs something, such as smoke tests; those of a `neverSkipTags`
+tag run also when nothing else is selected, such as tests that read files the
+tool can't see:
+
+```swift
+extension Tag {
+    @Tag static var smoke: Self
+    @Tag static var readsFiles: Self
+}
+
+@Suite(.tags(.smoke)) struct StartupTests {
+    @Test func launches() {}
+}
+
+@Test(.tags(.readsFiles)) func matchesTheFixtures() {}
+```
+
+```json
+{
+  "alwaysRunTags": ["smoke"],
+  "neverSkipTags": ["readsFiles"]
+}
+```
+
+A suite's tags take in every suite and test in it. `--explain` gives the tag as
+the reason, and `--check` fails on a tag that marks nothing.
+
 ## When the selection looks wrong
 
 **Nothing is selected, although you changed something.** Run with `--explain`. A
@@ -298,8 +327,8 @@ target. `swift package affected-tests --help cases` lists the cases,
 and how to narrow each, as [Documentation/cases.md](Documentation/cases.md)
 does. `swift package affected-tests --check` lists, whatever changed, what
 makes a selection run more or miss tests: each dependency the tool can't tell
-for sure, with the test targets it runs whole, and each path or `xcTestCases`
-name of the map that matches nothing.
+for sure, with the test targets it runs whole, and each path, `xcTestCases`
+name or tag of the map that matches nothing.
 
 **A test failed that wasn't selected.** Most often the test reads a file that no
 target holds, or runs a program of your package, and no import shows that. Map

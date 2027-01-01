@@ -198,9 +198,23 @@ Tests/KitTests/OutputTests.swift: ../golden/cases/hard.stdout changed, which .af
 ```
 
 The map also names XCTest test cases that a file doesn't show, in
-`"xcTestCases": ["BaseTestCase"]`. `affected-tests --help map` describes the
-whole file, `xcTestCases` included, and [Documentation/map.md](map.md) holds the
-same text.
+`"xcTestCases": ["BaseTestCase"]`, and Swift Testing tags whose tests run
+whatever the change selects (row 38):
+
+- **`alwaysRunTags`:** the suites and tests a tag of it marks join every
+  selection that runs something, in each test target, as the map's `tests`
+  names them. A change that selects nothing still runs nothing.
+- **`neverSkipTags`:** those a tag of it marks run also when nothing else is
+  selected, for tests that depend on what the tool can't see.
+- A tag marks the `@Test` or the `@Suite` whose `.tags(...)` names it, as
+  `.smoke` or `Tag.smoke`, and a suite's tags take in everything in it, so a
+  tagged suite runs whole and its tests aren't named again; nor is a test the
+  selection already runs. Both scanners read the tags, from every test file on
+  each run when the map names a tag that applies. When every test runs, the
+  tags add nothing.
+
+`affected-tests --help map` describes the whole file, `xcTestCases` and the
+tags included, and [Documentation/map.md](map.md) holds the same text.
 ## Known limits
 
 - **Granularity is per file**, not per test: a selected file runs all its

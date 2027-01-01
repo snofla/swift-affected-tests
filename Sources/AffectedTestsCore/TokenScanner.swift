@@ -136,7 +136,8 @@ public struct TokenScanner: SourceScanning, Sendable {
             pathMacros: Self.pathMacros(inTokens: tokens),
             declarations: Self.namedDeclarations(inTokens: tokens),
             typeHeaders: Self.typeHeaders(inTokens: tokens),
-            tests: Self.testNames(inTokens: tokens, file: file)
+            tests: Self.testNames(inTokens: tokens, file: file),
+            tags: Self.tags(inTokens: tokens, file: file)
         )
     }
 
@@ -189,6 +190,119 @@ public struct TokenScanner: SourceScanning, Sendable {
             index += 1
         }
         return names
+    }
+
+    /// The tags of the suites and tests that tokens declare, as
+    /// `TestDeclarations.tags` says (row 38): what `.tags(...)` gives in a
+    /// `@Test(...)` before a function that `testNames(inTokens:file:)`
+    /// names, or in a `@Suite(...)` before a type in the bodies of types
+    /// only.
+    static func tags(inTokens tokens: [String], file: XCTestFile) -> [String: [String]] {
+        var tags: [String: [String]] = [:]
+        var scopes: [Scope] = []
+        var pendingType: Scope? = nil
+        var pendingTags: [String] = []
+        func record(_ name: String?) {
+            guard let name, !pendingTags.isEmpty else {
+                return
+            }
+            let known = tags[name] ?? []
+            tags[name] = known + pendingTags.filter { !known.contains($0) }
+        }
+        var index = tokens.startIndex
+        while index < tokens.endIndex {
+            let token = tokens[index]
+            let previous = Self.token(at: index - 1, in: tokens)
+            switch token {
+            case "{":
+                if let type = pendingType {
+                    record(Self.suiteName(of: scopes + [type]))
+                }
+                scopes.append(pendingType ?? .other)
+                pendingType = nil
+                pendingTags = []
+            case "}":
+                scopes = scopes.dropLast()
+                pendingTags = []
+            case "@" where ["Test", "Suite"].contains(Self.attributeName(at: index, in: tokens)):
+                // An attribute that doesn't close, in code that doesn't
+                // compile, holds what is left of the file.
+                let close = Self.closingIndex(ofParenthesisAt: index + 2, in: tokens)
+                if Self.token(at: index + 2, in: tokens) == "(" {
+                    pendingTags += Self.tags(inTokens: tokens[(index + 3)..<(close ?? tokens.endIndex)])
+                }
+                index = close ?? index
+            case "func":
+                if !pendingTags.isEmpty {
+                    record(Self.testName(ofFunctionAt: index, in: tokens, scopes: scopes, marked: true, file: file))
+                }
+                pendingTags = []
+            case _ where previous != "." && TokenRules.typeKeywords.contains(token):
+                pendingType = Self.typeScope(declaredAt: index, in: tokens) ?? pendingType
+            default:
+                break
+            }
+            index += 1
+        }
+        return tags
+    }
+
+    /// The path of the innermost of `scopes`, a suite's name as
+    /// `TestDeclarations.tests` names it, or nil when one of them is no
+    /// type's.
+    static func suiteName(of scopes: [Scope]) -> String? {
+        let paths = scopes.map { scope -> [String]? in
+            guard case .type(_, let path) = scope else {
+                return nil
+            }
+            return path
+        }
+        guard !paths.contains(where: { $0 == nil }) else {
+            return nil
+        }
+        return paths.compactMap { $0 }.flatMap { $0 }.joined(separator: "/")
+    }
+
+    /// The tags that `.tags(...)` gives among an attribute's arguments, in
+    /// order, without repeats: each argument that is a path of names, as
+    /// `TestDeclarations.tags` spells it.
+    static func tags(inTokens slice: ArraySlice<String>) -> [String] {
+        let arguments = Array(slice)
+        var tags: [String] = []
+        var index = 0
+        while index + 2 < arguments.count {
+            let opensArgument = index == 0 || arguments[index - 1] == ","
+            guard opensArgument, arguments[index] == ".", arguments[index + 1] == "tags", arguments[index + 2] == "(" else {
+                index += 1
+                continue
+            }
+            let close = Self.closingIndex(ofParenthesisAt: index + 2, in: arguments) ?? arguments.count
+            for argument in arguments[(index + 3)..<close].split(separator: ",", omittingEmptySubsequences: false) {
+                if let tag = Self.tagName(Array(argument)), !tags.contains(tag) {
+                    tags.append(tag)
+                }
+            }
+            index = close
+        }
+        return tags
+    }
+
+    /// A tag's name, as `TestDeclarations.tags` spells it, from the tokens of
+    /// one argument of `.tags(...)`: `smoke` for `.smoke` and `Tag.smoke`,
+    /// `Area.parsing` for `Tag.Area.parsing`; nil for any other argument,
+    /// as a variable or a call.
+    static func tagName(_ tokens: [String]) -> String? {
+        guard tokens.first == "." || tokens.first == "Tag" else {
+            return nil
+        }
+        let dotted = tokens.first == "." ? tokens : ["."] + tokens
+        let names = stride(from: 1, to: dotted.count, by: 2).map { dotted[$0] }
+        let dots = stride(from: 0, to: dotted.count, by: 2).map { dotted[$0] }
+        guard dotted.count % 2 == 0, dots.allSatisfy({ $0 == "." }), names.allSatisfy(TestName.isPlain) else {
+            return nil
+        }
+        let path = names.first == "Tag" && tokens.first != "." ? Array(names.dropFirst()) : names
+        return path.isEmpty ? nil : path.joined(separator: ".")
     }
 
     /// The name of the test that the `func` at `index` declares, in

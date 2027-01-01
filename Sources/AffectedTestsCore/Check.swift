@@ -57,6 +57,7 @@ public struct Check: Codable, Equatable, Sendable {
         ambiguities: [Ambiguity],
         unmatchedPaths: [String]?,
         unusedXCTestCases: [String],
+        unusedTags: [String]? = nil,
         hiddenInputs: [Selection.HiddenInput]
     ) {
         self.source = source
@@ -64,6 +65,7 @@ public struct Check: Codable, Equatable, Sendable {
         self.ambiguities = ambiguities
         self.unmatchedPaths = unmatchedPaths
         self.unusedXCTestCases = unusedXCTestCases
+        self.unusedTags = unusedTags
         self.hiddenInputs = hiddenInputs
     }
 
@@ -75,6 +77,7 @@ public struct Check: Codable, Equatable, Sendable {
             ambiguities: self.ambiguities,
             unmatchedPaths: unmatchedPaths,
             unusedXCTestCases: self.unusedXCTestCases,
+            unusedTags: self.unusedTags,
             hiddenInputs: self.hiddenInputs
         )
     }
@@ -90,14 +93,19 @@ public struct Check: Codable, Equatable, Sendable {
     /// The names in the map's `xcTestCases` that match no class, superclass
     /// or extension of the test targets, as row 71 finds them.
     public let unusedXCTestCases: [String]
+    /// The tags in the map's `alwaysRunTags` and `neverSkipTags` that mark
+    /// no suite or test, as row 38 finds them; nil when there are none, and
+    /// left out of the JSON then.
+    public let unusedTags: [String]?
     /// The test files that use `#filePath` or `#file` and that no entry of
     /// the map names, as row 83 finds them.
     public let hiddenInputs: [Selection.HiddenInput]
 
     /// How many problems the check found: each ambiguity, each path that
-    /// matches no file, and each name of `xcTestCases` that matches nothing.
+    /// matches no file, each name of `xcTestCases` that matches nothing, and
+    /// each tag that marks nothing.
     public var problems: Int {
-        self.ambiguities.count + (self.unmatchedPaths?.count ?? 0) + self.unusedXCTestCases.count
+        self.ambiguities.count + (self.unmatchedPaths?.count ?? 0) + self.unusedXCTestCases.count + (self.unusedTags?.count ?? 0)
     }
 
     /// True when the check found no problem.
@@ -129,7 +137,7 @@ extension Check {
     public var text: String {
         let sections = [
             self.unitsSection, self.ambiguitiesSection, self.unmatchedPathsSection, self.unusedXCTestCasesSection,
-            self.hiddenInputsSection,
+            self.unusedTagsSection, self.hiddenInputsSection,
         ]
         return (sections.flatMap { $0 } + [self.summary]).joined(separator: "\n")
     }
@@ -186,6 +194,17 @@ extension Check {
         }
     }
 
+    /// The tags of the map that mark no suite or test (row 38).
+    var unusedTagsSection: [String] {
+        let label = "Tags in alwaysRunTags and neverSkipTags of .affected-tests.json that mark no suite or test"
+        guard let tags = self.unusedTags else {
+            return ["\(label): none"]
+        }
+        return ["\(label): \(tags.count)"] + tags.map { tag in
+            "  \"\(tag)\""
+        }
+    }
+
     /// The test files with hidden inputs, each with its macros and the
     /// files it reaches them through (row 91). Where there are none, it says
     /// what it looked for, which a path relative to the package's folder
@@ -209,7 +228,8 @@ extension Check {
         let ambiguities = Self.counted(self.ambiguities.count, "ambiguous dependency", "ambiguous dependencies")
         let paths = Self.counted(self.unmatchedPaths?.count ?? 0, "path that matches no file", "paths that match no file")
         let names = Self.counted(self.unusedXCTestCases.count, "xcTestCases name that matches nothing", "xcTestCases names that match nothing")
-        let found = [ambiguities, paths, names].compactMap { $0 }.joined(separator: ", ")
+        let tags = Self.counted(self.unusedTags?.count ?? 0, "tag that marks nothing", "tags that mark nothing")
+        let found = [ambiguities, paths, names, tags].compactMap { $0 }.joined(separator: ", ")
         return "Check failed: \(found)."
     }
 }

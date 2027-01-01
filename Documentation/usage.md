@@ -137,6 +137,9 @@ In the JSON:
 - `unusedXCTestCases`, present only when there are any, lists the names in the
   map's `xcTestCases` that match no class, superclass or extension of the test
   targets.
+- `unusedTags`, present only when there are any, lists the tags in the map's
+  `alwaysRunTags` and `neverSkipTags` that mark no suite or test of the test
+  targets.
 - `unmatchedPaths`, present only when there are any, lists the map's paths that
   match no file git tracks and no changed file.
 - `hiddenInputs`, present only when there are any, lists the test files that use
@@ -248,17 +251,18 @@ whatever changed, with the test targets it runs whole.
   directly or not, and the test targets that run whole when a change reaches it,
   as [Warnings](#warnings) says;
 - the paths of [`.affected-tests.json`](map.md) that match no file git tracks,
-  which aren't checked outside git, and the names of its `xcTestCases` that
-  match no class, superclass or extension of the test targets;
+  which aren't checked outside git, the names of its `xcTestCases` that match
+  no class, superclass or extension of the test targets, and the tags of its
+  `alwaysRunTags` and `neverSkipTags` that mark no suite or test;
 - the test files that use `#filePath` or `#file`, themselves or through a
   helper of another file, and that no entry of the map names; where there are
   none, it says that a test that reads a file by a path relative to the
   package's folder isn't seen.
 
-It exits with **4** when it finds an ambiguous dependency, or a path or a name
-of the map that matches nothing, and with 0 otherwise; the hidden inputs are
-listed, and fail nothing. A CI step fails on the pull request that brings one,
-rather than every run after it taking longer. On the sample of
+It exits with **4** when it finds an ambiguous dependency, or a path, a name or
+a tag of the map that matches nothing, and with 0 otherwise; the hidden inputs
+are listed, and fail nothing. A CI step fails on the pull request that brings
+one, rather than every run after it taking longer. On the sample of
 [KNOWN-ISSUES.md](../KNOWN-ISSUES.md#a-product-name-in-two-local-packages), with
 a map whose path matches no file, and with the line of the tool's own package
 left out, which the sample depends on to run the plugin:
@@ -277,6 +281,7 @@ Ambiguous dependencies: 1
 Paths of .affected-tests.json that match no file: 1
   "Fixtures/**"
 Names in xcTestCases of .affected-tests.json that match no class or extension: none
+Tags in alwaysRunTags and neverSkipTags of .affected-tests.json that mark no suite or test: none
 Test files with hidden inputs (#filePath or #file, themselves or through another file), which no entry of .affected-tests.json names: 1
   Tests/ACoreTests/PlainTests.swift: #filePath
 Check failed: 1 ambiguous dependency, 1 path that matches no file.
@@ -285,7 +290,8 @@ Check failed: 1 ambiguous dependency, 1 path that matches no file.
 `--format json` gives the same as one object: `units`, `ambiguities`, each with
 its `target`, `candidates`, `reason`, `subgraph` and `testTargets`,
 `unmatchedPaths`, absent when they weren't checked, `unusedXCTestCases`,
-`hiddenInputs`, `source`, which names what read the project, and `passed`.
+`unusedTags`, present only when there are any, `hiddenInputs`, `source`, which
+names what read the project, and `passed`.
 
 `--check` takes `--package-path`, `--model`, `--scanner` and `--format json`. An
 option that only selecting uses, and `--format regex`, are an error (exit 1),

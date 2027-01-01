@@ -68,7 +68,7 @@ public struct Selector: Sendable {
         let changes = self.classify(files)
         let affected = self.reverseClosure(of: changes.sourceTargets)
         let testTargets = if changes.runAllReason == nil {
-            self.testTargetSelections(for: changes, affected: affected)
+            self.includingTagged(in: self.testTargetSelections(for: changes, affected: affected))
         } else {
             [Selection.TestTargetSelection]()
         }
@@ -241,6 +241,61 @@ public struct Selector: Sendable {
         return selected.sorted { $0.target < $1.target }
     }
 
+    /// `selections` with the suites and tests that the map's tags mark (row
+    /// 38): those of `neverSkipTags` always, and those of `alwaysRunTags`
+    /// when `selections` run something. Reads every Swift file of every test
+    /// target when the map names a tag that applies.
+    func includingTagged(in selections: [Selection.TestTargetSelection]) -> [Selection.TestTargetSelection] {
+        let map = self.options.testMap
+        let neverSkip = map.neverSkipTags.map { tag in
+            (tag: tag, key: TestMap.File.CodingKeys.neverSkipTags.rawValue)
+        }
+        let alwaysRun = selections.isEmpty ? [] : map.alwaysRunTags.map { tag in
+            (tag: tag, key: TestMap.File.CodingKeys.alwaysRunTags.rawValue)
+        }
+        let wanted = neverSkip + alwaysRun
+        guard !wanted.isEmpty else {
+            return selections
+        }
+        let testTargets = self.project.root.targets.filter { target in
+            target.kind == .test
+        }
+        let included = zip(testTargets, self.swiftFiles(of: testTargets)).compactMap { target, files in
+            let selected = selections.first { selection in
+                selection.target == target.name
+            } ?? Selection.TestTargetSelection(target: target)
+            let tagged = Self.tagged(in: files.map(\.facts), by: wanted).filter { test in
+                !selected.runs(test.name)
+            }
+            let selection = tagged.reduce(selected) { selection, test in
+                selection.including(test: test.name, reason: "tagged .\(test.tag), which \(test.key) in \(TestMap.fileName) names")
+            }
+            return selection.reported
+        }
+        return included.sorted { $0.target < $1.target }
+    }
+
+    /// The suites and tests of `facts` that a tag of `wanted` marks, each
+    /// with the first of `wanted` that does, sorted by name; one in a suite
+    /// that such a tag marks is left out, since the suite runs it.
+    static func tagged(
+        in facts: [SourceFacts],
+        by wanted: [(tag: String, key: String)]
+    ) -> [(name: String, tag: String, key: String)] {
+        let tags = facts.flatMap(\.tags)
+        let marked = tags.compactMap { name, tags -> (name: String, tag: String, key: String)? in
+            wanted.first { tags.contains($0.tag) }.map { (name, $0.tag, $0.key) }
+        }
+        let names = Set(marked.map(\.name))
+        let outermost = marked.filter { test in
+            let parts = TestName.components(of: test.name, separatedBy: "/")
+            return !(1..<max(parts.count, 1)).contains { count in
+                names.contains(parts.prefix(count).joined(separator: "/"))
+            }
+        }
+        return outermost.sorted { $0.name < $1.name }
+    }
+
     /// What to run in one test target: the tests the package's map gives a
     /// changed file, the tests in its changed files, and in its other files
     /// that import an affected module. Nil when nothing in it is affected.
@@ -319,6 +374,7 @@ public struct Selector: Sendable {
             testDeclarations: count,
             testTime: selection.testTime,
             unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 }),
+            unusedTags: self.unusedTags(in: facts.flatMap { $0 }),
             hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files)), helpers: self.helperFiles(of: testTargets))
         )
     }
@@ -573,6 +629,7 @@ public struct Selector: Sendable {
             testDeclarations: selection.testDeclarations,
             testTime: selection.testTime,
             unusedXCTestCases: selection.unusedXCTestCases,
+            unusedTags: selection.unusedTags,
             hiddenInputs: selection.hiddenInputs,
             unmatchedPaths: self.options.testMap.unmatchedPaths(among: files, relativeTo: base)
         )
@@ -619,6 +676,7 @@ public struct Selector: Sendable {
             ambiguities: ambiguities,
             unmatchedPaths: self.options.testMap.hasPaths ? nil : [],
             unusedXCTestCases: self.unusedXCTestCases(in: files.flatMap { $0 }.map(\.facts)) ?? [],
+            unusedTags: self.unusedTags(in: files.flatMap { $0 }.map(\.facts)),
             hiddenInputs: self.hiddenInputs(in: Array(zip(testTargets, files)), helpers: self.helperFiles(of: testTargets)) ?? []
         )
     }
@@ -642,6 +700,18 @@ public struct Selector: Sendable {
             !names.contains { name in
                 XCTestCases([pattern]).pattern(matching: name) != nil
             }
+        }
+        return unused.isEmpty ? nil : unused
+    }
+
+    /// The tags in the map's `alwaysRunTags` and `neverSkipTags` that mark
+    /// no suite or test that `facts` hold, in the map's order, or nil when
+    /// every one marks one (row 38).
+    func unusedTags(in facts: [SourceFacts]) -> [String]? {
+        let used = Set(facts.flatMap { $0.tags.values.flatMap { $0 } })
+        let named = self.options.testMap.alwaysRunTags + self.options.testMap.neverSkipTags
+        let unused = named.filter { tag in
+            !used.contains(tag)
         }
         return unused.isEmpty ? nil : unused
     }
@@ -1105,6 +1175,7 @@ public struct Selection: Codable, Equatable, Sendable {
         testDeclarations: TestDeclarationCount? = nil,
         testTime: TestTime? = nil,
         unusedXCTestCases: [String]? = nil,
+        unusedTags: [String]? = nil,
         hiddenInputs: [HiddenInput]? = nil,
         unmatchedPaths: [String]? = nil
     ) {
@@ -1117,6 +1188,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.testDeclarations = testDeclarations
         self.testTime = testTime
         self.unusedXCTestCases = unusedXCTestCases
+        self.unusedTags = unusedTags
         self.hiddenInputs = hiddenInputs
         self.unmatchedPaths = unmatchedPaths
     }
@@ -1146,6 +1218,10 @@ public struct Selection: Codable, Equatable, Sendable {
     /// or extension of the test targets; nil when every one does, or until
     /// `Selector.counting(_:)` looks (row 71).
     public let unusedXCTestCases: [String]?
+    /// The tags in the map's `alwaysRunTags` and `neverSkipTags` that mark
+    /// no suite or test of the test targets; nil when every one does, or
+    /// until `Selector.counting(_:)` looks (row 38).
+    public let unusedTags: [String]?
     /// The test files that use `#filePath` or `#file`, and that no entry of
     /// the map names; nil when there are none, or until
     /// `Selector.counting(_:)` looks (row 83).
@@ -1168,6 +1244,7 @@ public struct Selection: Codable, Equatable, Sendable {
             testDeclarations: self.testDeclarations,
             testTime: testTime,
             unusedXCTestCases: self.unusedXCTestCases,
+            unusedTags: self.unusedTags,
             hiddenInputs: self.hiddenInputs,
             unmatchedPaths: self.unmatchedPaths
         )
@@ -1403,6 +1480,21 @@ extension Selection.TestTargetSelection {
             tests: single.isEmpty ? nil : single,
             reasons: self.reasons + ["\(self.moduleName).\(name): \(reason)"]
         )
+    }
+
+    /// True when the selection runs the suite or the test `name`, as
+    /// `TestDeclarations.tests` names it: the whole target, its top-level
+    /// suite, the free test, or it or a suite around it among the tests.
+    func runs(_ name: String) -> Bool {
+        let parts = TestName.components(of: name, separatedBy: "/")
+        let paths = (1...parts.count).map { count in
+            parts.prefix(count).joined(separator: "/")
+        }
+        let free = parts.count == 1 && name.hasSuffix(")")
+        return self.all
+            || (!free && self.types.contains(parts[0]))
+            || (free && self.functions.contains(TestName.baseName(of: name)))
+            || paths.contains { (self.tests ?? []).contains($0) }
     }
 
     /// This selection with the suites and free tests a file declares, for
