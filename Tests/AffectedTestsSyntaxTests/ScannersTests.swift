@@ -20,6 +20,25 @@ import Testing
         #expect(facts.imports == ["Testing", "Core", "Feature", "Networking", "Models", "Dispatch"])
     }
 
+    /// A type whose name is an escaped keyword is a type of that name, with
+    /// its members and what it inherits (row 95).
+    @Test(arguments: Scanner.allCases)
+    func findsATypeNamedByAnEscapedKeyword(scanner: Scanner) {
+        let facts = scanner.scan("""
+        import XCTest
+        final class `class`: XCTestCase { func testX() {} }
+        struct `struct`: `Protocol` { static func `default`() -> Self { Self() } }
+        let made = `struct`.default()
+        """)
+        #expect(facts.topLevelTypes == ["class", "struct"])
+        #expect(facts.tests == ["class/testX"])
+        #expect(facts.typeHeaders.map(\.name) == ["class", "struct"])
+        #expect(facts.typeHeaders.map(\.inherits) == [["XCTestCase"], ["Protocol"]])
+        #expect(facts.declarations.map(\.names) == [["class"], ["struct"], ["made"]])
+        #expect(facts.declarations.last?.uses.contains("struct") == true)
+        #expect(facts.xcTestTypes.map(\.name) == ["class"])
+    }
+
     @Test(arguments: Scanner.allCases)
     func findsTopLevelTypesAndFreeTests(scanner: Scanner) {
         let facts = scanner.scan("""

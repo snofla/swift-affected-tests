@@ -59,9 +59,8 @@ import Testing
     /// A raw identifier keeps its backticks, and a name that needs none loses
     /// them, as `swift test list` printed them, measured with Swift 6.2 in
     /// row 34: `init`, `self` and `_` keep them as a test's name, but not as
-    /// a suite's, and a `/` or a `.` inside backticks divides nothing. The
-    /// token scanner reads an escaped keyword, as `` `init` ``, as the keyword,
-    /// and misses its test (row 95).
+    /// a suite's, and a `/` or a `.` inside backticks divides nothing. An
+    /// escaped keyword, as `` `init` ``, is a name (row 95).
     @Test(arguments: Scanner.allCases)
     func rawIdentifiersAreNamedAsSwiftTestListsThem(scanner: Scanner) {
         let facts = scanner.scan("""
@@ -111,9 +110,52 @@ import Testing
             "`a-b`/a()",
             "Outer/self/a()",
         ]
-        #expect(facts.tests == (scanner == .token ? expected.filter { $0 != "`Output checks`/`init`()" } : expected))
+        #expect(facts.tests == expected)
         #expect(facts.freeTestFunctions == ["`adds two numbers`", "`1st`", "default", "café", "`self`"])
         #expect(facts.topLevelTypes.starts(with: ["`Output checks`", "`a-b`"]))
+    }
+
+    /// An escaped keyword names a suite and its tests, keeping its backticks
+    /// only where `swift test list` printed them with Swift 6.2, on Linux
+    /// and on macOS (rows 34 and 95).
+    @Test(arguments: Scanner.allCases)
+    func escapedKeywordsNameSuitesAndTests(scanner: Scanner) {
+        let facts = scanner.scan("""
+            import Testing
+            @Suite struct `class` {
+                @Test func `deinit`() {}
+                @Test func `subscript`() {}
+                @Test func `self`() {}
+                @Test func `Self`() {}
+                @Test func `Type`() {}
+                @Test func `func`() {}
+                @Test func `static`(`for` value: Int) {}
+            }
+            @Suite struct `init` {
+                @Test func a() {}
+            }
+            extension `class` {
+                @Test func `open`() {}
+            }
+            @Test func `default`() {}
+            @Test func `where`() {}
+            """)
+        #expect(facts.tests == [
+            "class/deinit()",
+            "class/subscript()",
+            "class/`self`()",
+            "class/`Self`()",
+            "class/Type()",
+            "class/func()",
+            "class/static(for:)",
+            "init/a()",
+            "class/open()",
+            "default()",
+            "where()",
+        ])
+        #expect(facts.topLevelTypes == ["class", "init"])
+        #expect(facts.freeTestFunctions == ["default", "where"])
+        #expect(facts.testCounts == ["class": 8, "init": 1])
     }
 
     /// A test function with no name, as in a file being written, names no

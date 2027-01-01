@@ -110,6 +110,16 @@ enum TokenRules {
         "var", "where", "while",
     ]
 
+    /// The words that the scanner reads as keywords in some place, which a
+    /// name in backticks keeps its backticks as a token for, so that
+    /// `` struct `class` `` declares a type named `class` (row 95).
+    static let escapedKeywords: Set<String> = Self.reservedKeywords
+        .union(Self.declarationKeywords)
+        .union(Self.memberModifiers)
+        .union(Self.typeHeaderStops)
+        .union(Self.nonInheritingKeywords)
+        .union(Self.importKinds)
+
     /// The reserved keywords that are values, after which a `/` divides.
     static let valueKeywords: Set<String> = ["Any", "false", "nil", "self", "Self", "super", "true"]
 
