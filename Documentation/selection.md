@@ -210,9 +210,8 @@ same text.
   with its backticks, as `swift test` names it (row 34). XCTest can't run a
   class or a method named so: on macOS the compiler finds no Objective-C name
   for it, and on Linux the code SwiftPM generates to find the tests doesn't
-  compile. The token scanner misses a suite or a test whose
-  name is an escaped keyword, as `` struct `class` `` or `` func `init`() ``,
-  which it reads as the keyword (row 95); the syntax scanner names them.
+  compile. An escaped keyword, as in `` struct `class` `` or
+  `` func `init`() ``, is a name to both scanners (row 95).
 - **A helper is followed by its names**, without types: a test file that uses
   the same name for something else is selected too, and one that reaches a
   helper only through a string, as `NSClassFromString` or key-value coding do,
