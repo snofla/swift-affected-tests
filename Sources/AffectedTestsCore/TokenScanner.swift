@@ -756,9 +756,18 @@ public struct TokenScanner: SourceScanning, Sendable {
     /// block comments, multi-line and raw strings, string interpolation, and
     /// regex literals bare (`/…/`) and extended (`#/…/#`).
     static func stripCommentsAndStrings(_ source: String) -> String {
+        Self.lexed(source).stripped
+    }
+
+    /// `source` as the lexer reads it: stripped, as
+    /// `stripCommentsAndStrings(_:)` gives it, and what each of its scalars
+    /// is, code, comment or part of a literal (row 62).
+    static func lexed(_ source: String) -> Lexed {
         let s = Array(source.unicodeScalars)
         var out = String.UnicodeScalarView()
         out.reserveCapacity(s.count)
+        var kinds: [ScalarKind] = []
+        kinds.reserveCapacity(s.count)
 
         enum Context {
             // nil: top level; n: inside \( … ) with n open parentheses.
@@ -787,22 +796,24 @@ public struct TokenScanner: SourceScanning, Sendable {
                 lastTokenEnd = s[i]
             }
             out.append(s[i])
+            kinds.append(.code)
             i += 1
         }
 
-        // Blanks the next `count` scalars, or as many as are left, and moves
-        // past them.
-        func skip(_ count: Int) {
+        // Blanks the next `count` scalars, or as many as are left, each a
+        // scalar of `kind`, and moves past them.
+        func skip(_ count: Int, as kind: ScalarKind) {
             let end = min(i + count, s.count)
             let blanks = s[i..<end].map(blanked)
             out.append(contentsOf: blanks)
+            kinds.append(contentsOf: repeatElement(kind, count: end - i))
             i = end
         }
 
         // Blanks a line comment, up to its newline.
         func skipLineComment() {
             let end = s[i...].firstIndex(of: "\n") ?? s.count
-            skip(end - i)
+            skip(end - i, as: .comment)
         }
 
         // Blanks a block comment, which may nest.
@@ -812,12 +823,12 @@ public struct TokenScanner: SourceScanning, Sendable {
                 switch (s[i], at(1)) {
                 case ("/", "*"?):
                     nesting += 1
-                    skip(2)
+                    skip(2, as: .comment)
                 case ("*", "/"?):
                     nesting -= 1
-                    skip(2)
+                    skip(2, as: .comment)
                 default:
-                    skip(1)
+                    skip(1, as: .comment)
                 }
             } while i < s.count && nesting > 0
         }
@@ -954,11 +965,11 @@ public struct TokenScanner: SourceScanning, Sendable {
             case ("/", "*"?, _, _, _):
                 skipBlockComment()
             case (_, _, _, let length?, _):
-                skip(length)
+                skip(length, as: .literal)
                 lastTokenEnd = "\""
             case (_, _, let opening?, _, _):
                 let quotes = opening.multiline ? 3 : 1
-                skip(opening.hashes + quotes)
+                skip(opening.hashes + quotes, as: .literal)
                 stack.append(.string(hashes: opening.hashes, multiline: opening.multiline))
             case ("(", _, _, _, let parens?):
                 stack[stack.count - 1] = .code(interpolationParens: parens + 1)
@@ -966,7 +977,7 @@ public struct TokenScanner: SourceScanning, Sendable {
             case (")", _, _, _, 0?):
                 // Closes the interpolation, back in its string.
                 stack.removeLast()
-                skip(1)
+                skip(1, as: .literal)
             case (")", _, _, _, let parens?):
                 stack[stack.count - 1] = .code(interpolationParens: parens - 1)
                 keep()
@@ -985,22 +996,22 @@ public struct TokenScanner: SourceScanning, Sendable {
             case "\\" where escape && at(1 + hashes) == "(":
                 // Opens an interpolation, which is code up to its closing
                 // parenthesis.
-                skip(2 + hashes)
+                skip(2 + hashes, as: .literal)
                 stack.append(.code(interpolationParens: 0))
             case "\\" where escape:
                 // An escape sequence, blanked with the character it escapes.
-                skip(2 + hashes)
+                skip(2 + hashes, as: .literal)
             case "\"" where startsWith(quotes + hashMarks):
-                skip(quotes.count + hashes)
+                skip(quotes.count + hashes, as: .literal)
                 stack.removeLast()
                 lastTokenEnd = "\""
             case "\n" where !multiline:
                 // Ends a single-line string left open at the end of its line.
                 stack.removeLast()
                 lastTokenEnd = "\""
-                skip(1)
+                skip(1, as: .code)
             default:
-                skip(1)
+                skip(1, as: .literal)
             }
         }
 
@@ -1012,7 +1023,7 @@ public struct TokenScanner: SourceScanning, Sendable {
                 stepInString(hashes: hashes, multiline: multiline)
             }
         }
-        return String(out)
+        return Lexed(stripped: String(out), kinds: kinds)
     }
 }
 
@@ -1151,5 +1162,114 @@ extension TokenScanner {
             return nil
         }
         return Self.lastName(in: tokens[(position + 1)...])
+    }
+}
+
+
+extension TokenScanner: CodeShapeScanning {
+    /// What a scalar of a file is to the lexer (row 62).
+    enum ScalarKind {
+        case code
+        case comment
+        case literal
+    }
+
+    /// A file as `lexed(_:)` reads it.
+    struct Lexed {
+        init(stripped: String, kinds: [ScalarKind]) {
+            self.stripped = stripped
+            self.kinds = kinds
+        }
+
+        /// The file with its comments and literals blanked.
+        let stripped: String
+        /// What each of the file's scalars is, in their order.
+        let kinds: [ScalarKind]
+    }
+
+    /// What separates a token from the one before it: nothing, spaces, or a
+    /// newline. A comment counts as spaces, or as a newline when it holds
+    /// one.
+    enum Gap: Comparable {
+        case none
+        case space
+        case newline
+
+        /// How a punctuation token's text shows the gap before it.
+        var marker: String {
+            switch self {
+            case .none:
+                ""
+            case .space:
+                " "
+            case .newline:
+                "\n"
+            }
+        }
+    }
+
+    /// The shape of `source`'s code (row 62): its names and numbers, as
+    /// `tokenize(_:)` splits code but keeping backticks, each literal whole
+    /// with its white space, and each punctuation scalar with the gap
+    /// before it, as a name or literal after an operator scalar. The gaps
+    /// decide whether an operator is prefix, postfix or binary, and whether
+    /// a parenthesis on a line of its own calls what is before it; reading
+    /// no syntax, the scanner keeps them all.
+    public static func codeShape(of source: String) -> CodeShape {
+        let scalars = Array(source.unicodeScalars)
+        let kinds = Self.lexed(source).kinds
+        var elements: [CodeShape.Element] = []
+        var tokens: [String] = []
+        var word: (marker: String, text: String.UnicodeScalarView, kind: ScalarKind, line: Int, column: Int)? = nil
+        var gap = Gap.newline
+        var afterOperator = false
+        var line = 1
+        var column = 1
+
+        // Ends the name, number or literal being read, if any.
+        func flush() {
+            guard let open = word else {
+                return
+            }
+            let text = String(open.text)
+            elements.append(CodeShape.Element(open.marker + text, line: open.line, column: open.column))
+            tokens.append(text)
+            word = nil
+            afterOperator = false
+        }
+
+        // Starts a name, number or literal of `kind` at `scalar`.
+        func start(_ scalar: Unicode.Scalar, as kind: ScalarKind) {
+            flush()
+            let marker = afterOperator ? gap.marker : ""
+            word = (marker, String.UnicodeScalarView([scalar]), kind, line, column)
+            gap = .none
+        }
+
+        for (scalar, kind) in zip(scalars, kinds) {
+            let blank = CharacterSet.whitespacesAndNewlines.contains(scalar)
+            let inName = scalar == "_" || scalar == "`" || CharacterSet.alphanumerics.contains(scalar)
+            switch kind {
+            case .literal where word?.kind == .literal, .code where inName && word?.kind == .code:
+                word?.text.append(scalar)
+            case .literal:
+                start(scalar, as: .literal)
+            case .code where inName:
+                start(scalar, as: .code)
+            case .code where !blank:
+                flush()
+                elements.append(CodeShape.Element(gap.marker + String(scalar), line: line, column: column))
+                tokens.append(String(scalar))
+                gap = .none
+                afterOperator = TokenRules.operatorScalars.contains(scalar)
+            case .code, .comment:
+                flush()
+                gap = max(gap, scalar == "\n" ? .newline : .space)
+            }
+            line += scalar == "\n" ? 1 : 0
+            column = scalar == "\n" ? 1 : column + 1
+        }
+        flush()
+        return CodeShape(elements: elements, usesPositions: CodeShape.usesPositions(tokens))
     }
 }

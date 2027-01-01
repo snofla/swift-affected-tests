@@ -722,3 +722,31 @@ extension SyntaxScanner {
         }
     }
 }
+
+
+extension SyntaxScanner: CodeShapeScanning {
+    /// The shape of `source`'s code (row 62): every node of its syntax tree
+    /// in order, a token by its kind and text, as a binary or a prefix
+    /// operator, and any other node by its kind, which shows how the parser
+    /// read the tokens, as a call or a statement of its own. Comments and
+    /// white space are trivia, and no part of it.
+    public static func codeShape(of source: String) -> CodeShape {
+        let tree = Self.parse(source)
+        let converter = SourceLocationConverter(fileName: "", tree: tree)
+        let nodes = Self.nodes(in: Syntax(tree))
+        let elements = nodes.map { node in
+            let text = node.as(TokenSyntax.self).map { token in
+                "\(token.tokenKind)"
+            } ?? "\(node.kind)"
+            let location = node.startLocation(converter: converter)
+            return CodeShape.Element(text, line: location.line, column: location.column)
+        }
+        let tokens = tree.tokens(viewMode: .sourceAccurate).map(\.text)
+        return CodeShape(elements: elements, usesPositions: CodeShape.usesPositions(tokens))
+    }
+
+    /// `node` and every node under it, in the order of the source.
+    static func nodes(in node: Syntax) -> [Syntax] {
+        [node] + node.children(viewMode: .sourceAccurate).flatMap(Self.nodes(in:))
+    }
+}
