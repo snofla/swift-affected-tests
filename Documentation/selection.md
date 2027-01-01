@@ -111,6 +111,7 @@ themselves:
 {
   "entries": [
     { "paths": ["../golden/**/*.stdout"], "testFiles": ["Tests/KitTests/OutputTests.swift"] },
+    { "paths": ["../golden/hard"], "tests": ["KitTests.OutputTests/hardCase()"] },
     { "paths": ["Sources/analyze", "../samples"], "testTargets": ["Analyze*Tests"] }
   ]
 }
@@ -135,6 +136,15 @@ themselves:
   declares a helper: the file didn't change, so the helper widens nothing, and
   tests in other files that reach the paths through it need an entry of their
   own. A file of helpers alone runs its whole target.
+- **`tests` names single suites and tests** (row 66), as `swift test list`
+  names them, after their test target's module: `KitTests.OutputTests` for a
+  suite, `KitTests.OutputTests/Inner` for one nested in it,
+  `KitTests.OutputTests/hardCase()` for a test in a suite, with its argument
+  labels, as in `sized(value:)`, `KitTests.freeCheck()` for a free test, and
+  `KitTests.LegacyTests/testHard` for an XCTest method. A golden file that one
+  test reads then runs that test alone. A name takes no wildcards, and one that
+  its target's files don't declare is an error: the tool reads them on every
+  run when the map names a test.
 - **`"testTargets": ["*"]` runs every test target** for the paths of its entry.
 - **`"unaffectedPaths": ["*.md", "../.github"]`**, beside `entries`, names files
   that no target owns and that affect no tests, in paths written as an entry's
@@ -192,7 +202,8 @@ same text.
 ## Known limits
 
 - **Granularity is per file**, not per test: a selected file runs all its
-  suites.
+  suites. Only [the map's `tests`](#declaring-what-a-path-affects) runs a
+  single test.
 - **A helper is followed by its names**, without types: a test file that uses
   the same name for something else is selected too, and one that reaches a
   helper only through a string, as `NSClassFromString` or key-value coding do,
