@@ -31,7 +31,8 @@ every file is parsed for what it declares.
 ## Before a commit
 
 `.githooks/pre-commit` runs the checker on the staged Swift files, and refuses
-the commit on a violation. A clone turns it on once:
+the commit on a violation. The README's *Working on this package* says how a
+clone turns it on, once:
 
 ```sh
 git config core.hooksPath .githooks

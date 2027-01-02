@@ -343,6 +343,31 @@ cases` says how, case by case.
 [Documentation/selection.md](Documentation/selection.md) holds the rules, and
 what the tool doesn't do yet.
 
+## Working on this package
+
+Code follows [CONVENTIONS.md](CONVENTIONS.md), and a pre-commit hook checks
+the Swift files of each commit against it. Git doesn't run the hooks a clone
+brings, so turn it on once in your clone, which covers its worktrees too:
+
+```sh
+git config core.hooksPath .githooks    # on
+git config core.hooksPath              # prints .githooks while it's on
+git config --unset core.hooksPath      # off again
+```
+
+- It needs Swift 6.2: on macOS, an Xcode whose Swift is 6.2, chosen with
+  `xcode-select` or `DEVELOPER_DIR`.
+- The first commit with a Swift file builds the checker, and fetches
+  swift-syntax to do so. Until the release build, about five minutes in the
+  background, is ready, commits take about eight seconds; after that, about
+  one.
+- With `core.hooksPath` set, git no longer runs the hooks in `.git/hooks`.
+- `git commit --no-verify` skips the check; CI checks every pull request all
+  the same.
+
+[`Tools/Conventions/README.md`](Tools/Conventions/README.md) says how the hook
+caches its builds, and how to allow a violation.
+
 ## Documentation
 
 - [`Documentation/usage.md`](Documentation/usage.md): which changes the tool
