@@ -175,8 +175,9 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+          # The report goes to the log too, where the API can read it.
           if [[ "$EVENT" == pull_request && "$CODE" == true ]]; then
-            Scripts/ci-selection.py selected-swift-testing.xml full-swift-testing.xml >> "$GITHUB_STEP_SUMMARY"
+            Scripts/ci-selection.py selected-swift-testing.xml full-swift-testing.xml | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
   badge:
