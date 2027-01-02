@@ -21,6 +21,7 @@ jobs:
         run: |
           swift --version
           swift build --build-tests 2>&1 | tail -1
+          git add -f Package.resolved && git -c user.name=probe -c user.email=probe@example.com commit -qm resolved
           swift test 2>&1 | grep -E 'Test run|error' || true
           echo "== describe"
           swift package describe --type json | python3 -c 'import json,sys; [print(t["name"], {k: v for k, v in t.items() if "depend" in k}) for t in json.load(sys.stdin)["targets"]]'
@@ -31,7 +32,7 @@ jobs:
           for args in "dump-package" "--ignore-lock dump-package" "--scratch-path TMP dump-package"; do
             for write in "" "--allow-writing-to-package-directory"; do
               echo "== dumper $write: swift package $args"
-              timeout 120 swift package $write dumper $args 2>&1 | grep -v '^\[\|Build\|Compiling\|Planning\|Write\|Linking' | tail -6 || echo "exit $?"
+              perl -e 'alarm shift; exec @ARGV' 120 swift package $write dumper $args 2>&1 | grep -v '^\[\|Build\|Compiling\|Planning\|Write\|Linking' | tail -6 || echo "exit $?"
             done
           done
           T=$(swift build --package-path ../.. --product affected-tests --show-bin-path)/affected-tests
