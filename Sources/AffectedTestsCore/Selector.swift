@@ -1262,11 +1262,10 @@ public struct Selection: Codable, Equatable, Sendable {
         /// that depends on it, sorted; every target that uses another
         /// package's product when `isSubgraph` is true.
         public let targets: [String]
-        /// True when no target names a product of the package, and the model
-        /// doesn't give what each product's package depends on, so the pin
-        /// may reach any of `targets`, and their subgraph runs, as an
-        /// ambiguous dependency's does; nil otherwise, and left out of the
-        /// JSON then.
+        /// True when the model doesn't give each product's package and what
+        /// that package depends on, so the pin may reach any of `targets`,
+        /// and their subgraph runs, as an ambiguous dependency's does (row
+        /// 96); nil otherwise, and left out of the JSON then.
         public let isSubgraph: Bool?
     }
 

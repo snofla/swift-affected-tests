@@ -138,9 +138,9 @@ In the JSON:
   lists the pins that a changed `Package.resolved` added, removed or moved:
   each one's `package`, its identity, and the `targets` it reaches, as
   [selection.md](selection.md#a-changed-packageresolved) says. `isSubgraph`,
-  present only when true, says that no target names a product of the package
-  and the model doesn't say what the packages depend on, so `targets` are
-  every target that uses another package's product, and their subgraph runs.
+  present only when true, says that the model doesn't say what the packages
+  depend on, so `targets` are every target that uses another package's
+  product, and their subgraph runs.
 - `unusedXCTestCases`, present only when there are any, lists the names in the
   map's `xcTestCases` that match no class, superclass or extension of the test
   targets.
