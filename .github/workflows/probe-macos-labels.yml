@@ -1,0 +1,43 @@
+# A probe of row 65, on its probe branch only: which macOS runner labels have
+# an Xcode with Swift 6.2, how long each waits for a runner, and how long the
+# macOS job's build and tests take on each.
+name: Probe macOS labels
+on:
+  push:
+    branches: [probe/todo-00065-macos-labels]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  probe:
+    name: Probe ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [macos-15, macos-15-intel, macos-26, macos-14, macos-latest]
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The machine
+        run: |
+          uname -m; sw_vers; sysctl -n hw.ncpu; echo "ImageOS=$ImageOS ImageVersion=$ImageVersion"
+      - name: Select the newest Xcode with Swift 6.2
+        id: xcode
+        continue-on-error: true
+        run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
+      - name: Build, warnings as errors
+        if: steps.xcode.outcome == 'success'
+        run: |
+          swift --version
+          start=$(date +%s); swift build -Xswiftc -warnings-as-errors 2>&1 | tail -2; echo "build: $(( $(date +%s) - start )) s"
+      - name: Test and measure coverage
+        if: steps.xcode.outcome == 'success'
+        run: |
+          start=$(date +%s); Scripts/coverage.sh | tail -4; echo "coverage: $(( $(date +%s) - start )) s"
+      - name: Build the tool without the default traits
+        if: steps.xcode.outcome == 'success'
+        run: |
+          start=$(date +%s); swift build --disable-default-traits --product affected-tests -Xswiftc -warnings-as-errors 2>&1 | tail -1; echo "no traits: $(( $(date +%s) - start )) s"
