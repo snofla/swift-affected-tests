@@ -11,6 +11,59 @@ Where a section names the README, a row, a pull request or a file, it means
 swift-affected-tests'; swift-affected-tests-plugin keeps a copy of this file,
 taken from each release, and its versions are the tool's.
 
+## 0.6.0
+
+A minor version, since a change selects differently: a change to comments
+or white space only, and a moved pin of `Package.resolved`, no longer run
+every test, and through the plugin a change that may be a build-tool
+plugin's runs every test target whole, where it selected nothing. The
+options, the formats and the map only gain, and so do the JSON, whose new
+keys are present only when there are any, and the libraries' API.
+
+- A changed Swift file whose change touches only comments and white space
+  is left out, with a warning that names it. Each scanner compares its own
+  code shape with the file's version at the merge base, or at HEAD without
+  `--base`: the syntax scanner every node of the tree, the token scanner its
+  tokens. A moved line counts where the file uses `#line`, `#column`,
+  `#sourceLocation` or `SourceLocation`, and a file the map names always
+  counts as changed. `triviaOnlyFiles` in the JSON (row 62).
+- An entry of `.affected-tests.json` names single suites and tests in
+  `tests`, as `swift test list` names them: `CoreTests.OutputTests`,
+  `CoreTests.OutputTests/hardCase()`, `CoreTests.freeCheck()` and
+  `CoreTests.LegacyTests/testHard`. A name its target doesn't declare is an
+  error (row 66).
+- The map's `alwaysRunTags` and `neverSkipTags` name Swift Testing tags: the
+  tests an always-run tag marks join every selection that runs something,
+  and those a never-skip tag marks run also when nothing else is selected.
+  Both scanners read `.tags(…)` on `@Test` and `@Suite`. A tag that marks
+  nothing is reported as `unusedTags`, and fails `--check` (row 38).
+- A change to the root's `Package.resolved` selects what its added, removed
+  and moved pins reach, instead of running every test. Through the plugin,
+  which gives what each package depends on, a pin selects the targets that
+  use its package, directly or through another package. Without it, a moved
+  pin runs the subgraph of every target that uses another package's
+  product, with a warning on every run. `--explain` names the pins, and the
+  JSON gives `changedPins` (rows 33 and 96).
+- `swift package describe` lists a target's build-tool plugins, so without
+  the plugin a change to a plugin or its tool already reached the targets
+  that use it; SwiftPM's context shows the plugin neither. Through the
+  plugin, a change to an executable target, or to a file in a package's
+  `Plugins` folder, now runs every test target whole, with a warning, where
+  it selected nothing. `--read-manifests` reads the plugins and their uses
+  with `swift package dump-package` in each package instead, and selects
+  what the change reaches. `pluginFiles` in the JSON (row 32).
+- `--format targets` prints a line for each test target that runs, its name
+  and its filter, and `--format targets-json` the same as JSON lines, for
+  runners that start a process for each test target (row 56).
+- A test or suite whose name is a raw identifier, as
+  `` @Test func `adds two numbers`() ``, is named with its backticks, as
+  `swift test` matches it, by both scanners; the token scanner split it
+  before (row 34), and missed an escaped keyword, as `` struct `class` ``
+  (row 95).
+- The README says how to narrow the build as well as the run, with a
+  manifest that leaves out the test targets an environment variable doesn't
+  name; SwiftPM's own options can't (row 57).
+
 ## 0.5.2
 
 A patch: a change to a test target's helpers selects the tests that use them,
