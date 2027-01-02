@@ -102,6 +102,13 @@ extension Project {
             // project model says first that it has neither.
             let name: String
 
+            /// Its products, as a unit holds them (row 98).
+            var unitProducts: [Project.Unit.Product] {
+                (self.products ?? []).map { product in
+                    Project.Unit.Product(name: product.name, targets: product.targets)
+                }
+            }
+
             /// The normalized folders of the packages it depends on by path.
             var localDependencies: [String] {
                 let dependencies = self.dependencies ?? []
@@ -264,9 +271,9 @@ extension Project {
                 let targets = local.targets(products: productTargets).filter { target in
                     target.kind != .test
                 }
-                return Unit(name: local.name, directory: Paths.normalize(local.path), targets: targets)
+                return Unit(name: local.name, directory: Paths.normalize(local.path), targets: targets, products: local.unitProducts)
             }
-            let rootUnit = Unit(directory: rootDirectory, targets: root.targets(products: productTargets))
+            let rootUnit = Unit(directory: rootDirectory, targets: root.targets(products: productTargets), products: root.unitProducts)
             return Model(root: rootUnit, units: units, ambiguities: ambiguities)
         }
 
@@ -303,7 +310,7 @@ extension Project {
                     let used = dump.targets.first { $0.name == target.name }?.pluginUsages ?? []
                     return used.isEmpty ? target : target.with(dependencies: target.dependencies + used.flatMap(uses))
                 }
-                return Unit(kind: unit.kind, name: unit.name, directory: unit.directory, targets: targets + plugins)
+                return Unit(kind: unit.kind, name: unit.name, directory: unit.directory, targets: targets + plugins, products: unit.products)
             }
             return Model(root: listed[0], units: Array(listed.dropFirst()), ambiguities: model.ambiguities)
         }
@@ -342,7 +349,7 @@ extension Project {
         /// one of their products names no target.
         static func unit(describeJSON data: Data) throws -> Unit {
             let describe = try Describe(data)
-            return Unit(directory: Paths.normalize(describe.path), targets: describe.targets(products: [:]))
+            return Unit(directory: Paths.normalize(describe.path), targets: describe.targets(products: [:]), products: describe.unitProducts)
         }
 
         /// The JSON that `swift package describe --type json` writes for the

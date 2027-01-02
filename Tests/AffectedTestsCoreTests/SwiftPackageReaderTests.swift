@@ -55,6 +55,20 @@ import Testing
         #expect(withoutProducts.targets.map(\.isInDynamicLibrary) == Array(repeating: false, count: 8))
     }
 
+    @Test func aDescriptionKeepsItsProductsInOrder() throws {
+        let json = """
+            {"name": "P", "path": "/pkg",
+             "targets": [{"name": "Core", "type": "library", "path": "Sources/Core"}],
+             "products": [
+               {"name": "Kit", "type": {"library": ["automatic"]}, "targets": ["Core", "UI"]},
+               {"name": "tool", "type": {"executable": null}, "targets": ["tool"]}
+             ]}
+            """
+        let unit = try Project.SwiftPackageReader.unit(describeJSON: Data(json.utf8))
+        #expect(unit.products == [.init(name: "Kit", targets: ["Core", "UI"]), .init(name: "tool", targets: ["tool"])])
+        #expect(try Project.SwiftPackageReader.unit(describeJSON: Self.describeData).products.isEmpty)
+    }
+
     @Test func aDescriptionThatIsNotJSONThrows() {
         #expect(throws: (any Error).self) {
             try Project.SwiftPackageReader.unit(describeJSON: Data("warning: x\n{}".utf8))
