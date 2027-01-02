@@ -104,8 +104,7 @@ one lives on GitHub, at `snofla/swift-affected-tests`, so:
   (measured with #3 and #4). Before pushing,
   `git merge-tree --write-tree --name-only origin/<other branch> HEAD` shows
   it. Once the first is merged, rebase the other branch onto `origin/main`,
-  as above: keep both rows unchanged and in number order, add up the test count
-  in `Documentation/development.md` where both branches changed it, run
+  as above: keep both rows unchanged and in number order, run
   `python3 Docs/check-rows.py`, and push with `--force-with-lease`. Every
   commit keeps its tag; a rebase makes no merge commit, and drops any merge
   commit the branch had.
