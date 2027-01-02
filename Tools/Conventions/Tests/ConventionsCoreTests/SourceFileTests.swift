@@ -26,4 +26,13 @@ import Testing
         #expect(SourceFile(path: "main.swift", text: "").isMain)
         #expect(!SourceFile(path: "Sources/tool/domain.swift", text: "").isMain)
     }
+
+    @Test func knowsItsModuleFromItsPath() {
+        #expect(SourceFile(path: "Sources/AffectedTestsCore/Check.swift", text: "").module == "Sources/AffectedTestsCore")
+        #expect(SourceFile(path: "Tests/CoreTests/Fixtures/A.swift", text: "").module == "Tests/CoreTests")
+        #expect(SourceFile(path: "Tools/Conventions/Sources/ConventionsCore/Rule.swift", text: "").module == "Tools/Conventions/Sources/ConventionsCore")
+        #expect(SourceFile(path: "Plugins/Plugin/plugin.swift", text: "").module == "Plugins/Plugin")
+        #expect(SourceFile(path: "Package.swift", text: "").module == "")
+        #expect(SourceFile(path: "Scripts/Sources/a.swift", text: "").module == "Scripts/Sources")
+    }
 }

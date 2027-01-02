@@ -5,7 +5,7 @@ import SwiftSyntax
 struct WrittenInitializer: Rule {
     func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(StructDeclSyntax.self).filter { type in
-            let name = Index.name(of: type)
+            let name = index.key(of: type, in: file)
             let decoded = index.inherits(name) { conformance in
                 conformance == "Codable" || conformance == "Decodable"
             }

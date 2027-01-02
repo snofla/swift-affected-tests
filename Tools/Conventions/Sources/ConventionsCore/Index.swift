@@ -2,6 +2,13 @@ import SwiftSyntax
 
 /// What the checked files declare about each type, across all of them: a
 /// type's extensions can be in other files than the type.
+///
+/// A type is known by its key, its module and its name, as
+/// `Sources/AffectedTestsCore/Check`: two modules can each declare a type of
+/// the same name. An extension extends its own module's type of that name,
+/// or else the type of the one other module that declares it. Where several
+/// do, it can't be told which, and the extension is kept apart, under its own
+/// module: a guess would merge two types.
 struct Index {
     /// The names of a type's members.
     struct Members {
@@ -24,26 +31,45 @@ struct Index {
         let groups = files.flatMap { file in
             file.nodes.compactMap { node in
                 node.asProtocol((any DeclGroupSyntax).self)
+            }.map { group in
+                (group: group, module: file.module)
             }
         }
-        self.members = groups.reduce(into: [:]) { members, group in
-            let found = Self.members(of: group)
-            members[Self.name(of: group)] = members[Self.name(of: group)]?.merging(found) ?? found
+        let declared = groups.filter { entry in
+            !entry.group.is(ExtensionDeclSyntax.self)
+        }.reduce(into: [String: Set<String>]()) { declared, entry in
+            declared[Self.name(of: entry.group), default: []].insert(entry.module)
         }
-        self.conformances = groups.reduce(into: [:]) { conformances, group in
-            let names = group.inheritanceClause?.inheritedTypes.map(\.type.trimmedDescription) ?? []
-            conformances[Self.name(of: group), default: []].formUnion(names)
+        let keyed = groups.map { entry in
+            (group: entry.group, key: Self.key(of: Self.name(of: entry.group), in: entry.module, declared: declared))
         }
-        self.namespaces = Set(groups.compactMap { group in
-            group.as(EnumDeclSyntax.self)
-        }.filter { type in
-            !Self.declarations(in: type.memberBlock).contains { declaration in declaration.is(EnumCaseDeclSyntax.self) }
-        }.map(Self.name(of:)))
-        self.initialized = Set(groups.filter { group in
-            Self.declarations(in: group.memberBlock).contains { declaration in
+        self.declared = declared
+        self.members = keyed.reduce(into: [:]) { members, entry in
+            let found = Self.members(of: entry.group)
+            members[entry.key] = members[entry.key]?.merging(found) ?? found
+        }
+        self.conformances = keyed.reduce(into: [:]) { conformances, entry in
+            let names = entry.group.inheritanceClause?.inheritedTypes.map(\.type.trimmedDescription) ?? []
+            conformances[entry.key, default: []].formUnion(names)
+        }
+        self.namespaces = Set(keyed.filter { entry in
+            entry.group.as(EnumDeclSyntax.self).map(Self.isNamespace(_:)) ?? false
+        }.map(\.key))
+        self.initialized = Set(keyed.filter { entry in
+            Self.declarations(in: entry.group.memberBlock).contains { declaration in
                 declaration.is(InitializerDeclSyntax.self)
             }
-        }.map(Self.name(of:)))
+        }.map(\.key))
+    }
+
+    /// The key of the type a group declares or extends.
+    func key(of group: any DeclGroupSyntax, in file: SourceFile) -> String {
+        self.key(ofName: Self.name(of: group), in: file.module)
+    }
+
+    /// The key of a type named, as `Index.name(of:)` names it, in a module.
+    func key(ofName name: String, in module: String) -> String {
+        Self.key(of: name, in: module, declared: self.declared)
     }
 
     /// Whether a type, or a type it inherits that the index knows, inherits
@@ -64,9 +90,10 @@ struct Index {
     /// The index's name for a type named in another type's declaration,
     /// looked up from that type outwards, as Swift looks names up.
     func resolve(_ name: String, from type: String) -> String? {
-        let parts = type.split(separator: ".").map(String.init)
+        let module = Self.module(ofKey: type)
+        let parts = type.dropFirst(module.count + 1).split(separator: ".").map(String.init)
         let candidates = (0...parts.count).reversed().map { count in
-            (parts.prefix(count) + [name]).joined(separator: ".")
+            self.key(ofName: (parts.prefix(count) + [name]).joined(separator: "."), in: module)
         }
         return candidates.first { candidate in
             candidate != type && self.conformances[candidate] != nil
@@ -75,9 +102,34 @@ struct Index {
 
     /// Whether a member block is a namespace's: an enum without cases, or
     /// an extension of one.
-    func isNamespace(_ block: MemberBlockSyntax) -> Bool {
+    func isNamespace(_ block: MemberBlockSyntax, in file: SourceFile) -> Bool {
         let group = block.parent?.asProtocol((any DeclGroupSyntax).self)
-        return group.map { group in self.namespaces.contains(Self.name(of: group)) } ?? false
+        return group.map { group in self.namespaces.contains(self.key(of: group, in: file)) } ?? false
+    }
+
+    /// The key of a type named in a module: the module's own type of that
+    /// name, else that of the one other module that declares it, else the
+    /// module's own, which only its extensions make.
+    static func key(of name: String, in module: String, declared: [String: Set<String>]) -> String {
+        let owners = declared[name] ?? []
+        let owner = if owners.count == 1, !owners.contains(module), let only = owners.first {
+            only
+        } else {
+            module
+        }
+        return "\(owner)/\(name)"
+    }
+
+    /// The module a key starts with: all of it up to its last `/`.
+    static func module(ofKey key: String) -> String {
+        String(key[..<(key.lastIndex(of: "/") ?? key.startIndex)])
+    }
+
+    /// Whether the enum has no cases, and so only holds declarations.
+    static func isNamespace(_ type: EnumDeclSyntax) -> Bool {
+        !Self.declarations(in: type.memberBlock).contains { declaration in
+            declaration.is(EnumCaseDeclSyntax.self)
+        }
     }
 
     /// The name of the type a group declares or extends, with the types it
@@ -155,7 +207,10 @@ struct Index {
         }
     }
 
-    /// Every type's members, by the name `name(of:)` gives it.
+    /// The modules that declare each type, not only extend it, by the name
+    /// `name(of:)` gives it.
+    let declared: [String: Set<String>]
+    /// Every type's members, by its key.
     let members: [String: Members]
     /// Every type's inherited types, as written, from its declaration and
     /// its extensions.

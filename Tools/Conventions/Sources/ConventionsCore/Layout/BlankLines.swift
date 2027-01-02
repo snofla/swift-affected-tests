@@ -6,7 +6,7 @@ import SwiftSyntax
 struct BlankLines: Rule {
     func violations(in file: SourceFile, index: Index) -> [Violation] {
         let members = file.nodes(MemberBlockSyntax.self).flatMap { block in
-            self.violations(between: Array(block.members), inNamespace: index.isNamespace(block), in: file)
+            self.violations(between: Array(block.members), inNamespace: index.isNamespace(block, in: file), in: file)
         }
         return self.topLevelFindings(in: file) + members + self.runFindings(in: file)
     }

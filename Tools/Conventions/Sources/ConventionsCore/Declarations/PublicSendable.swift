@@ -5,12 +5,12 @@ import SwiftSyntax
 struct PublicSendable: Rule {
     func violations(in file: SourceFile, index: Index) -> [Violation] {
         let structs = file.nodes(StructDeclSyntax.self).filter(Self.isPublic).filter { type in
-            !Self.statesSendable(Index.name(of: type), index: index)
+            !Self.statesSendable(index.key(of: type, in: file), index: index)
         }.map { type in
             self.violation(in: file, at: type.name.positionAfterSkippingLeadingTrivia, "a public struct states Sendable")
         }
         let enums = file.nodes(EnumDeclSyntax.self).filter(Self.isPublic).filter { type in
-            Self.hasCases(type) && !Self.statesSendable(Index.name(of: type), index: index)
+            Self.hasCases(type) && !Self.statesSendable(index.key(of: type, in: file), index: index)
         }.map { type in
             self.violation(in: file, at: type.name.positionAfterSkippingLeadingTrivia, "a public enum with cases states Sendable")
         }

@@ -32,7 +32,7 @@ struct SelfQualification: Rule {
     func violation(for reference: DeclReferenceExprSyntax, in file: SourceFile, index: Index) -> Violation? {
         let name = reference.baseName.text
         let member = Self.member(around: reference)
-        let members = member.flatMap { member in index.members[member.type] }
+        let members = member.flatMap { member in index.members[index.key(ofName: member.type, in: file.module)] }
         guard let member, let members, let qualifier = Self.qualifier(of: name, in: members, isStatic: member.isStatic) else {
             return nil
         }

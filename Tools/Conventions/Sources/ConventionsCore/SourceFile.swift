@@ -78,6 +78,18 @@ struct SourceFile {
         self.path == "main.swift" || self.path.hasSuffix("/main.swift")
     }
 
+    /// The module the file belongs to, as SwiftPM lays a package out: its
+    /// path up to the folder under the last `Sources`, `Tests` or `Plugins`,
+    /// as `Sources/AffectedTestsCore`; the file's folder otherwise.
+    var module: String {
+        let folders = self.path.split(separator: "/", omittingEmptySubsequences: false).dropLast()
+        let root = folders.indices.last { position in
+            ["Sources", "Tests", "Plugins"].contains(folders[position]) && position + 1 < folders.endIndex
+        }
+        let end = root.map { root in root + 2 } ?? folders.endIndex
+        return folders[..<end].joined(separator: "/")
+    }
+
     let path: String
     let lines: [String]
     let tree: SourceFileSyntax
