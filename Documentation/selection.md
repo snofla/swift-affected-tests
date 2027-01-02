@@ -42,6 +42,7 @@ whatever changed.
 | File of a package it depends on by path that no target owns, that package's own tests included | ignored, with a warning, unless the map names it: no test of the package can see it |
 | `.build/`, `.swiftpm/`, of the package or of a package it depends on by path | always ignored |
 | Swift file of a target whose change touches only comments and white space, and that the map doesn't name | [left out](#leaving-out-a-change-to-comments), with a [warning](usage.md#warnings) |
+| Through the plugin, an executable target, or a file in a package's `Plugins` folder, which may be a build-tool plugin's or its tool's | with [`--read-manifests`](#a-build-tool-plugin), what it reaches, as a changed source file does; without it, **every test target whole**, with a [warning](usage.md#warnings) |
 | Change that reaches a dependency the tool can't tell for sure: a product name that two local packages have, which `describe` gives without its package, or a target name that two packages have, as module aliases allow | run the **whole test targets** that depend on the ambiguous target, and [warn](usage.md#warnings) on every run |
 
 ### Following a helper to its users
@@ -140,6 +141,39 @@ Changed pins in Package.resolved: swift-argument-parser (Cli)
 
 A local package's `Package.resolved` isn't used when the root builds, and
 doesn't run this.
+
+## A build-tool plugin
+
+A target that uses a build-tool plugin, `plugins: ["GenPlugin"]` in its
+manifest, builds with what the plugin generates, so a change to the plugin's
+target, or to a target it depends on, such as the tool it runs, reaches the
+targets that use it (row 32). Measured with Swift 6.2 on Linux and macOS:
+
+- **`swift package describe`** lists the plugin among the target's
+  dependencies: one of its own package in `target_dependencies`, and one of
+  another package in `product_dependencies`. Without the plugin, the tool
+  follows them as any dependency: a change to the plugin, or to its tool,
+  selects the tests of what imports the targets that use it.
+- **SwiftPM's context shows the plugin neither**: no plugin target, no plugin
+  product, and no target's use of a plugin. So, through the plugin, a change to
+  an executable target, which may be a plugin's tool, or to a file in a
+  package's `Plugins` folder, where SwiftPM looks for a plugin target's
+  sources, may reach any target. Every test target runs whole, with a
+  [warning](usage.md#warnings) on every run that changes such a file.
+- **`--read-manifests`** reads them, through the plugin, from `swift package
+  --ignore-lock --disable-sandbox dump-package` in each package's folder: in
+  0.2 to 0.7 s a package. It runs while the plugin's SwiftPM holds the build
+  folder's lock, which it would otherwise wait for without end, and without
+  SwiftPM's sandbox of the manifest, which can't start inside the plugin's on
+  macOS. The plugin's sandbox still holds it. It is off by default: it adds a
+  SwiftPM run for each package to every run of the plugin.
+
+A plugin of a package fetched from a URL changes only with its pin in
+`Package.resolved`. A file that a plugin reads from outside the target that
+uses it, such as a configuration file at the package's root, belongs to no
+target: map it in [`.affected-tests.json`](#declaring-what-a-path-affects) to
+the tests it affects. A plugin target with a `path:` of its own, outside
+`Plugins`, is found only with `--read-manifests` or without the plugin.
 
 ## Declaring what a path affects
 

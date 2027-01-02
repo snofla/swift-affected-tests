@@ -141,6 +141,11 @@ In the JSON:
   present only when true, says that the model doesn't say what the packages
   depend on, so `targets` are every target that uses another package's
   product, and their subgraph runs.
+- `pluginFiles`, present only when there are any and not every test runs,
+  lists the changed files that may be a build-tool plugin's or its tool's, in a
+  model that doesn't list plugins, as the plugin's doesn't, for which every
+  test target runs whole, as
+  [selection.md](selection.md#a-build-tool-plugin) says.
 - `unusedXCTestCases`, present only when there are any, lists the names in the
   map's `xcTestCases` that match no class, superclass or extension of the test
   targets.
@@ -180,7 +185,7 @@ tool directly.
 
 ## Warnings
 
-The tool warns on standard error, and keeps its output and exit status, in five
+The tool warns on standard error, and keeps its output and exit status, in six
 cases.
 
 **Changed files outside the package were ignored because no target owns them.**
@@ -261,6 +266,22 @@ warning: Package.resolved changed the pin of swift-collections, and the model do
 
 Through the plugin, which gives what each package depends on, a pin never warns.
 
+**A change may be a build-tool plugin's.** SwiftPM shows the plugin neither the
+package's plugin targets nor which targets use them, so, through the plugin, a
+change to an executable target, which may be a plugin's tool, or to a file in a
+package's `Plugins` folder, may reach any target. Every test target runs whole,
+and the warning comes on every run that changes such a file, as
+[selection.md](selection.md#a-build-tool-plugin) says:
+
+```
+warning: Sources/Gen/main.swift may be a build-tool plugin's or its tool's, and the model doesn't list which targets use plugins, which --read-manifests reads: every test target runs whole
+```
+
+With `--read-manifests`, the tool reads them from each package's manifest, and
+such a change selects what it reaches. When that fails, a warning says why,
+and every test target runs whole, as without it. Without the plugin,
+`describe` lists them, and such a change never warns.
+
 ## Checking the project
 
 `--check` reads the project and selects nothing. Whatever changed, it lists:
@@ -330,6 +351,7 @@ the 3 of `--format regex`; its error line names the 4.
 | `--changed-files <file>` | Read the changed paths from a file, one per line; `-` reads standard input. |
 | `--package-path <dir>` | The package root; the current directory by default. |
 | `--model <file>` | Read the package, and the packages it depends on by path, from a file instead of running `swift package describe`. |
+| `--read-manifests` | Read the build-tool plugins, and the targets that use them, with `swift package dump-package` in each package, when the model doesn't list them, as the plugin's doesn't. [selection.md](selection.md#a-build-tool-plugin) says why. |
 | `--run-all-on-unowned` | The default: run everything when a changed file in the package belongs to no target, and the map neither maps it nor names it in `unaffectedPaths`. |
 | `--ignore-unowned` | Ignore such a file instead, and warn of it, as before 0.4.0. |
 | `--scanner syntax` | The default: read each Swift file's imports and tests from its syntax tree. |
