@@ -121,6 +121,17 @@ Two ways to get it wrong:
 In the JSON:
 - `runAllReason`, present only when all tests must run, says why.
 - Otherwise `filter` is the regex, or `null` to run nothing.
+- `changedModules` lists the source targets whose files changed, and
+  `affectedModules` those and every target that depends on them, directly or
+  not, in any local package; both are sorted, and hold no test targets.
+- `affectedProducts` lists the package's products that a change reaches, in
+  the order `Package.swift` declares them: each with a target among
+  `affectedModules`. When every test runs, or every test target runs whole
+  for a file that may be a build-tool plugin's, it lists every product. It
+  names libraries, executables and plugins alike, and only the package's own:
+  a product of a package it depends on by path is listed when the tool runs
+  in that package. [Build only the affected apps](#build-only-the-affected-apps)
+  reads it.
 - `swiftTestArguments` holds what `--format args` prints.
 - `testDeclarations` is the count, as `{"selected": 739, "total": 1013}`.
 - `testTime`, present only with `--timings`, is the time in seconds, as
@@ -173,6 +184,32 @@ is empty. Both exit 0. A line of `--format targets-json` is
 out; `--format json` lists the ones that do, with their reasons.
 [Run only those tests](../README.md#run-only-those-tests) in the README shows a
 runner.
+
+### Build only the affected apps
+
+An app that links the package's products, such as an Xcode project beside it,
+has no tests that the tool selects, but it needs building when a change reaches
+a product it links. `affectedProducts` says which; a runner builds each app
+whose products are among them, and skips the rest. With
+[jq](https://jqlang.org), which macOS has since macOS 15:
+
+```sh
+swift package affected-tests --base origin/main --format json > affected.json || exit 1
+links() {   # true when the change reaches one of the products named
+  for product in "$@"; do
+    jq -e --arg p "$product" '.affectedProducts | index($p)' affected.json > /dev/null && return 0
+  done
+  return 1
+}
+if links KitUI Kit; then xcodebuild -project App.xcodeproj -scheme App build; fi
+if links KitEditor; then xcodebuild -project Editor.xcodeproj -scheme Editor build; fi
+```
+
+The products an app links are in its project, which the tool doesn't read
+(row 87), so the runner names them. A change to a test target reaches no
+product, and `Package.swift` or the map reaches every one. `--format explain`
+and `--explain` say them in a line, `Products affected: Kit, KitUI`, when there
+are any.
 
 Only `--format json`, `--format explain` and `--explain` count the test
 declarations, look for hidden inputs and read `--timings`, since that reads

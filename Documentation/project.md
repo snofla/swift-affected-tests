@@ -107,9 +107,13 @@ build sees:
 
 The comparison is a guide, not a promise. Only SwiftPM is read today.
 
-- **SwiftPM's products are not in the model.** A product is a name that other
-  packages depend on, and it stands for some of its package's targets. The
-  readers resolve it to those targets, so a dependency always names a target.
+- **SwiftPM's products are not in the model's dependencies.** A product is a
+  name that other packages depend on, and it stands for some of its package's
+  targets. The readers resolve it to those targets, so a dependency always
+  names a target. Each unit keeps its products beside its targets all the
+  same, as names of targets, so that the selection can list the root's
+  products that a change reaches, for a runner that builds what links them
+  (row 98).
 - **SwiftPM's package graph also holds packages fetched from a URL.** They are
   not units. Their files are not in the checkout, so no change can be in them;
   a change of version shows in `Package.resolved`. A target holds the products
@@ -156,7 +160,8 @@ Project.Unit                 a part with its own description and its own targets
 ├── kind: Unit.Kind          what describes it: so far only .package
 ├── name                     its name; its folder's when not given
 ├── directory                the folder that holds its description
-└── targets: [Project.Target]
+├── targets: [Project.Target]
+└── products: [Unit.Product] its products, each a name and its targets' names
 
 Project.Target               a module, its files, and what it depends on
 ├── name, moduleName         as Package.swift writes it; as an import spells it
