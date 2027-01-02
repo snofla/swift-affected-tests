@@ -10,7 +10,7 @@ import Testing
         let findings = Checker().findings(in: files)
         #expect(findings.map(\.description) == [
             "A.swift:1:10: [ForceUnwrap] no force unwrap: throw, return nil, or name the missing case with guard let",
-            "A.swift:1:11: [TrailingWhitespace] a line ends with its last character",
+            "A.swift:1:11: [TrailingWhitespace] end a line with its last character, never a space or a tab",
             "B.swift:1:10: [ForceUnwrap] no force unwrap: throw, return nil, or name the missing case with guard let",
         ])
     }

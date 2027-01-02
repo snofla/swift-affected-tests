@@ -5,7 +5,7 @@ struct TrailingWhitespace: Rule {
             line.text.last == " " || line.text.last == "\t"
         }.map { line in
             let kept = line.text.reversed().drop { character in character == " " || character == "\t" }
-            return self.finding(in: file, line: line.number, column: kept.count + 1, "a line ends with its last character")
+            return self.finding(in: file, line: line.number, column: kept.count + 1, "end a line with its last character, never a space or a tab")
         }
     }
 
