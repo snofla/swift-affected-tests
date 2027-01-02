@@ -187,10 +187,10 @@ exit $status
 ```
 
 Without `--ignore-lock`, each `swift test` waits until the one before it lets go
-of `.build`, so the processes run one after the other. SwiftPM lists the
-option only in `swift test --help-hidden`; measured on Linux with Swift 6.2.
-When every test runs, every test target is a line; when none runs, the file is
-empty. `--format targets-json` prints the same as one JSON object on each line.
+of `.build`, so the processes run one after the other. SwiftPM lists the option
+only in `swift test --help-hidden`. When every test runs, every test target is a
+line; when none runs, the file is empty. `--format targets-json` prints the same
+as one JSON object on each line.
 
 ### Build only those test targets
 
@@ -238,9 +238,9 @@ swift test --skip-build --filter "$filter"
 The product is the package's name followed by `PackageTests`. Don't let the
 script reach the build with nothing to run: with no test target left, the
 product doesn't exist, and the build fails. A library that no selected test
-target uses isn't compiled. Measured in row 57 on a build from nothing, with a
-library of 40 files that only the test target left out uses: 3.5 s in place
-of 12.7 s on macOS, 5.9 s in place of 8.6 s on Linux, with Swift 6.2.
+target uses isn't compiled: on a build from nothing, with a library of 40
+files that only the test target left out uses, 3.5 s in place of 12.7 s on
+macOS, and 5.9 s in place of 8.6 s on Linux, with Swift 6.2.
 
 `swift package affected-tests --help ci` says how to set up a CI job around
 these lines, with a GitHub Actions workflow: which runs should select, the
