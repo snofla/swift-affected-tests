@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        label: [macos-15, macos-15-intel, macos-26, macos-14, macos-latest]
+        label: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.label }}
     timeout-minutes: 45
     steps:
