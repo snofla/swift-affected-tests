@@ -4,13 +4,13 @@ import SwiftSyntax
 /// line, as padding into columns makes. Comments and string literals are
 /// left alone.
 struct Alignment: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.tokens.compactMap { token in
-            self.finding(after: token, in: file)
+            self.violation(after: token, in: file)
         }
     }
 
-    func finding(after token: TokenSyntax, in file: SourceFile) -> Finding? {
+    func violation(after token: TokenSyntax, in file: SourceFile) -> Violation? {
         let pieces = token.trailingTrivia.pieces
         let wide = pieces.firstIndex(where: Self.isWide)
         guard let wide, wide < pieces.count - 1 || !token.endsLine else {
@@ -19,7 +19,7 @@ struct Alignment: Rule {
         let offset = pieces[..<wide].reduce(token.endPositionBeforeTrailingTrivia.utf8Offset) { offset, piece in
             offset + piece.sourceLength.utf8Length
         }
-        return self.finding(in: file, at: AbsolutePosition(utf8Offset: offset), "one space, never a run of them that pads into columns")
+        return self.violation(in: file, at: AbsolutePosition(utf8Offset: offset), "one space, never a run of them that pads into columns")
     }
 
     static func isWide(_ piece: TriviaPiece) -> Bool {

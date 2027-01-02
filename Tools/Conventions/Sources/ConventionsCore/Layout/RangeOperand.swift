@@ -3,13 +3,13 @@ import SwiftSyntax
 /// An operand of a range that is itself an expression is parenthesized, as
 /// `i..<(i + count)`.
 struct RangeOperand: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(InfixOperatorExprSyntax.self).filter { infix in
             TightRange.rangeOperator(of: infix) != nil
         }.flatMap { infix in
             [infix.leftOperand, infix.rightOperand]
         }.filter(Self.isExpression).map { operand in
-            self.finding(in: file, at: operand.positionAfterSkippingLeadingTrivia, "parenthesize an operand of a range that is an expression")
+            self.violation(in: file, at: operand.positionAfterSkippingLeadingTrivia, "parenthesize an operand of a range that is an expression")
         }
     }
 

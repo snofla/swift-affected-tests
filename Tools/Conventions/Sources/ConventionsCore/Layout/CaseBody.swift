@@ -2,11 +2,11 @@ import SwiftSyntax
 
 /// A case's body starts on the line after its pattern.
 struct CaseBody: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(SwitchCaseSyntax.self).compactMap(\.statements.first).filter { statement in
             !statement.startsLine
         }.map { statement in
-            self.finding(in: file, at: statement.positionAfterSkippingLeadingTrivia, "start a case's body on the line after its pattern")
+            self.violation(in: file, at: statement.positionAfterSkippingLeadingTrivia, "start a case's body on the line after its pattern")
         }
     }
 

@@ -7,8 +7,8 @@ import Testing
             SourceFile(path: "B.swift", text: "let a = b!\n"),
             SourceFile(path: "A.swift", text: "let a = b!  \n"),
         ]
-        let findings = Checker().findings(in: files)
-        #expect(findings.map(\.description) == [
+        let violations = Checker().violations(in: files)
+        #expect(violations.map(\.description) == [
             "A.swift:1:10: [ForceUnwrap] no force unwrap: throw, return nil, or name the missing case with guard let",
             "A.swift:1:11: [TrailingWhitespace] end a line with its last character, never a space or a tab",
             "B.swift:1:10: [ForceUnwrap] no force unwrap: throw, return nil, or name the missing case with guard let",
@@ -22,8 +22,8 @@ import Testing
         let c = d!
         let e = f!
         """
-        let findings = Checker(rules: [ForceUnwrap()]).findings(in: [SourceFile(path: "A.swift", text: source)])
-        #expect(findings.map(\.line) == [4])
+        let violations = Checker(rules: [ForceUnwrap()]).violations(in: [SourceFile(path: "A.swift", text: source)])
+        #expect(violations.map(\.line) == [4])
     }
 
     @Test func findsAnAllowanceWithoutARuleOrAReasonOrAFinding() {
@@ -33,18 +33,18 @@ import Testing
         // conventions:disable ForceUnwrap -- nothing to allow.
         let e = 1
         """
-        let findings = Checker(rules: [ForceUnwrap()]).findings(in: [SourceFile(path: "A.swift", text: source)])
-        let allowances = findings.filter { finding in finding.rule == "Allowance" }
+        let violations = Checker(rules: [ForceUnwrap()]).violations(in: [SourceFile(path: "A.swift", text: source)])
+        let allowances = violations.filter { violation in violation.rule == "Allowance" }
         #expect(allowances.map(\.message) == [
             "an allowance names a rule: \"Unwrap\" is none",
             "an allowance says why the code breaks the rule",
             "the allowance allows nothing: remove it",
         ])
-        #expect(findings.filter { finding in finding.rule == "ForceUnwrap" }.map(\.line) == [1, 2])
+        #expect(violations.filter { violation in violation.rule == "ForceUnwrap" }.map(\.line) == [1, 2])
     }
 
     @Test func runsOnlyTheRulesItIsGiven() {
         let checker = Checker(rules: [Tabs()])
-        #expect(checker.findings(in: [SourceFile(path: "A.swift", text: "let a = b!\n")]).isEmpty)
+        #expect(checker.violations(in: [SourceFile(path: "A.swift", text: "let a = b!\n")]).isEmpty)
     }
 }

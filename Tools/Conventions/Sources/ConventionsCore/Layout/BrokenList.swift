@@ -23,13 +23,13 @@ struct BrokenList: Rule {
         let close: TokenSyntax
     }
 
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes.compactMap(Self.list(of:)).compactMap { list in
-            self.finding(for: list, in: file)
+            self.violation(for: list, in: file)
         }
     }
 
-    func finding(for list: List, in file: SourceFile) -> Finding? {
+    func violation(for list: List, in file: SourceFile) -> Violation? {
         let starts = list.items.map(\.startsLine) + [list.close.leadingTrivia.breaksLine]
         guard starts.contains(true) else {
             return nil
@@ -38,13 +38,13 @@ struct BrokenList: Rule {
         let inline = list.items.first { item in !item.startsLine }
         let misplaced = list.items.first { item in file.column(of: item) != indentation + 5 }
         if let inline {
-            return self.finding(in: file, at: inline.positionAfterSkippingLeadingTrivia, "a list that breaks puts each item on a line of its own")
+            return self.violation(in: file, at: inline.positionAfterSkippingLeadingTrivia, "a list that breaks puts each item on a line of its own")
         } else if !list.close.leadingTrivia.breaksLine {
-            return self.finding(in: file, at: list.close.positionAfterSkippingLeadingTrivia, "a list that breaks puts its closing \(list.close.text) on a line of its own")
+            return self.violation(in: file, at: list.close.positionAfterSkippingLeadingTrivia, "a list that breaks puts its closing \(list.close.text) on a line of its own")
         } else if let misplaced {
-            return self.finding(in: file, at: misplaced.positionAfterSkippingLeadingTrivia, "indent an item four spaces from the line that opens its list")
+            return self.violation(in: file, at: misplaced.positionAfterSkippingLeadingTrivia, "indent an item four spaces from the line that opens its list")
         } else if file.column(of: list.close) != indentation + 1 {
-            return self.finding(in: file, at: list.close.positionAfterSkippingLeadingTrivia, "indent a closing \(list.close.text) as the line that opens its list")
+            return self.violation(in: file, at: list.close.positionAfterSkippingLeadingTrivia, "indent a closing \(list.close.text) as the line that opens its list")
         }
         return nil
     }

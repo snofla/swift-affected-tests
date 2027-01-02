@@ -564,7 +564,7 @@ if let t = model.targets.first(where: { $0.sources.contains(file) }) { return t 
 ```
 
 **Check:** `conventions`: `SelfQualification`, as far as the checked files tell:
-a bare name is a finding when the type, or one of its extensions among the
+a bare name is a violation when the type, or one of its extensions among the
 files, declares a property or a method of that name, and nothing around the use
 binds it. A member from a protocol or a superclass isn't known to it.
 

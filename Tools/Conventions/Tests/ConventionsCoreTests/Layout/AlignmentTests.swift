@@ -8,9 +8,9 @@ import Testing
         let affected = x  // a comment
         let spaced = [1: "one",   2: "two"]
         """
-        let findings = Check.findings(of: Alignment(), in: source)
-        #expect(findings.map(\.line) == [1, 2, 3])
-        #expect(findings.map(\.column) == [10, 17, 24])
+        let violations = Check.violations(of: Alignment(), in: source)
+        #expect(violations.map(\.line) == [1, 2, 3])
+        #expect(violations.map(\.column) == [10, 17, 24])
     }
 
     @Test func leavesIndentationStringsCommentsAndLineEndsAlone() {

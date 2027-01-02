@@ -1,10 +1,10 @@
 /// No tab anywhere in a file.
 struct Tabs: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.numberedLines.filter { line in
             line.text.contains("\t")
         }.map { line in
-            self.finding(in: file, line: line.number, column: Self.column(of: line.text), "indent with four spaces, never a tab")
+            self.violation(in: file, line: line.number, column: Self.column(of: line.text), "indent with four spaces, never a tab")
         }
     }
 

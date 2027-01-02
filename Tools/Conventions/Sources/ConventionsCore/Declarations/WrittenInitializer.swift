@@ -3,7 +3,7 @@ import SwiftSyntax
 /// A struct with stored properties writes out its initializer, in its
 /// declaration or an extension, unless it is only decoded.
 struct WrittenInitializer: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(StructDeclSyntax.self).filter { type in
             let name = Index.name(of: type)
             let decoded = index.inherits(name) { conformance in
@@ -11,7 +11,7 @@ struct WrittenInitializer: Rule {
             }
             return Self.hasMemberwiseProperties(type) && !index.initialized.contains(name) && !decoded
         }.map { type in
-            self.finding(in: file, at: type.name.positionAfterSkippingLeadingTrivia, "write out the initializer of \(type.name.text), even where Swift's memberwise one would do")
+            self.violation(in: file, at: type.name.positionAfterSkippingLeadingTrivia, "write out the initializer of \(type.name.text), even where Swift's memberwise one would do")
         }
     }
 

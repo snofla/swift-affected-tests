@@ -4,10 +4,10 @@ import SwiftSyntax
 /// tuple of both, as SwiftLint's proposed `unnest_switches_using_tuple` asks
 /// (realm/SwiftLint#6081).
 struct NestedSwitch: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(SwitchExprSyntax.self).compactMap { outer in
             Self.nestedSubject(of: outer).map { subject in
-                self.finding(in: file, at: outer.positionAfterSkippingLeadingTrivia, "switch once, on (\(outer.subject.trimmedDescription), \(subject)), rather than on \(subject) in every case")
+                self.violation(in: file, at: outer.positionAfterSkippingLeadingTrivia, "switch once, on (\(outer.subject.trimmedDescription), \(subject)), rather than on \(subject) in every case")
             }
         }
     }

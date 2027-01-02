@@ -4,7 +4,7 @@ import Foundation
 /// given, prints what it finds, and exits 1 when it finds anything.
 public enum Command {
     /// Runs the command with its arguments, and returns its exit status: 0
-    /// with no findings, 1 with findings, 2 when it can't run.
+    /// with no violations, 1 with violations, 2 when it can't run.
     public static func run(_ arguments: [String], output: FileHandle = .standardOutput, errors: FileHandle = .standardError) -> Int32 {
         guard !arguments.isEmpty else {
             return Self.fail("no paths to check\n\n\(Self.usage)", to: errors)
@@ -26,10 +26,10 @@ public enum Command {
             return Self.fail("no such file or directory: \(missing.joined(separator: ", "))", to: errors)
         }
         let files = paths.flatMap(Self.swiftFiles(at:)).compactMap(Self.read)
-        let findings = Checker().findings(in: files)
-        let report = findings.map(\.description) + [Self.summary(findings: findings.count, files: files.count)]
+        let violations = Checker().violations(in: files)
+        let report = violations.map(\.description) + [Self.summary(violations: violations.count, files: files.count)]
         Self.write(report.joined(separator: "\n"), to: output)
-        return findings.isEmpty ? 0 : 1
+        return violations.isEmpty ? 0 : 1
     }
 
     /// The Swift files at a path: the file itself, or those in its folder
@@ -56,15 +56,15 @@ public enum Command {
         return SourceFile(path: path, text: text)
     }
 
-    static func summary(findings: Int, files: Int) -> String {
+    static func summary(violations: Int, files: Int) -> String {
         let checked = files == 1 ? "1 file" : "\(files) files"
-        let found = switch findings {
+        let found = switch violations {
         case 0:
-            "no findings"
+            "no violations"
         case 1:
-            "1 finding"
+            "1 violation"
         default:
-            "\(findings) findings"
+            "\(violations) violations"
         }
         return "conventions: \(found) in \(checked)"
     }
@@ -88,10 +88,10 @@ public enum Command {
            conventions --list
 
     Checks the Swift files at the paths, and in their folders, against the
-    rules of CONVENTIONS.md that a program can check. Prints each finding as
+    rules of CONVENTIONS.md that a program can check. Prints each violation as
     path:line:column: [Rule] message, and exits 1 when there are any.
 
-    A comment on the line of a finding, or the line above it, allows it:
+    A comment on the line of a violation, or the line above it, allows it:
         // conventions:disable <Rule> -- <why the code breaks it>
 
     OPTIONS:

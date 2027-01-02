@@ -2,12 +2,12 @@
 /// continuation aligned under a parenthesis shows. The text of a multi-line
 /// string literal and of a block comment is left alone.
 struct Indentation: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.numberedLines.filter { line in
             let spaces = Self.spaces(of: line.text)
             return !file.literalLines.contains(line.number) && spaces < line.text.count && !spaces.isMultiple(of: 4)
         }.map { line in
-            self.finding(in: file, line: line.number, column: 1, "indent by four spaces a level, never aligned under the line above")
+            self.violation(in: file, line: line.number, column: 1, "indent by four spaces a level, never aligned under the line above")
         }
     }
 

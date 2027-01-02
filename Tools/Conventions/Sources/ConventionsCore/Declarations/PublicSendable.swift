@@ -3,22 +3,22 @@ import SwiftSyntax
 /// A public struct, and a public enum with cases, states `Sendable`, and a
 /// public closure it holds is `@Sendable`. An `Error` is `Sendable` already.
 struct PublicSendable: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         let structs = file.nodes(StructDeclSyntax.self).filter(Self.isPublic).filter { type in
             !Self.statesSendable(Index.name(of: type), index: index)
         }.map { type in
-            self.finding(in: file, at: type.name.positionAfterSkippingLeadingTrivia, "a public struct states Sendable")
+            self.violation(in: file, at: type.name.positionAfterSkippingLeadingTrivia, "a public struct states Sendable")
         }
         let enums = file.nodes(EnumDeclSyntax.self).filter(Self.isPublic).filter { type in
             Self.hasCases(type) && !Self.statesSendable(Index.name(of: type), index: index)
         }.map { type in
-            self.finding(in: file, at: type.name.positionAfterSkippingLeadingTrivia, "a public enum with cases states Sendable")
+            self.violation(in: file, at: type.name.positionAfterSkippingLeadingTrivia, "a public enum with cases states Sendable")
         }
         let closures = file.nodes(VariableDeclSyntax.self).filter(Self.isPublic).flatMap(\.bindings).filter { binding in
             let type = binding.typeAnnotation?.type
             return type?.isFunction == true && type?.isSendableFunction == false
         }.map { binding in
-            self.finding(in: file, at: binding.positionAfterSkippingLeadingTrivia, "a public closure is @Sendable")
+            self.violation(in: file, at: binding.positionAfterSkippingLeadingTrivia, "a public closure is @Sendable")
         }
         return structs + enums + closures
     }

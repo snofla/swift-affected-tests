@@ -2,12 +2,12 @@ import SwiftSyntax
 
 /// A range is written tight, as `a..<b`.
 struct TightRange: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(InfixOperatorExprSyntax.self).compactMap(Self.rangeOperator(of:)).filter { token in
             let previous = token.previousToken(viewMode: .sourceAccurate)?.trailingTrivia.hasSpaces ?? false
             return previous || token.trailingTrivia.hasSpaces
         }.map { token in
-            self.finding(in: file, at: token.positionAfterSkippingLeadingTrivia, "write a range tight, as a\(token.text)b")
+            self.violation(in: file, at: token.positionAfterSkippingLeadingTrivia, "write a range tight, as a\(token.text)b")
         }
     }
 

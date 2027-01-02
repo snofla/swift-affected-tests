@@ -2,7 +2,7 @@ import SwiftSyntax
 
 /// A member is written with `self.`, a static one with `Self.`.
 ///
-/// Best effort: a bare name is a finding when the type around it, or one of
+/// Best effort: a bare name is a violation when the type around it, or one of
 /// its extensions among the checked files, declares a property or a method
 /// of that name, and no parameter, local or pattern around the use binds it.
 /// Members a type gets from a protocol, a superclass or an unchecked file
@@ -23,13 +23,13 @@ struct SelfQualification: Rule {
         let isStatic: Bool
     }
 
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(DeclReferenceExprSyntax.self).filter(Self.isBare).compactMap { reference in
-            self.finding(for: reference, in: file, index: index)
+            self.violation(for: reference, in: file, index: index)
         }
     }
 
-    func finding(for reference: DeclReferenceExprSyntax, in file: SourceFile, index: Index) -> Finding? {
+    func violation(for reference: DeclReferenceExprSyntax, in file: SourceFile, index: Index) -> Violation? {
         let name = reference.baseName.text
         let member = Self.member(around: reference)
         let members = member.flatMap { member in index.members[member.type] }
@@ -39,7 +39,7 @@ struct SelfQualification: Rule {
         guard !Self.localNames(around: reference, upTo: member.declaration).contains(name) else {
             return nil
         }
-        return self.finding(in: file, at: reference.positionAfterSkippingLeadingTrivia, "write \(qualifier).\(name): a member is always qualified")
+        return self.violation(in: file, at: reference.positionAfterSkippingLeadingTrivia, "write \(qualifier).\(name): a member is always qualified")
     }
 
     /// Whether the reference is a plain name, not the member of an
@@ -86,7 +86,7 @@ struct SelfQualification: Rule {
     /// The names that the code around a node binds, up to its member: the
     /// parameters, the locals of the blocks around it, and what the
     /// conditions and patterns around it bind. A local declared after the
-    /// use counts too, which can only hide a finding.
+    /// use counts too, which can only hide a violation.
     static func localNames(around node: some SyntaxProtocol, upTo member: Syntax) -> Set<String> {
         let ancestors = Syntax(node).ancestors
         let scope = ancestors.prefix { ancestor in ancestor.id != member.id } + [member]

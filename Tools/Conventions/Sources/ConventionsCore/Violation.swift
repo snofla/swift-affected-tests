@@ -1,5 +1,5 @@
 /// A place where a file breaks a rule.
-struct Finding: Comparable, CustomStringConvertible, Sendable {
+struct Violation: Comparable, CustomStringConvertible, Sendable {
     init(rule: String, path: String, line: Int, column: Int, message: String) {
         self.rule = rule
         self.path = path
@@ -8,7 +8,7 @@ struct Finding: Comparable, CustomStringConvertible, Sendable {
         self.message = message
     }
 
-    static func < (lhs: Finding, rhs: Finding) -> Bool {
+    static func < (lhs: Violation, rhs: Violation) -> Bool {
         (lhs.path, lhs.line, lhs.column, lhs.rule) < (rhs.path, rhs.line, rhs.column, rhs.rule)
     }
 

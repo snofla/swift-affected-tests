@@ -3,13 +3,13 @@ import SwiftSyntax
 /// A type lays out its members in groups: an enum's cases, nested types,
 /// initializers, methods, properties.
 struct MemberOrder: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(MemberBlockSyntax.self).flatMap { block in
-            self.findings(in: block, file: file)
+            self.violations(in: block, file: file)
         }
     }
 
-    func findings(in block: MemberBlockSyntax, file: SourceFile) -> [Finding] {
+    func violations(in block: MemberBlockSyntax, file: SourceFile) -> [Violation] {
         let ranked = Index.declarations(in: block).compactMap { declaration in
             Self.rank(of: declaration).map { rank in (declaration: declaration, rank: rank) }
         }
@@ -20,7 +20,7 @@ struct MemberOrder: Rule {
                 return nil
             }
             let message = "this \(Self.names[member.rank]) is below a \(Self.names[above]): members go cases, nested types, initializers, methods, properties"
-            return self.finding(in: file, at: member.declaration.positionAfterSkippingLeadingTrivia, message)
+            return self.violation(in: file, at: member.declaration.positionAfterSkippingLeadingTrivia, message)
         }
     }
 

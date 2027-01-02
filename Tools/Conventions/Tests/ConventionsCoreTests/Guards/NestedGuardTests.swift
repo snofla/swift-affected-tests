@@ -26,9 +26,9 @@ import Testing
             }
         }
         """
-        let findings = Check.findings(of: NestedGuard(), in: source)
-        #expect(findings.map(\.line) == [3, 8, 15])
-        #expect(findings.last?.message == "a guard in a case: put the condition in the case's pattern")
+        let violations = Check.violations(of: NestedGuard(), in: source)
+        #expect(violations.map(\.line) == [3, 8, 15])
+        #expect(violations.last?.message == "a guard in a case: put the condition in the case's pattern")
     }
 
     @Test func leavesAGuardInAClosureInsideAnIfAlone() {

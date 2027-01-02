@@ -1,10 +1,10 @@
 /// An opening brace ends the line that opens its block.
 struct LoneBrace: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.numberedLines.filter { line in
             !file.literalLines.contains(line.number) && line.text.split(separator: " ") == ["{"]
         }.map { line in
-            self.finding(in: file, line: line.number, column: line.text.count - line.text.drop { $0 == " " }.count + 1, "an opening brace ends the line that opens its block")
+            self.violation(in: file, line: line.number, column: line.text.count - line.text.drop { $0 == " " }.count + 1, "an opening brace ends the line that opens its block")
         }
     }
 

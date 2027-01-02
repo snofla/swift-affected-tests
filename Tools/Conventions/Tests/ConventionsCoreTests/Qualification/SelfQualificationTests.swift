@@ -15,9 +15,9 @@ import Testing
             static let limit = 3
         }
         """
-        let findings = Check.findings(of: SelfQualification(), in: source)
-        #expect(findings.map(\.line) == [3, 3, 3])
-        #expect(findings.map(\.message) == [
+        let violations = Check.violations(of: SelfQualification(), in: source)
+        #expect(violations.map(\.line) == [3, 3, 3])
+        #expect(violations.map(\.message) == [
             "write self.g: a member is always qualified",
             "write self.count: a member is always qualified",
             "write Self.limit: a member is always qualified",

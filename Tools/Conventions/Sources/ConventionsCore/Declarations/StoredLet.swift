@@ -2,11 +2,11 @@ import SwiftSyntax
 
 /// Every stored property of every type is a `let`.
 struct StoredLet: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(VariableDeclSyntax.self).filter { variable in
             variable.bindingSpecifier.tokenKind == .keyword(.var) && Self.isMember(variable) && variable.bindings.contains(where: \.isStored)
         }.map { variable in
-            self.finding(in: file, at: variable.bindingSpecifier.positionAfterSkippingLeadingTrivia, "a stored property is a let: a change makes a new value")
+            self.violation(in: file, at: variable.bindingSpecifier.positionAfterSkippingLeadingTrivia, "a stored property is a let: a change makes a new value")
         }
     }
 

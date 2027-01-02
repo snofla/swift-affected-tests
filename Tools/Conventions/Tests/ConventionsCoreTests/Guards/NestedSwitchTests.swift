@@ -3,7 +3,7 @@ import Testing
 
 @Suite struct NestedSwitchTests {
     /// The triggering examples of SwiftLint's `unnest_switches_using_tuple`
-    /// (realm/SwiftLint#6081): the finding is at the outer switch.
+    /// (realm/SwiftLint#6081): the violation is at the outer switch.
     @Test func findsSwiftLintsTriggeringExamples() {
         let source = """
         func f() {
@@ -41,9 +41,9 @@ import Testing
             }
         }
         """
-        let findings = Check.findings(of: NestedSwitch(), in: source)
-        #expect(findings.map(\.line) == [2, 18])
-        #expect(findings.first?.message == "switch once, on (a, b), rather than on b in every case")
+        let violations = Check.violations(of: NestedSwitch(), in: source)
+        #expect(violations.map(\.line) == [2, 18])
+        #expect(violations.first?.message == "switch once, on (a, b), rather than on b in every case")
     }
 
     /// Its non-triggering examples: a case that declares the name before
@@ -159,9 +159,9 @@ import Testing
             }
         }
         """
-        let findings = Check.findings(of: NestedSwitch(), in: source)
-        #expect(findings.map(\.line) == [2])
-        #expect(findings.first?.message == "switch once, on (self.mode, self.kind), rather than on self.kind in every case")
+        let violations = Check.violations(of: NestedSwitch(), in: source)
+        #expect(violations.map(\.line) == [2])
+        #expect(violations.first?.message == "switch once, on (self.mode, self.kind), rather than on self.kind in every case")
     }
 
     /// Switches on different values, on an expression that is no name, or

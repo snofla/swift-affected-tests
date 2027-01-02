@@ -39,9 +39,9 @@ import Testing
             x: Int,
             y: Int) {}
         """
-        let findings = Check.findings(of: BrokenList(), in: source)
-        #expect(findings.map(\.line) == [3])
-        #expect(findings.map(\.message) == ["a list that breaks puts its closing ) on a line of its own"])
+        let violations = Check.violations(of: BrokenList(), in: source)
+        #expect(violations.map(\.line) == [3])
+        #expect(violations.map(\.message) == ["a list that breaks puts its closing ) on a line of its own"])
     }
 
     @Test func findsItemsAndAClosingParenthesisIndentedOtherwise() {

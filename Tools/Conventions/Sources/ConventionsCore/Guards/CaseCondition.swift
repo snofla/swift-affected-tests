@@ -3,11 +3,11 @@ import SwiftSyntax
 /// A case's condition is in its pattern: its body doesn't start with an
 /// `if` that only exits. A guard in a case is `NestedGuard`'s.
 struct CaseCondition: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(SwitchCaseSyntax.self).compactMap { switchCase in
             switchCase.statements.first.flatMap(Self.exitingIf(_:))
         }.map { ifExpression in
-            self.finding(in: file, at: ifExpression.positionAfterSkippingLeadingTrivia, "an if that only exits, at the start of a case: put the condition in the case's pattern, as case … where")
+            self.violation(in: file, at: ifExpression.positionAfterSkippingLeadingTrivia, "an if that only exits, at the start of a case: put the condition in the case's pattern, as case … where")
         }
     }
 

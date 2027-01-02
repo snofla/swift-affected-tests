@@ -3,7 +3,7 @@ import SwiftSyntax
 /// A binary operator, `=` and the ternary's `?` and `:` have a space on each
 /// side, or a line break. A range's operator is `TightRange`'s.
 struct OperatorSpacing: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         let binary = file.nodes(InfixOperatorExprSyntax.self).compactMap(Self.spacedOperator(of:))
         let ternary = file.nodes(TernaryExprSyntax.self).flatMap { ternary in
             [ternary.questionMark, ternary.colon]
@@ -11,7 +11,7 @@ struct OperatorSpacing: Rule {
         return (binary + ternary).filter { token in
             !Self.isSpaced(token)
         }.map { token in
-            self.finding(in: file, at: token.positionAfterSkippingLeadingTrivia, "a space on each side of \(token.text)")
+            self.violation(in: file, at: token.positionAfterSkippingLeadingTrivia, "a space on each side of \(token.text)")
         }
     }
 

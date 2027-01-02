@@ -27,9 +27,9 @@ import Testing
             struct Late {}
         }
         """
-        let findings = Check.findings(of: MemberOrder(), in: source)
-        #expect(findings.map(\.line) == [3, 4, 5])
-        #expect(findings.first?.message.hasPrefix("this method is below a property") == true)
+        let violations = Check.violations(of: MemberOrder(), in: source)
+        #expect(violations.map(\.line) == [3, 4, 5])
+        #expect(violations.first?.message.hasPrefix("this method is below a property") == true)
     }
 
     @Test func readsMembersInsideAnIfAsMembersOfTheType() {

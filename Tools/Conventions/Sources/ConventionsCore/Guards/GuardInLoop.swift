@@ -3,11 +3,11 @@ import SwiftSyntax
 /// A guard in a loop exits with `continue` or `break`, after at most one
 /// statement.
 struct GuardInLoop: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(GuardStmtSyntax.self).filter { guardStatement in
             Scope(around: guardStatement) == .loop && !Self.exits(guardStatement.body.statements)
         }.map { guardStatement in
-            self.finding(in: file, at: guardStatement.elseKeyword.positionAfterSkippingLeadingTrivia, "a guard in a loop exits with continue or break, after at most one step")
+            self.violation(in: file, at: guardStatement.elseKeyword.positionAfterSkippingLeadingTrivia, "a guard in a loop exits with continue or break, after at most one step")
         }
     }
 

@@ -1,7 +1,7 @@
 /// `main.swift` starts with its top-level code, after its imports: no code,
 /// and no global variable, after the first declaration.
 struct TopLevelCodeFirst: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         guard file.isMain else {
             return []
         }
@@ -12,7 +12,7 @@ struct TopLevelCodeFirst: Rule {
         return items[(first ?? items.endIndex)...].filter { item in
             TopLevel(item, inMain: true) == .code
         }.map { item in
-            self.finding(in: file, at: item.positionAfterSkippingLeadingTrivia, "top-level code comes first, before the declarations it uses")
+            self.violation(in: file, at: item.positionAfterSkippingLeadingTrivia, "top-level code comes first, before the declarations it uses")
         }
     }
 

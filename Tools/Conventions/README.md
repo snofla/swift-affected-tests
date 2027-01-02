@@ -12,14 +12,14 @@ swift run --package-path Tools/Conventions conventions --list
 swift test --package-path Tools/Conventions
 ```
 
-It prints each finding as `path:line:column: [Rule] message`, and exits 1
+It prints each violation as `path:line:column: [Rule] message`, and exits 1
 when there are any, 0 when there are none and 2 when it can't run. CI runs its
 tests and then the checker, on Linux.
 
-## Allowing a finding
+## Allowing a violation
 
 Where the code breaks a rule on purpose, as CONVENTIONS.md allows for a force
-unwrap that can't fail, a comment on the line of the finding, or on the line
+unwrap that can't fail, a comment on the line of the violation, or on the line
 above it, names the rule and, after ` -- `, says why:
 
 ```swift
@@ -32,7 +32,7 @@ and the next, never the rest of the file, so no `enable` follows it.
 `grep -rn 'conventions:disable' Sources Plugins Tests` lists every one.
 
 An allowance that names no rule, says no reason or allows nothing is a
-finding itself, so a stale one shows.
+violation itself, so a stale one shows.
 
 ## Adding a rule
 
@@ -40,13 +40,13 @@ A rule is a type of its own, in the folder of its group under
 `Sources/ConventionsCore`, with a test suite of its own in the same folder
 under `Tests/ConventionsCoreTests`:
 
-1. Write a struct that conforms to `Rule`. `findings(in:index:)` returns
+1. Write a struct that conforms to `Rule`. `violations(in:index:)` returns
    where a file breaks the rule; `group` is its `RuleGroup`, and `section` the
    heading of the section of CONVENTIONS.md it checks, which `RulesTests`
-   checks the document has. Its name, the type's, is what a finding and an
+   checks the document has. Its name, the type's, is what a violation and an
    allowance write.
 2. Add it to `Rules.all`, with the rules of its group.
-3. Write its suite, `<Rule>Tests`, with `Check.findings(of:in:)` or
+3. Write its suite, `<Rule>Tests`, with `Check.violations(of:in:)` or
    `Check.lines(of:in:)`: what it finds, and what it leaves alone.
 4. Run it over the repository, and fix or allow what it finds, in a commit
    of its own.
@@ -62,13 +62,13 @@ extensions are in other files. `Syntax+Conventions.swift` holds the helpers
 more than one rule uses.
 
 A rule that only one kind of node needs reads those nodes and maps them to
-findings:
+violations:
 
 ```swift
 struct ForceUnwrap: Rule {
-    func findings(in file: SourceFile, index: Index) -> [Finding] {
+    func violations(in file: SourceFile, index: Index) -> [Violation] {
         file.nodes(ForceUnwrapExprSyntax.self).map { unwrap in
-            self.finding(in: file, at: unwrap.exclamationMark.positionAfterSkippingLeadingTrivia, "no force unwrap")
+            self.violation(in: file, at: unwrap.exclamationMark.positionAfterSkippingLeadingTrivia, "no force unwrap")
         }
     }
 

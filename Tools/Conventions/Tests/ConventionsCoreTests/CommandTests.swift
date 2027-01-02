@@ -12,7 +12,7 @@ import Testing
         ])
         let run = try Self.run([folder])
         #expect(run.status == 1)
-        #expect(run.output == "\(folder)/Sources/A.swift:1:10: [ForceUnwrap] no force unwrap: throw, return nil, or name the missing case with guard let\nconventions: 1 finding in 2 files\n")
+        #expect(run.output == "\(folder)/Sources/A.swift:1:10: [ForceUnwrap] no force unwrap: throw, return nil, or name the missing case with guard let\nconventions: 1 violation in 2 files\n")
         #expect(run.errors.isEmpty)
     }
 
@@ -20,11 +20,11 @@ import Testing
         let folder = try Self.folder(with: ["A.swift": "let a = 1\n"])
         let run = try Self.run(["\(folder)/A.swift"])
         #expect(run.status == 0)
-        #expect(run.output == "conventions: no findings in 1 file\n")
+        #expect(run.output == "conventions: no violations in 1 file\n")
     }
 
     @Test func countsFindingsInTheSummary() {
-        #expect(Command.summary(findings: 2, files: 3) == "conventions: 2 findings in 3 files")
+        #expect(Command.summary(violations: 2, files: 3) == "conventions: 2 violations in 3 files")
     }
 
     @Test func exitsTwoWithoutPathsOrWithAMissingOne() throws {
