@@ -109,6 +109,9 @@ struct AffectedTestsPlugin: CommandPlugin {
             "root": package.directoryURL.path,
             "targets": self.targets(of: package, localProducts: localProducts, packageProducts: packageProducts),
             "units": units,
+            // SwiftPM's context shows no plugin target, and no target's use
+            // of a plugin (row 32).
+            "pluginsUnlisted": true,
         ]
     }
 

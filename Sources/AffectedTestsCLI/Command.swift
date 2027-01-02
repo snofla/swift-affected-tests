@@ -32,7 +32,7 @@ public enum Command {
     /// project with `--check`.
     static func run(_ options: Options, console: Console) throws -> Int32 {
         let packagePath = URL(fileURLWithPath: options.packagePath).standardizedFileURL.path
-        let project = try Self.loadProject(options, packagePath: packagePath)
+        let project = Self.listingPlugins(options, in: try Self.loadProject(options, packagePath: packagePath), console: console)
         guard !options.check else {
             return try Self.check(options, project: project, console: console)
         }
@@ -66,6 +66,9 @@ public enum Command {
         }
         if let pinsWarning = selection.pinsWarning {
             console.writeError(pinsWarning)
+        }
+        if let pluginsWarning = selection.pluginsWarning {
+            console.writeError(pluginsWarning)
         }
         for line in try Self.output(of: selection, format: options.format, root: root) {
             console.write(line)
@@ -109,6 +112,30 @@ public enum Command {
 
     /// The project: from `--model` when given, otherwise from the reader
     /// of the unit at the package path, `Project.SwiftPackageReader` (row 88).
+    /// `project` with its plugins and their uses, when it doesn't list
+    /// them and `--read-manifests` asks for them (row 32). When
+    /// `dump-package` fails, a warning says so, and `project` is kept: a
+    /// change that may be a plugin's runs every test target whole.
+    static func listingPlugins(
+        _ options: Options,
+        in project: Project.Model,
+        reader: Project.SwiftPackageReader = .init(),
+        console: Console
+    ) -> Project.Model {
+        guard project.pluginsUnlisted, options.readManifests else {
+            return project
+        }
+        do {
+            return try reader.listingPlugins(of: project)
+        } catch {
+            console.writeError(
+                "warning: --read-manifests couldn't read the plugins with swift package dump-package (\(error)), "
+                    + "so a change that may be a plugin's runs every test target whole"
+            )
+            return project
+        }
+    }
+
     static func loadProject(_ options: Options, packagePath: String) throws -> Project.Model {
         guard let modelPath = options.modelPath else {
             return try Project.SwiftPackageReader().project(at: packagePath)

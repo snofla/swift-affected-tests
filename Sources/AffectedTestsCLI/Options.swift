@@ -23,7 +23,8 @@ struct Options: Equatable {
         explain: Bool,
         scanner: String,
         timingsPaths: [String] = [],
-        check: Bool = false
+        check: Bool = false,
+        readManifests: Bool = false
     ) {
         self.base = base
         self.includeUncommitted = includeUncommitted
@@ -36,6 +37,7 @@ struct Options: Equatable {
         self.scanner = scanner
         self.timingsPaths = timingsPaths
         self.check = check
+        self.readManifests = readManifests
     }
 
     /// What `arguments` ask for: the usage whenever `-h` or `--help` is among
@@ -79,7 +81,8 @@ struct Options: Equatable {
                 // Given once for each file: Swift Testing and XCTest write
                 // one each (row 84).
                 timings.append(try value(argument))
-            case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain", "--check":
+            case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain", "--check",
+                 "--read-manifests":
                 flags.insert(argument)
             default:
                 throw CommandError("unknown argument \(argument)\n\n\(Self.usage)")
@@ -104,7 +107,8 @@ struct Options: Equatable {
             explain: flags.contains("--explain"),
             scanner: try Self.builtInScanner(values["--scanner"] ?? "syntax"),
             timingsPaths: timings,
-            check: flags.contains("--check")
+            check: flags.contains("--check"),
+            readManifests: flags.contains("--read-manifests")
         )
         return .run(options)
     }
@@ -170,6 +174,9 @@ struct Options: Equatable {
     let timingsPaths: [String]
     /// True for `--check`, which checks the project instead of selecting.
     let check: Bool
+    /// True for `--read-manifests`, which reads the plugins and their uses
+    /// that a model doesn't list from `swift package dump-package` (row 32).
+    let readManifests: Bool
 
     /// The topic that the first of `arguments`, the words after `--help`,
     /// names, or nil when there is none or it is an option.
@@ -218,6 +225,10 @@ struct Options: Equatable {
                                 the output of `swift package describe --type json`, or the tool's
                                 own model, which the plugin writes. Its paths are absolute: make
                                 it from this checkout, at this path.
+      --read-manifests          Read the build-tool plugins, and the targets that use them, with
+                                `swift package dump-package` in each package, when the model
+                                doesn't list them, as the plugin's doesn't. Without it, a change
+                                that may be a plugin's runs every test target whole, and warns.
 
     SELECTION
       --run-all-on-unowned      (default) Run everything when a changed file in the package belongs

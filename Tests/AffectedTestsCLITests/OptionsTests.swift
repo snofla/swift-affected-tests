@@ -39,6 +39,7 @@ import Testing
             "--format", "json",
             "--explain",
             "--scanner", "token",
+            "--read-manifests",
         ]
         let expected = Options(
             base: "origin/main",
@@ -49,7 +50,8 @@ import Testing
             runAllOnUnowned: true,
             format: "json",
             explain: true,
-            scanner: "token"
+            scanner: "token",
+            readManifests: true
         )
         #expect(try Options.parse(arguments) == .run(expected))
     }

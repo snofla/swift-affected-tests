@@ -16,12 +16,16 @@ public enum Project {
     /// another unit: their targets join the graph that a change is followed
     /// through, and their tests are not run.
     public struct Model: Equatable, Sendable {
-        /// - Parameter ambiguities: the dependencies the reader couldn't tell
-        ///   for sure.
-        public init(root: Unit, units: [Unit] = [], ambiguities: [Ambiguity] = []) {
+        /// - Parameters:
+        ///   - ambiguities: the dependencies the reader couldn't tell for
+        ///     sure.
+        ///   - pluginsUnlisted: true when the model lists neither the
+        ///     package's plugins nor which targets use them.
+        public init(root: Unit, units: [Unit] = [], ambiguities: [Ambiguity] = [], pluginsUnlisted: Bool = false) {
             self.root = root
             self.units = units
             self.ambiguities = ambiguities
+            self.pluginsUnlisted = pluginsUnlisted
         }
 
         /// The target named `name`, in any unit.
@@ -43,7 +47,12 @@ public enum Project {
         /// The same project with every path standardised and symlinks
         /// resolved.
         public func normalized() -> Model {
-            Model(root: self.root.normalized(), units: self.units.map { $0.normalized() }, ambiguities: self.ambiguities)
+            Model(
+                root: self.root.normalized(),
+                units: self.units.map { $0.normalized() },
+                ambiguities: self.ambiguities,
+                pluginsUnlisted: self.pluginsUnlisted
+            )
         }
 
         /// The unit whose tests are selected.
@@ -53,6 +62,11 @@ public enum Project {
         /// The dependencies the reader couldn't tell for sure, such as one on
         /// a product name that two local packages have.
         public let ambiguities: [Ambiguity]
+        /// True when the model lists neither the package's plugins nor which
+        /// targets use them, as the plugin's doesn't: SwiftPM's context shows
+        /// neither (row 32). A change that may be a build-tool plugin's, or
+        /// its tool's, then reaches every target.
+        public let pluginsUnlisted: Bool
 
         /// The targets of the root, then those of the other units.
         public var allTargets: [Target] {
@@ -278,6 +292,20 @@ public enum Project {
             }
         }
 
+        /// The same target with `dependencies` in place of its own.
+        public func with(dependencies: [String]) -> Target {
+            Target(
+                name: self.name,
+                moduleName: self.moduleName,
+                kind: self.kind,
+                directory: self.directory,
+                sources: self.sources,
+                dependencies: dependencies,
+                isInDynamicLibrary: self.isInDynamicLibrary,
+                packageProducts: self.packageProducts
+            )
+        }
+
         /// The same target with `packageProducts` in place of its own.
         public func with(packageProducts: [PackageProduct]) -> Target {
             Target(
@@ -404,7 +432,7 @@ public enum Project {
 
 extension Project.Model: Codable {
     private enum CodingKeys: String, CodingKey {
-        case root, targets, units
+        case root, targets, units, pluginsUnlisted
     }
 
     /// Reads a project as `--model` gives it: the root unit's folder and
@@ -418,7 +446,8 @@ extension Project.Model: Codable {
             targets: try container.decode([Project.Target].self, forKey: .targets)
         )
         let units = try container.decodeIfPresent([Project.Unit].self, forKey: .units) ?? []
-        self.init(root: root, units: units)
+        let unlisted = try container.decodeIfPresent(Bool.self, forKey: .pluginsUnlisted) ?? false
+        self.init(root: root, units: units, pluginsUnlisted: unlisted)
     }
 
     /// The project in a file that `--model` names: the tool's own model, as
@@ -450,5 +479,8 @@ extension Project.Model: Codable {
         try container.encode(self.root.directory, forKey: .root)
         try container.encode(self.root.targets, forKey: .targets)
         try container.encode(self.units, forKey: .units)
+        if self.pluginsUnlisted {
+            try container.encode(true, forKey: .pluginsUnlisted)
+        }
     }
 }
