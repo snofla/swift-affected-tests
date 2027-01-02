@@ -1,0 +1,113 @@
+import Foundation
+
+/// The `conventions` command: checks the Swift files under the paths it is
+/// given, prints what it finds, and exits 1 when it finds anything.
+public enum Command {
+    /// Runs the command with its arguments, and returns its exit status: 0
+    /// with no findings, 1 with findings, 2 when it can't run.
+    public static func run(_ arguments: [String], output: FileHandle = .standardOutput, errors: FileHandle = .standardError) -> Int32 {
+        guard !arguments.isEmpty else {
+            return Self.fail("no paths to check\n\n\(Self.usage)", to: errors)
+        }
+        guard !arguments.contains("--help") else {
+            return Self.print(Self.usage, to: output)
+        }
+        guard !arguments.contains("--list") else {
+            return Self.print(Self.list, to: output)
+        }
+        return Self.check(arguments, output: output, errors: errors)
+    }
+
+    static func check(_ paths: [String], output: FileHandle, errors: FileHandle) -> Int32 {
+        let missing = paths.filter { path in
+            !FileManager.default.fileExists(atPath: path)
+        }
+        guard missing.isEmpty else {
+            return Self.fail("no such file or directory: \(missing.joined(separator: ", "))", to: errors)
+        }
+        let files = paths.flatMap(Self.swiftFiles(at:)).compactMap(Self.read)
+        let findings = Checker().findings(in: files)
+        let report = findings.map(\.description) + [Self.summary(findings: findings.count, files: files.count)]
+        Self.write(report.joined(separator: "\n"), to: output)
+        return findings.isEmpty ? 0 : 1
+    }
+
+    /// The Swift files at a path: the file itself, or those in its folder
+    /// and its folders, leaving out hidden ones such as `.build`.
+    static func swiftFiles(at path: String) -> [String] {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            return [path]
+        }
+        let contents = FileManager.default.subpaths(atPath: path) ?? []
+        let visible = contents.filter { relative in
+            relative.hasSuffix(".swift") && !relative.split(separator: "/").contains { $0.hasPrefix(".") }
+        }
+        let prefix = path.hasSuffix("/") ? path : path + "/"
+        return visible.sorted().map { relative in
+            prefix + relative
+        }
+    }
+
+    static func read(_ path: String) -> SourceFile? {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+            return nil
+        }
+        return SourceFile(path: path, text: text)
+    }
+
+    static func summary(findings: Int, files: Int) -> String {
+        let checked = files == 1 ? "1 file" : "\(files) files"
+        let found = switch findings {
+        case 0:
+            "no findings"
+        case 1:
+            "1 finding"
+        default:
+            "\(findings) findings"
+        }
+        return "conventions: \(found) in \(checked)"
+    }
+
+    static func print(_ text: String, to handle: FileHandle) -> Int32 {
+        Self.write(text, to: handle)
+        return 0
+    }
+
+    static func fail(_ message: String, to handle: FileHandle) -> Int32 {
+        Self.write("conventions: \(message)", to: handle)
+        return 2
+    }
+
+    static func write(_ text: String, to handle: FileHandle) {
+        handle.write(Data((text + "\n").utf8))
+    }
+
+    static let usage = """
+    USAGE: conventions <path> ...
+           conventions --list
+
+    Checks the Swift files at the paths, and in their folders, against the
+    rules of CONVENTIONS.md that a program can check. Prints each finding as
+    path:line:column: [Rule] message, and exits 1 when there are any.
+
+    A comment on the line of a finding, or the line above it, allows it:
+        // conventions: allow <Rule>: <why the code breaks it>
+
+    OPTIONS:
+      --list    Lists the rules, with the section of CONVENTIONS.md each checks.
+      --help    Prints this text.
+    """
+
+    /// The rules by group, each with the section of CONVENTIONS.md it checks.
+    static var list: String {
+        RuleGroup.allCases.map { group in
+            let rules = Rules.all.filter { rule in
+                rule.group == group
+            }.map { rule in
+                "  \(rule.name): \(rule.section)"
+            }
+            return ([group.rawValue] + rules).joined(separator: "\n")
+        }.joined(separator: "\n\n")
+    }
+}

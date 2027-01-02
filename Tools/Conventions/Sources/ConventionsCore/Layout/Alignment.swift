@@ -1,0 +1,39 @@
+import SwiftSyntax
+
+/// One space goes where the grammar wants one: no run of spaces inside a
+/// line, as padding into columns makes. Comments and string literals are
+/// left alone.
+struct Alignment: Rule {
+    func findings(in file: SourceFile, index: Index) -> [Finding] {
+        file.tokens.compactMap { token in
+            self.finding(after: token, in: file)
+        }
+    }
+
+    func finding(after token: TokenSyntax, in file: SourceFile) -> Finding? {
+        let pieces = token.trailingTrivia.pieces
+        let wide = pieces.firstIndex(where: Self.isWide)
+        guard let wide, wide < pieces.count - 1 || !token.endsLine else {
+            return nil
+        }
+        let offset = pieces[..<wide].reduce(token.endPositionBeforeTrailingTrivia.utf8Offset) { offset, piece in
+            offset + piece.sourceLength.utf8Length
+        }
+        return self.finding(in: file, at: AbsolutePosition(utf8Offset: offset), "one space, never a run of them that pads into columns")
+    }
+
+    static func isWide(_ piece: TriviaPiece) -> Bool {
+        guard case .spaces(let count) = piece else {
+            return false
+        }
+        return count > 1
+    }
+
+    var group: RuleGroup {
+        .layout
+    }
+
+    var section: String {
+        "No vertical alignment"
+    }
+}

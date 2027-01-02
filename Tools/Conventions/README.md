@@ -1,0 +1,79 @@
+# conventions
+
+Checks the Swift files of this repository against the rules of
+[CONVENTIONS.md](../../CONVENTIONS.md) that a program can check. It is a
+package of its own, so that the tool's package doesn't build it, and it reads
+the code with swift-syntax, at the version the tool takes. Item 42 of
+TODOs-Archive.md.
+
+```sh
+swift run --package-path Tools/Conventions conventions Sources Plugins Tests Package.swift Tools/Conventions
+swift run --package-path Tools/Conventions conventions --list
+swift test --package-path Tools/Conventions
+```
+
+It prints each finding as `path:line:column: [Rule] message`, and exits 1
+when there are any, 0 when there are none and 2 when it can't run. CI runs its
+tests and then the checker, on Linux.
+
+## Allowing a finding
+
+Where the code breaks a rule on purpose, as CONVENTIONS.md allows for a force
+unwrap that can't fail, a comment on the line of the finding, or on the line
+above it, names the rule and says why:
+
+```swift
+// conventions: allow ForceUnwrap: the pattern is a literal, which compiles.
+let pattern = try! Regex("[a-z]+")
+```
+
+An allowance that names no rule, says no reason or allows nothing is a
+finding itself, so a stale one shows.
+
+## Adding a rule
+
+A rule is a type of its own, in the folder of its group under
+`Sources/ConventionsCore`, with a test suite of its own in the same folder
+under `Tests/ConventionsCoreTests`:
+
+1. Write a struct that conforms to `Rule`. `findings(in:index:)` returns
+   where a file breaks the rule; `group` is its `RuleGroup`, and `section` the
+   heading of the section of CONVENTIONS.md it checks, which `RulesTests`
+   checks the document has. Its name, the type's, is what a finding and an
+   allowance write.
+2. Add it to `Rules.all`, with the rules of its group.
+3. Write its suite, `<Rule>Tests`, with `Check.findings(of:in:)` or
+   `Check.lines(of:in:)`: what it finds, and what it leaves alone.
+4. Run it over the repository, and fix or allow what it finds, in a commit
+   of its own.
+5. In CONVENTIONS.md, say in the section's **Check:** that the rule checks it.
+
+`SourceFile` parses a file once, with the standard operators folded, and gives
+a rule its lines, its tokens, every node of a kind (`file.nodes(_:)`), its
+comments, and the lines inside string literals and block comments, which the
+layout rules leave alone. `Index` holds what all the checked files declare
+about each type: its members, its inherited types, whether it writes an
+initializer and whether it is a namespace, for a rule about a type whose
+extensions are in other files. `Syntax+Conventions.swift` holds the helpers
+more than one rule uses.
+
+A rule that only one kind of node needs reads those nodes and maps them to
+findings:
+
+```swift
+struct ForceUnwrap: Rule {
+    func findings(in file: SourceFile, index: Index) -> [Finding] {
+        file.nodes(ForceUnwrapExprSyntax.self).map { unwrap in
+            self.finding(in: file, at: unwrap.exclamationMark.positionAfterSkippingLeadingTrivia, "no force unwrap")
+        }
+    }
+
+    var group: RuleGroup {
+        .optionals
+    }
+
+    var section: String {
+        "Force unwrapping is allowed only very seldom"
+    }
+}
+```
