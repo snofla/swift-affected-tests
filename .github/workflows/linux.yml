@@ -23,7 +23,11 @@
 # branch, and only those run, with the reasons in the log and the summary:
 # the tool tried on itself. The coverage runs still run every test, so a test
 # that fails there after passing here is one the selection missed. Item 72 of
-# TODOs-Archive.md.
+# TODOs-Archive.md. Both runs keep their results, and the summary compares
+# them, with Scripts/ci-selection.py: how many of the tests the selection ran
+# and their share of the full run's time, and each test that failed in the
+# full run though the selection left it out. A miss fails the job as any
+# failed test does; the summary names it. Item 37 of TODOs-Archive.md.
 #
 # Then Tools/Conventions, a package of its own, runs its tests, and checks
 # the Swift files against the rules of CONVENTIONS.md that a program can
@@ -100,10 +104,12 @@ jobs:
           swift package affected-tests --base "origin/$BASE" > affected.txt || exit 1
           mapfile -t args < affected.txt
           swift package affected-tests --base "origin/$BASE" --format explain | tee affected-explain.txt
-          swift test "${args[@]}"
+          swift test "${args[@]}" --xunit-output selected.xml
       - name: Test and measure coverage
         if: steps.changes.outputs.code == 'true'
-        run: Scripts/coverage.sh --badge coverage-badge.json | tee coverage.txt
+        # Its results, in full-swift-testing.xml, are what the summary
+        # compares the selected run's with.
+        run: Scripts/coverage.sh --badge coverage-badge.json --xunit full.xml | tee coverage.txt
       - name: Build without the default traits, warnings as errors
         if: steps.changes.outputs.code == 'true'
         run: swift build --disable-default-traits -Xswiftc -warnings-as-errors
@@ -122,6 +128,9 @@ jobs:
         # refusals are tested here, against repositories of the test's own.
         if: steps.changes.outputs.code == 'true'
         run: Scripts/test-tag-release.sh
+      - name: Test the report of what the selection missed
+        if: steps.changes.outputs.code == 'true'
+        run: Scripts/test-ci-selection.sh
       - name: Test the conventions checker
         if: steps.changes.outputs.code == 'true'
         run: swift test --package-path Tools/Conventions -Xswiftc -warnings-as-errors
@@ -153,6 +162,7 @@ jobs:
         if: always()
         env:
           CODE: ${{ steps.changes.outputs.code }}
+          EVENT: ${{ github.event_name }}
         run: |
           Scripts/ci-summary.sh Linux coverage.txt "$CODE" >> "$GITHUB_STEP_SUMMARY"
           Scripts/ci-summary.sh "Linux, without the default traits" coverage-without-traits.txt "$CODE" >> "$GITHUB_STEP_SUMMARY"
@@ -164,6 +174,9 @@ jobs:
               cat affected-explain.txt
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ "$EVENT" == pull_request && "$CODE" == true ]]; then
+            Scripts/ci-selection.py selected-swift-testing.xml full-swift-testing.xml >> "$GITHUB_STEP_SUMMARY"
           fi
 
   badge:
