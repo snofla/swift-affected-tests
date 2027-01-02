@@ -23,24 +23,10 @@ jobs:
           swift build --build-tests 2>&1 | tail -1
           git add -f Package.resolved && git -c user.name=probe -c user.email=probe@example.com commit -qm resolved
           swift test 2>&1 | grep -E 'Test run|error' || true
-          echo "== describe"
-          swift package describe --type json | python3 -c 'import json,sys; [print(t["name"], {k: v for k, v in t.items() if "depend" in k}) for t in json.load(sys.stdin)["targets"]]'
-          echo "== dump-package"
-          swift package dump-package | python3 -c 'import json,sys; [print(t["name"], json.dumps(t["dependencies"]), json.dumps(t.get("pluginUsages"))) for t in json.load(sys.stdin)["targets"]]'
-          echo "== lister"
-          swift package lister 2>&1 | grep -v '^\[' | grep -v 'Syntax\|Build\|Compiling\|Planning\|Write\|Linking' | head -12
-          for args in "dump-package" "--ignore-lock dump-package" "--scratch-path TMP dump-package"; do
-            for write in "" "--allow-writing-to-package-directory"; do
-              echo "== dumper $write: swift package $args"
-              perl -e 'alarm shift; exec @ARGV' 120 swift package $write dumper $args 2>&1 | grep -v '^\[\|Build\|Compiling\|Planning\|Write\|Linking' | tail -6 || echo "exit $?"
+          for variant in "|--ignore-lock --disable-sandbox dump-package" "|--scratch-path TMP --disable-sandbox dump-package" "--disable-sandbox|--ignore-lock dump-package" "--disable-sandbox|--ignore-lock --disable-sandbox dump-package"; do
+            outer=${variant%%|*}; args=${variant#*|}
+            for run in 1 2; do
+              echo "== run $run: swift package $outer dumper $args"
+              perl -e 'alarm shift; exec @ARGV' 120 swift package $outer dumper $args 2>&1 | grep -v '^\[\|Build\|Compiling\|Planning\|Write\|Linking' | tail -4 || echo "exit $?"
             done
-          done
-          T=$(swift build --package-path ../.. --product affected-tests --show-bin-path)/affected-tests
-          swift build --package-path ../.. --product affected-tests 2>&1 | tail -1
-          for f in app/Sources/Gen/main.swift app/Plugins/GenPlugin/plugin.swift dep/Sources/DepGen/main.swift dep/Plugins/DepPlugin/plugin.swift; do
-            echo "let changed = 1" >> ../$f
-            echo "=== $f"
-            echo "-- tool:"; "$T" --package-path . --explain 2>&1 | grep -v 'warning: the product' || true
-            echo "-- plugin:"; swift package affected-tests --explain 2>&1 | grep -v '^\[\|Build\|Compiling\|Planning\|Write\|Linking\|Fetching\|Computing\|warning: the product' || true
-            git checkout -q -- ../$f
           done
