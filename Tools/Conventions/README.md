@@ -20,12 +20,16 @@ tests and then the checker, on Linux.
 
 Where the code breaks a rule on purpose, as CONVENTIONS.md allows for a force
 unwrap that can't fail, a comment on the line of the finding, or on the line
-above it, names the rule and says why:
+above it, names the rule and, after ` -- `, says why:
 
 ```swift
-// conventions: allow ForceUnwrap: the pattern is a literal, which compiles.
+// conventions:disable ForceUnwrap -- the pattern is a literal, which compiles.
 let pattern = try! Regex("[a-z]+")
 ```
+
+It reads as SwiftLint's `swiftlint:disable`, but it covers only its own line
+and the next, never the rest of the file, so no `enable` follows it.
+`grep -rn 'conventions:disable' Sources Plugins Tests` lists every one.
 
 An allowance that names no rule, says no reason or allows nothing is a
 finding itself, so a stale one shows.

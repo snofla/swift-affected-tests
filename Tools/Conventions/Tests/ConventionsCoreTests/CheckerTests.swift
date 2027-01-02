@@ -17,8 +17,8 @@ import Testing
 
     @Test func keepsWhatAnAllowanceAllowsOnItsLineOrTheNext() {
         let source = """
-        let a = b! // conventions: allow ForceUnwrap: b is set just above.
-        // conventions: allow ForceUnwrap: c is a literal.
+        let a = b! // conventions:disable ForceUnwrap -- b is set just above.
+        // conventions:disable ForceUnwrap -- c is a literal.
         let c = d!
         let e = f!
         """
@@ -28,9 +28,9 @@ import Testing
 
     @Test func findsAnAllowanceWithoutARuleOrAReasonOrAFinding() {
         let source = """
-        let a = b! // conventions: allow Unwrap: a typo.
-        let c = d! // conventions: allow ForceUnwrap
-        // conventions: allow ForceUnwrap: nothing to allow.
+        let a = b! // conventions:disable Unwrap -- a typo.
+        let c = d! // conventions:disable ForceUnwrap
+        // conventions:disable ForceUnwrap -- nothing to allow.
         let e = 1
         """
         let findings = Checker(rules: [ForceUnwrap()]).findings(in: [SourceFile(path: "A.swift", text: source)])

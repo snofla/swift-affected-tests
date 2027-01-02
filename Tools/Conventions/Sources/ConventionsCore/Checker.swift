@@ -4,11 +4,12 @@ import Foundation
 /// allow.
 ///
 /// An allowance is a comment on the line of a finding, or on the line above
-/// it, that names its rule and says why the code breaks it:
+/// it, that names its rule and, after ` -- `, says why the code breaks it:
 ///
-///     // conventions: allow ForceUnwrap: the pattern is a literal that compiles.
+///     // conventions:disable ForceUnwrap -- the pattern is a literal that compiles.
 ///
-/// An allowance that names no rule, says no reason or allows nothing is a
+/// It reads as SwiftLint's `swiftlint:disable`, but it covers only its own
+/// line and the next, never the rest of the file. An allowance that names no rule, says no reason or allows nothing is a
 /// finding itself.
 struct Checker {
     init(rules: [any Rule] = Rules.all) {
@@ -50,10 +51,10 @@ struct Allowance {
             return nil
         }
         let text = comment.text.dropFirst(Self.prefix.count)
-        let parts = text.split(separator: ":", maxSplits: 1)
+        let separator = text.range(of: Self.separator)
         let location = file.location(of: comment.position)
-        self.rule = parts.first.map(String.init) ?? ""
-        self.reason = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+        self.rule = text[..<(separator?.lowerBound ?? text.endIndex)].trimmingCharacters(in: .whitespaces)
+        self.reason = text[(separator?.upperBound ?? text.endIndex)...].trimmingCharacters(in: .whitespaces)
         self.path = file.path
         self.line = location.line
         self.column = location.column
@@ -83,7 +84,9 @@ struct Allowance {
         }
     }
 
-    static let prefix = "// conventions: allow "
+    static let prefix = "// conventions:disable "
+    /// What stands between the rule and the reason.
+    static let separator = " -- "
     /// The name of the findings about allowances.
     static let ruleName = "Allowance"
 

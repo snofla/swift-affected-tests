@@ -12,9 +12,9 @@ this file, saying why.
 **The rules are guidelines.** Where keeping one would cost more than it gives,
 the code departs from it, with a `//` comment at that place saying why, and the
 rule lists the exception. Where the checker checks the rule, the comment is an
-allowance, which names the rule: `// conventions: allow ForceUnwrap: <why>`. A
-place that departs from a rule without that is a bug to fix. Today there are no
-exceptions.
+allowance, which names the rule: `// conventions:disable ForceUnwrap -- <why>`.
+A place that departs from a rule without that is a bug to fix. Today there are
+no exceptions.
 
 **How to read an example.** An example labeled with a method is this
 repository's own code. An unlabeled one is a sketch of the shape. A

@@ -92,7 +92,7 @@ public enum Command {
     path:line:column: [Rule] message, and exits 1 when there are any.
 
     A comment on the line of a finding, or the line above it, allows it:
-        // conventions: allow <Rule>: <why the code breaks it>
+        // conventions:disable <Rule> -- <why the code breaks it>
 
     OPTIONS:
       --list    Lists the rules, with the section of CONVENTIONS.md each checks.
