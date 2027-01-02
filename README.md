@@ -89,7 +89,7 @@ Add the plugin to your `Package.swift`'s dependencies; no target needs it:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/snofla/swift-affected-tests-plugin.git", from: "0.6.0"),
+    .package(url: "https://github.com/snofla/swift-affected-tests-plugin.git", from: "9.9.9"),
 ],
 ```
 
