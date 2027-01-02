@@ -90,7 +90,8 @@ public struct Selector: Sendable {
             testTargets: testTargets,
             ignoredFiles: changes.ignoredFiles,
             triviaOnlyFiles: changes.triviaOnlyFiles.isEmpty ? nil : changes.triviaOnlyFiles,
-            changedPins: changes.runAllReason != nil || changes.pins.isEmpty ? nil : changes.pins
+            changedPins: changes.runAllReason != nil || changes.pins.isEmpty ? nil : changes.pins,
+            pluginFiles: changes.runAllReason != nil || changes.pluginFiles.isEmpty ? nil : changes.pluginFiles
         )
     }
 
@@ -134,6 +135,10 @@ public struct Selector: Sendable {
             // build output is: no warning, and it doesn't run everything
             // (row 76).
             return changes
+        case (nil, nil) where self.project.pluginsUnlisted && self.isInPluginsFolder(file):
+            // A plugin target's file, which a model without plugins leaves
+            // to no target (row 32).
+            return changes.mayBePlugins(relative)
         case (nil, nil) where self.options.runAllOnUnownedFiles && self.isInRootOnly(file):
             // Runs everything by default, since a test may read the file
             // (row 31). Keeps the reason of an earlier file that does.
@@ -145,6 +150,9 @@ public struct Selector: Sendable {
             return changes.ignoring(relative)
         case (nil, let target?) where target.kind == .test:
             return mapped.adding(file, toTestTarget: target.name)
+        case (nil, let target?) where self.project.pluginsUnlisted && target.kind == .executable:
+            // An executable may be a build-tool plugin's tool (row 32).
+            return mapped.adding(sourceTarget: target.name).mayBePlugins(relative)
         case (nil, let target?):
             return mapped.adding(sourceTarget: target.name)
         }
@@ -194,6 +202,14 @@ public struct Selector: Sendable {
             self.project.target(named: name)?.kind != .test
         }
         return changes.changing(pins, sourceTargets: sourceTargets)
+    }
+
+    /// True for a file in the `Plugins` folder of any unit, where SwiftPM
+    /// looks for a plugin target's sources by default.
+    func isInPluginsFolder(_ file: String) -> Bool {
+        ([self.project.root] + self.project.units).contains { unit in
+            Paths.isInside(file, Paths.resolve("Plugins", against: unit.directory))
+        }
     }
 
     /// True for a file that a build of any unit writes, such as one in a
@@ -292,7 +308,14 @@ public struct Selector: Sendable {
         }.map { pin in
             AmbiguousSubgraph(targets: self.reverseClosure(of: Set(pin.targets)), reason: Self.reason(reaching: pin))
         }
-        let subgraphs = self.ambiguousSubgraphs(among: affected) + pinSubgraphs
+        // A change that may be a plugin's may reach any target (row 32).
+        let pluginSubgraphs = changes.pluginFiles.isEmpty ? [] : [
+            AmbiguousSubgraph(
+                targets: Set(self.project.allTargets.map(\.name)),
+                reason: Self.reason(pluginFiles: changes.pluginFiles)
+            ),
+        ]
+        let subgraphs = self.ambiguousSubgraphs(among: affected) + pinSubgraphs + pluginSubgraphs
         let selected = testTargets.compactMap { target in
             self.selection(
                 for: target,
@@ -447,6 +470,7 @@ public struct Selector: Sendable {
             ignoredFiles: selection.ignoredFiles,
             triviaOnlyFiles: selection.triviaOnlyFiles,
             changedPins: selection.changedPins,
+            pluginFiles: selection.pluginFiles,
             testDeclarations: count,
             testTime: selection.testTime,
             unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 }),
@@ -703,6 +727,7 @@ public struct Selector: Sendable {
             ignoredFiles: selection.ignoredFiles,
             triviaOnlyFiles: selection.triviaOnlyFiles,
             changedPins: selection.changedPins,
+            pluginFiles: selection.pluginFiles,
             testDeclarations: selection.testDeclarations,
             testTime: selection.testTime,
             unusedXCTestCases: selection.unusedXCTestCases,
@@ -858,6 +883,13 @@ public struct Selector: Sendable {
     /// 33).
     static func reason(reaching pin: Selection.ChangedPin) -> String {
         "\(Self.resolvedFile) changed the pin of \(pin.package), and the model doesn't give what packages depend on, so which of the targets that use another package's products it reaches is unknown"
+    }
+
+    /// Why every test target runs whole when `files` change, in a model that
+    /// doesn't list plugins (row 32).
+    static func reason(pluginFiles files: [String]) -> String {
+        let subject = files.count == 1 ? "\(files[0]) may be" : "\(files.joined(separator: ", ")) may each be"
+        return "\(subject) a build-tool plugin's or its tool's, and the model doesn't list which targets use plugins"
     }
 
     /// Why `target` runs because it uses a product that `pin` reaches.
@@ -1287,6 +1319,7 @@ public struct Selection: Codable, Equatable, Sendable {
         ignoredFiles: [String],
         triviaOnlyFiles: [String]? = nil,
         changedPins: [ChangedPin]? = nil,
+        pluginFiles: [String]? = nil,
         testDeclarations: TestDeclarationCount? = nil,
         testTime: TestTime? = nil,
         unusedXCTestCases: [String]? = nil,
@@ -1301,6 +1334,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.ignoredFiles = ignoredFiles
         self.triviaOnlyFiles = triviaOnlyFiles
         self.changedPins = changedPins
+        self.pluginFiles = pluginFiles
         self.testDeclarations = testDeclarations
         self.testTime = testTime
         self.unusedXCTestCases = unusedXCTestCases
@@ -1328,6 +1362,12 @@ public struct Selection: Codable, Equatable, Sendable {
     /// with the targets each reaches; nil when there are none, or every
     /// test runs, and left out of the JSON then (row 33).
     public let changedPins: [ChangedPin]?
+    /// The changed files, relative to the package root, that may be a
+    /// build-tool plugin's or its tool's, in a model that doesn't list
+    /// plugins, as the plugin's doesn't; every test target runs whole. Nil
+    /// when there are none, or every test runs, and left out of the JSON
+    /// then (row 32).
+    public let pluginFiles: [String]?
     /// How many test declarations the selection runs, of the package's;
     /// nil until `Selector.counting(_:)` counts them.
     public let testDeclarations: TestDeclarationCount?
@@ -1362,6 +1402,7 @@ public struct Selection: Codable, Equatable, Sendable {
             ignoredFiles: self.ignoredFiles,
             triviaOnlyFiles: self.triviaOnlyFiles,
             changedPins: self.changedPins,
+            pluginFiles: self.pluginFiles,
             testDeclarations: self.testDeclarations,
             testTime: testTime,
             unusedXCTestCases: self.unusedXCTestCases,
@@ -1426,7 +1467,8 @@ extension Selector {
             mappedTests: [String: [Mapping]],
             ignoredFiles: [String],
             triviaOnlyFiles: [String],
-            pins: [Selection.ChangedPin]
+            pins: [Selection.ChangedPin],
+            pluginFiles: [String]
         ) {
             self.runAllReason = runAllReason
             self.sourceTargets = sourceTargets
@@ -1435,11 +1477,12 @@ extension Selector {
             self.ignoredFiles = ignoredFiles
             self.triviaOnlyFiles = triviaOnlyFiles
             self.pins = pins
+            self.pluginFiles = pluginFiles
         }
 
         /// No changed files.
         init() {
-            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], mappedTests: [:], ignoredFiles: [], triviaOnlyFiles: [], pins: [])
+            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], mappedTests: [:], ignoredFiles: [], triviaOnlyFiles: [], pins: [], pluginFiles: [])
         }
 
         /// These changes, where every test must run, for `reason`.
@@ -1451,7 +1494,8 @@ extension Selector {
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles,
                 triviaOnlyFiles: self.triviaOnlyFiles,
-                pins: self.pins
+                pins: self.pins,
+                pluginFiles: self.pluginFiles
             )
         }
 
@@ -1465,7 +1509,8 @@ extension Selector {
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles + [file],
                 triviaOnlyFiles: self.triviaOnlyFiles,
-                pins: self.pins
+                pins: self.pins,
+                pluginFiles: self.pluginFiles
             )
         }
 
@@ -1479,7 +1524,8 @@ extension Selector {
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles,
                 triviaOnlyFiles: self.triviaOnlyFiles + [file],
-                pins: self.pins
+                pins: self.pins,
+                pluginFiles: self.pluginFiles
             )
         }
 
@@ -1496,7 +1542,8 @@ extension Selector {
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles,
                 triviaOnlyFiles: self.triviaOnlyFiles,
-                pins: self.pins
+                pins: self.pins,
+                pluginFiles: self.pluginFiles
             )
         }
 
@@ -1510,7 +1557,24 @@ extension Selector {
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles,
                 triviaOnlyFiles: self.triviaOnlyFiles,
-                pins: self.pins + pins
+                pins: self.pins + pins,
+                pluginFiles: self.pluginFiles
+            )
+        }
+
+        /// These changes with a file, relative to the package root, that
+        /// may be a build-tool plugin's or its tool's, in a model that
+        /// doesn't list plugins (row 32).
+        func mayBePlugins(_ file: String) -> Self {
+            Self(
+                runAllReason: self.runAllReason,
+                sourceTargets: self.sourceTargets,
+                testFiles: self.testFiles,
+                mappedTests: self.mappedTests,
+                ignoredFiles: self.ignoredFiles,
+                triviaOnlyFiles: self.triviaOnlyFiles,
+                pins: self.pins,
+                pluginFiles: self.pluginFiles + [file]
             )
         }
 
@@ -1524,7 +1588,8 @@ extension Selector {
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles,
                 triviaOnlyFiles: self.triviaOnlyFiles,
-                pins: self.pins
+                pins: self.pins,
+                pluginFiles: self.pluginFiles
             )
         }
 
@@ -1545,7 +1610,8 @@ extension Selector {
                 mappedTests: mappedTests,
                 ignoredFiles: self.ignoredFiles,
                 triviaOnlyFiles: self.triviaOnlyFiles,
-                pins: self.pins
+                pins: self.pins,
+                pluginFiles: self.pluginFiles
             )
         }
 
@@ -1566,6 +1632,10 @@ extension Selector {
         /// The pins that a changed `Package.resolved` added, removed or
         /// moved, with the targets they reach (row 33).
         let pins: [Selection.ChangedPin]
+        /// Changed files, relative to the package root, that may be a
+        /// build-tool plugin's or its tool's, in a model that doesn't list
+        /// plugins (row 32).
+        let pluginFiles: [String]
     }
 
     /// A changed file the package's map names, and one of the tests it maps

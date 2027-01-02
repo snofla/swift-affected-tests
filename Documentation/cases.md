@@ -98,6 +98,19 @@ A TEST THAT READS A FILE BESIDE IT
             runs its whole target; an entry with those paths ends the warning.
   Check     The warning is gone, and a change to the file selects the test.
 
+A BUILD-TOOL PLUGIN, THROUGH THE PLUGIN
+  Shows     warning: Sources/Gen/main.swift may be a build-tool plugin's or its tool's, and the
+            model doesn't list which targets use plugins, which --read-manifests reads: every
+            test target runs whole
+  Why       SwiftPM's context shows the plugin no plugin target and no target's use of one, so
+            a change to an executable, which may be a plugin's tool, or to a file in a
+            package's Plugins folder may reach any target.
+  Resolve   Pass --read-manifests: swift package affected-tests --read-manifests. The tool
+            reads the plugins and their uses from each package's manifest, with swift package
+            dump-package, at 0.2 to 0.7 s a package.
+  Check     The warning is gone, and a change to the plugin's tool selects the tests of what
+            imports the targets that use the plugin.
+
 A FILE WHERE NO TEST NAMES COULD BE FOUND
   Shows     …: no test containers found, running the whole target
   Why       The scanner found tests in the file, but no top-level type or free @Test

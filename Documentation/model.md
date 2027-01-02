@@ -47,7 +47,8 @@ THE TOOL'S OWN MODEL, AS THE PLUGIN WRITES IT
         "directory": "/repo/Shared",
         "targets": [ … ]
       }
-    ]
+    ],
+    "pluginsUnlisted": true
   }
 
   root                 The package's root.
@@ -72,4 +73,9 @@ THE TOOL'S OWN MODEL, AS THE PLUGIN WRITES IT
                        once: a change there is followed into the package's tests. Each has
                        its "kind", package, its "name" and "directory", and its "targets",
                        without its test targets. May be left out: none.
+  pluginsUnlisted      True when the model lists neither the packages' plugin targets nor the
+                       targets' uses of them, as SwiftPM's context gives the plugin neither. A
+                       change to an executable, or to a file in a package's Plugins folder,
+                       then runs every test target whole, with a warning; --read-manifests
+                       reads them with swift package dump-package. May be left out: false.
 ```

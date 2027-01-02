@@ -124,6 +124,17 @@ extension Selection {
         return lines.joined(separator: "\n")
     }
 
+    /// The warning for the changed files that may be a build-tool plugin's
+    /// or its tool's, in a model that doesn't list plugins (row 32), or nil
+    /// when there are none, or every test runs anyway. It comes on every run
+    /// that changes such a file.
+    public var pluginsWarning: String? {
+        guard self.runAllReason == nil, let files = self.pluginFiles else {
+            return nil
+        }
+        return "warning: \(Selector.reason(pluginFiles: files)), which --read-manifests reads: every test target runs whole"
+    }
+
     /// A human-readable explanation.
     public var explanation: String {
         let summary: String? = if let reason = self.runAllReason {

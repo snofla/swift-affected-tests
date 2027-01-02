@@ -330,7 +330,10 @@ and how to narrow each, as [Documentation/cases.md](Documentation/cases.md)
 does. `swift package affected-tests --check` lists, whatever changed, what
 makes a selection run more or miss tests: each dependency the tool can't tell
 for sure, with the test targets it runs whole, and each path, `xcTestCases`
-name or tag of the map that matches nothing.
+name or tag of the map that matches nothing. Through the plugin, a change to an
+executable target, or to a build-tool plugin, runs every test target whole,
+with a warning: SwiftPM doesn't show the plugin which targets use plugins, and
+`--read-manifests` reads that from each manifest.
 
 **A test failed that wasn't selected.** Most often the test reads a file that no
 target holds, or runs a program of your package, and no import shows that. Map

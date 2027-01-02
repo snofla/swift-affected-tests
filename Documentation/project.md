@@ -149,7 +149,8 @@ The comparison is a guide, not a promise. Only SwiftPM is read today.
 ```text
 Project.Model                the units of a project
 ├── root: Project.Unit       the unit whose tests are selected
-└── units: [Project.Unit]    the units it depends on, directly or not, each once
+├── units: [Project.Unit]    the units it depends on, directly or not, each once
+└── pluginsUnlisted          true when it lists no plugin target, and no use of one
 
 Project.Unit                 a part with its own description and its own targets
 ├── kind: Unit.Kind          what describes it: so far only .package
@@ -209,7 +210,8 @@ of root.
 ## Where a project comes from
 
 There are three ways, and all three give the same project for the same
-package.
+package, but for its build-tool plugins, which only the reader lists by
+default.
 
 1. **`Project.SwiftPackageReader`**, which the command uses by default. It runs
    `swift package describe --type json` in the root's folder, then in the
@@ -223,7 +225,10 @@ package.
 2. **The plugin**, which builds the project from SwiftPM's own context.
    `context.package.dependencies` lists the local packages, transitively, with
    their targets and files. It writes the project to a file and passes it to the
-   tool with `--model`.
+   tool with `--model`. The context shows no plugin target, and no target's use
+   of a plugin, so the project says `pluginsUnlisted`; with `--read-manifests`,
+   the reader adds them from `swift package dump-package`, as
+   [selection.md](selection.md#a-build-tool-plugin) says (row 32).
 3. **`--model <file>`**, which reads the file, in the format that the plugin
    writes, or as `describe`'s output for a package alone. The file's format is
    in [model.md](model.md), and `Project.Model` is `Codable` in that format.
