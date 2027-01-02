@@ -73,6 +73,11 @@ extension Project {
                     let productTargets = productDependencies.flatMap { product in
                         products[product] ?? []
                     }
+                    // `describe` names a product by its name alone; a plugin
+                    // that the target uses is among them (row 33).
+                    let packageProducts = productDependencies.filter { product in
+                        products[product] == nil
+                    }
                     return Project.Target(
                         name: target.name,
                         moduleName: moduleName,
@@ -80,7 +85,10 @@ extension Project {
                         directory: directory,
                         sources: sources,
                         dependencies: (target.target_dependencies ?? []) + productTargets,
-                        isInDynamicLibrary: dynamicTargets.contains(target.name)
+                        isInDynamicLibrary: dynamicTargets.contains(target.name),
+                        packageProducts: packageProducts.map { name in
+                            Project.Target.PackageProduct(name: name, package: nil)
+                        }
                     )
                 }
             }
@@ -105,10 +113,132 @@ extension Project {
             }
         }
 
-        /// - Parameter describe: what `swift package describe --type json`
-        ///   writes for a package's folder; SwiftPM's own when nil.
-        public init(describe: (@Sendable (String) throws -> Data)? = nil) {
+        /// What `swift package dump-package` writes, as far as the packages
+        /// of a target's products need it (row 33). Unlike `describe`, it
+        /// names the package of a product, as the manifest does.
+        struct DumpPackage: Decodable {
+            struct Target: Decodable {
+                let name: String
+                let dependencies: [Dependency]
+                let pluginUsages: [Dependency]?
+            }
+
+            /// A target's dependency or plugin: `{"product": [name, package,
+            /// …]}`, `{"plugin": [name, package]}`, `{"byName": [name, …]}`
+            /// or `{"target": […]}`.
+            enum Dependency: Decodable {
+                case product(name: String, package: String?)
+                case byName(String)
+                case target
+
+                private enum CodingKeys: String, CodingKey {
+                    case product, plugin, byName
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                    guard let key = container.allKeys.first else {
+                        self = .target
+                        return
+                    }
+                    var values = try container.nestedUnkeyedContainer(forKey: key)
+                    let name = try values.decode(String.self)
+                    guard key != .byName else {
+                        self = .byName(name)
+                        return
+                    }
+                    self = .product(name: name, package: try values.decodeIfPresent(String.self))
+                }
+            }
+
+            /// A package it depends on: `{"sourceControl": [{"identity": …}]}`,
+            /// `{"registry": […]}` or `{"fileSystem": […]}` for a local one.
+            struct PackageDependency: Decodable {
+                struct Details: Decodable {
+                    let identity: String
+                    let nameForTargetDependencyResolutionOnly: String?
+                }
+
+                private enum CodingKeys: String, CodingKey {
+                    case sourceControl, registry, fileSystem
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                    guard let key = container.allKeys.first else {
+                        throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "a dependency of no kind"))
+                    }
+                    var values = try container.nestedUnkeyedContainer(forKey: key)
+                    self.details = try values.decode(Details.self)
+                    self.isLocal = key == .fileSystem
+                }
+
+                /// True when the manifest names the package by `name`: its
+                /// identity, in any case, or the name it gives it.
+                func isNamed(_ name: String) -> Bool {
+                    self.details.identity == name.lowercased() || self.details.nameForTargetDependencyResolutionOnly == name
+                }
+
+                let details: Details
+                let isLocal: Bool
+            }
+
+            init(_ data: Data) throws {
+                self = try JSONDecoder().decode(Self.self, from: data)
+            }
+
+            /// The products and plugins that each target uses of packages
+            /// other than local ones, by the target's name, each with the
+            /// identity of its package; nil where the manifest names none
+            /// that it depends on. A name alone, `byName`, is a target of
+            /// the package's own, or a product of the package of that name.
+            func packageProducts() -> [String: [Project.Target.PackageProduct]] {
+                let targetNames = Set(self.targets.map(\.name))
+                return self.targets.reduce(into: [:]) { products, target in
+                    let uses = target.dependencies + (target.pluginUsages ?? [])
+                    let used = uses.compactMap { use -> Project.Target.PackageProduct? in
+                        switch use {
+                        case .target:
+                            return nil
+                        case .byName(let name) where targetNames.contains(name):
+                            return nil
+                        case .byName(let name):
+                            return self.product(name, package: name)
+                        case .product(let name, let package):
+                            return self.product(name, package: package ?? name)
+                        }
+                    }
+                    products[target.name, default: []] += used
+                }
+            }
+
+            /// The product `name` of the package the manifest names
+            /// `package`, or nil for one of a local package, which has no pin.
+            func product(_ name: String, package: String) -> Project.Target.PackageProduct? {
+                let dependency = self.dependencies.first { dependency in
+                    dependency.isNamed(package)
+                }
+                guard dependency?.isLocal != true else {
+                    return nil
+                }
+                return Project.Target.PackageProduct(name: name, package: dependency?.details.identity)
+            }
+
+            let targets: [Target]
+            let dependencies: [PackageDependency]
+        }
+
+        /// - Parameters:
+        ///   - describe: what `swift package describe --type json` writes for
+        ///     a package's folder; SwiftPM's own when nil.
+        ///   - dumpPackage: what `swift package dump-package` writes for a
+        ///     package's folder; SwiftPM's own when nil.
+        public init(
+            describe: (@Sendable (String) throws -> Data)? = nil,
+            dumpPackage: (@Sendable (String) throws -> Data)? = nil
+        ) {
             self.describe = describe ?? Self.describeOutput(at:)
+            self.dumpPackage = dumpPackage ?? Self.dumpPackageOutput(at:)
         }
 
         /// The package at `path` as the root, and each local package it
@@ -171,6 +301,23 @@ extension Project {
             return Model(root: rootUnit, units: units, ambiguities: ambiguities)
         }
 
+        /// `model` with the package of each product that its targets use of
+        /// packages other than local ones, from `swift package dump-package`
+        /// in the folder of each unit, which reads only the manifest, as
+        /// `describe` does (row 33). Only a changed `Package.resolved` needs
+        /// them. A product whose package the manifest doesn't name keeps a
+        /// nil package.
+        public func namingPackages(of model: Model) throws -> Model {
+            let units = try ([model.root] + model.units).map { unit in
+                let products = try DumpPackage(self.dumpPackage(unit.directory)).packageProducts()
+                let targets = unit.targets.map { target in
+                    products[target.name].map(target.with(packageProducts:)) ?? target
+                }
+                return Unit(kind: unit.kind, name: unit.name, directory: unit.directory, targets: targets)
+            }
+            return Model(root: units[0], units: Array(units.dropFirst()), ambiguities: model.ambiguities)
+        }
+
         /// The unit of one package from the output of `swift package describe
         /// --type json`, without the packages it depends on: a dependency on
         /// one of their products names no target.
@@ -186,6 +333,13 @@ extension Project {
             return Self.json(inDescribeOutput: output)
         }
 
+        /// The JSON that `swift package dump-package` writes for the package
+        /// at `path`.
+        static func dumpPackageOutput(at path: String) throws -> Data {
+            let output = try Shell.run(["swift", "package", "dump-package"], in: path)
+            return Self.json(inDescribeOutput: output)
+        }
+
         /// The JSON in what `swift package describe` printed: from its first
         /// `{`, or all of it when it has none, which then fails to decode.
         /// - Older toolchains may print warnings before the JSON.
@@ -195,6 +349,7 @@ extension Project {
         }
 
         let describe: @Sendable (String) throws -> Data
+        let dumpPackage: @Sendable (String) throws -> Data
     }
 }
 

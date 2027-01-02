@@ -127,6 +127,15 @@ public enum Project {
             }
         }
 
+        /// True for the unit's file of resolved versions, whose pins a change
+        /// may move: a package's `Package.resolved` (row 33).
+        public func isResolvedFile(_ file: String) -> Bool {
+            switch self.kind {
+            case .package:
+                Paths.normalize(file) == Paths.resolve("Package.resolved", against: Paths.normalize(self.directory))
+            }
+        }
+
         /// True for a file that a build of the unit writes: a package's, in
         /// `.build/` or `.swiftpm/`.
         public func isBuildOutput(_ file: String) -> Bool {
@@ -191,8 +200,29 @@ public enum Project {
             case library, executable, test, macro, plugin, snippet, other
         }
 
+        /// A product that the target uses of a package other than a local
+        /// one, or a plugin, which `describe` lists among the products
+        /// (row 33).
+        public struct PackageProduct: Codable, Equatable, Sendable {
+            public init(name: String, package: String?, reaches: [String]? = nil) {
+                self.name = name
+                self.package = package
+                self.reaches = reaches
+            }
+
+            /// The product's name.
+            public let name: String
+            /// The identity of its package, as `Package.resolved` names the
+            /// package's pin; nil where the model doesn't say.
+            public let package: String?
+            /// The identities of the packages that its package depends on,
+            /// directly or not, as the plugin's context gives them; nil where
+            /// the model doesn't say.
+            public let reaches: [String]?
+        }
+
         private enum CodingKeys: String, CodingKey {
-            case name, moduleName, kind, directory, sources, dependencies, isInDynamicLibrary
+            case name, moduleName, kind, directory, sources, dependencies, isInDynamicLibrary, packageProducts
         }
 
         public init(
@@ -202,7 +232,8 @@ public enum Project {
             directory: String,
             sources: [String],
             dependencies: [String],
-            isInDynamicLibrary: Bool = false
+            isInDynamicLibrary: Bool = false,
+            packageProducts: [PackageProduct] = []
         ) {
             self.name = name
             self.moduleName = moduleName
@@ -211,10 +242,12 @@ public enum Project {
             self.sources = sources
             self.dependencies = dependencies
             self.isInDynamicLibrary = isInDynamicLibrary
+            self.packageProducts = packageProducts
         }
 
         /// Reads a target as `--model` gives it; `isInDynamicLibrary` may be
-        /// left out, as models written before row 54 do.
+        /// left out, as models written before row 54 do, and
+        /// `packageProducts`, as those written before row 33 do.
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.init(
@@ -224,7 +257,38 @@ public enum Project {
                 directory: try container.decode(String.self, forKey: .directory),
                 sources: try container.decode([String].self, forKey: .sources),
                 dependencies: try container.decode([String].self, forKey: .dependencies),
-                isInDynamicLibrary: try container.decodeIfPresent(Bool.self, forKey: .isInDynamicLibrary) ?? false
+                isInDynamicLibrary: try container.decodeIfPresent(Bool.self, forKey: .isInDynamicLibrary) ?? false,
+                packageProducts: try container.decodeIfPresent([PackageProduct].self, forKey: .packageProducts) ?? []
+            )
+        }
+
+        /// Writes the target as `--model` reads it, with `packageProducts`
+        /// only when there are any.
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.name, forKey: .name)
+            try container.encode(self.moduleName, forKey: .moduleName)
+            try container.encode(self.kind, forKey: .kind)
+            try container.encode(self.directory, forKey: .directory)
+            try container.encode(self.sources, forKey: .sources)
+            try container.encode(self.dependencies, forKey: .dependencies)
+            try container.encode(self.isInDynamicLibrary, forKey: .isInDynamicLibrary)
+            if !self.packageProducts.isEmpty {
+                try container.encode(self.packageProducts, forKey: .packageProducts)
+            }
+        }
+
+        /// The same target with `packageProducts` in place of its own.
+        public func with(packageProducts: [PackageProduct]) -> Target {
+            Target(
+                name: self.name,
+                moduleName: self.moduleName,
+                kind: self.kind,
+                directory: self.directory,
+                sources: self.sources,
+                dependencies: self.dependencies,
+                isInDynamicLibrary: self.isInDynamicLibrary,
+                packageProducts: packageProducts
             )
         }
 
@@ -238,7 +302,8 @@ public enum Project {
                 directory: Paths.normalize(self.directory),
                 sources: self.sources.map(Paths.normalize),
                 dependencies: self.dependencies,
-                isInDynamicLibrary: self.isInDynamicLibrary
+                isInDynamicLibrary: self.isInDynamicLibrary,
+                packageProducts: self.packageProducts
             )
         }
 
@@ -259,6 +324,9 @@ public enum Project {
         /// True when a dynamic library product of the package holds the
         /// target, which a test may load from the build folder.
         public let isInDynamicLibrary: Bool
+        /// The products it uses of packages other than local ones, which a
+        /// changed pin in `Package.resolved` reaches (row 33).
+        public let packageProducts: [PackageProduct]
 
         /// True when a test can run the target's code as a program of its
         /// own, without importing it: an executable target, or one in a

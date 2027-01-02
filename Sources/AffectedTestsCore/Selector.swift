@@ -16,12 +16,14 @@ public struct Selector: Sendable {
             runAllOnUnownedFiles: Bool = true,
             runAllFiles: [String] = ["Package.swift", "Package.resolved", TestMap.fileName],
             testMap: TestMap = .empty,
-            changesOnlyTrivia: (@Sendable (String) -> Bool)? = nil
+            changesOnlyTrivia: (@Sendable (String) -> Bool)? = nil,
+            pinChange: ResolvedPins.Change? = nil
         ) {
             self.runAllOnUnownedFiles = runAllOnUnownedFiles
             self.runAllFiles = runAllFiles
             self.testMap = testMap
             self.changesOnlyTrivia = changesOnlyTrivia
+            self.pinChange = pinChange
         }
 
         /// When true, as by default, a changed file inside the package that
@@ -41,6 +43,11 @@ public struct Selector: Sendable {
         /// where a target owns it and the map names it not (row 62); nil
         /// when there is nothing to compare with, and every change counts.
         public let changesOnlyTrivia: (@Sendable (String) -> Bool)?
+        /// What the change did to the root's `Package.resolved`, which then
+        /// selects the targets its changed pins reach, and runs everything
+        /// when it's `.unknown` (row 33); nil when it didn't change, or
+        /// nothing says, and a change to it runs everything.
+        public let pinChange: ResolvedPins.Change?
     }
 
 
@@ -48,6 +55,10 @@ public struct Selector: Sendable {
     ///   - project: the project; its root's tests are the ones selected.
     ///   - scanner: the scanner the selector reads files with.
     ///   - readFile: reads a file; `Scanner.scan(fileAt:)` when nil.
+    /// The root's file of resolved versions, whose pins a change may move
+    /// (row 33).
+    static let resolvedFile = "Package.resolved"
+
     public init<Scanner: SourceScanning>(
         project: Project.Model,
         options: Options = .init(),
@@ -78,7 +89,8 @@ public struct Selector: Sendable {
             affectedModules: affected.sorted(),
             testTargets: testTargets,
             ignoredFiles: changes.ignoredFiles,
-            triviaOnlyFiles: changes.triviaOnlyFiles.isEmpty ? nil : changes.triviaOnlyFiles
+            triviaOnlyFiles: changes.triviaOnlyFiles.isEmpty ? nil : changes.triviaOnlyFiles,
+            changedPins: changes.runAllReason != nil || changes.pins.isEmpty ? nil : changes.pins
         )
     }
 
@@ -105,6 +117,8 @@ public struct Selector: Sendable {
         case _ where self.isBuildOutput(file):
             // Build output is never a source change, even when not git-ignored.
             return changes
+        case (.some(Self.resolvedFile), _) where self.options.pinChange != nil:
+            return self.classifyPins(into: changes)
         case (let runAllFile?, _):
             return changes.runningAll(because: "\(runAllFile) changed")
         case (nil, _?) where matches.isEmpty && self.changesOnlyTrivia(file):
@@ -134,6 +148,55 @@ public struct Selector: Sendable {
         case (nil, let target?):
             return mapped.adding(sourceTarget: target.name)
         }
+    }
+
+    /// The changes with what the root's changed `Package.resolved` reaches,
+    /// as `Options.pinChange` says (row 33). A pin reaches each target that
+    /// uses a product of its package, or of a package that depends on it,
+    /// where the model gives what each depends on. A pin that no target
+    /// reaches runs every test when the model gives that, since a target may
+    /// use a plugin of the package, which the plugin's context doesn't show;
+    /// when it doesn't, the pin reaches the subgraph of every target that
+    /// uses another package's product, as an ambiguous dependency does.
+    func classifyPins(into changes: Changes) -> Changes {
+        guard case .packages(let packages) = self.options.pinChange else {
+            let unknown = if case .unknown(let reason) = self.options.pinChange { ", and \(reason)" } else { "" }
+            return changes.runningAll(because: "\(Self.resolvedFile) changed\(unknown)")
+        }
+        let uses = self.project.allTargets.flatMap { target in
+            target.packageProducts.map { product in
+                (target: target, product: product)
+            }
+        }
+        if let use = uses.first(where: { $0.product.package == nil }), !packages.isEmpty {
+            return changes.runningAll(
+                because: "\(Self.resolvedFile) changed, and the package of \(use.product.name), which \(use.target.name) uses, is unknown"
+            )
+        }
+        let knowsReach = uses.allSatisfy { use in
+            use.product.reaches != nil
+        }
+        let users = Set(uses.map(\.target.name)).sorted()
+        let pins = packages.map { package in
+            let reached = uses.filter { use in
+                use.product.package == package || use.product.reaches?.contains(package) == true
+            }
+            let targets = Set(reached.map(\.target.name)).sorted()
+            return targets.isEmpty && !knowsReach
+                ? Selection.ChangedPin(package: package, targets: users, isSubgraph: true)
+                : Selection.ChangedPin(package: package, targets: targets)
+        }
+        if let pin = pins.first(where: \.targets.isEmpty) {
+            return changes.runningAll(
+                because: "\(Self.resolvedFile) changed the pin of \(pin.package), which no target reaches through the products it uses; a target may use a plugin of it"
+            )
+        }
+        let sourceTargets = pins.filter { pin in
+            pin.isSubgraph != true
+        }.flatMap(\.targets).filter { name in
+            self.project.target(named: name)?.kind != .test
+        }
+        return changes.changing(pins, sourceTargets: sourceTargets)
     }
 
     /// True for a file that a build of any unit writes, such as one in a
@@ -227,12 +290,18 @@ public struct Selector: Sendable {
         let testTargets = self.project.root.targets.filter { target in
             target.kind == .test
         }
-        let subgraphs = self.ambiguousSubgraphs(among: affected)
+        let pinSubgraphs = changes.pins.filter { pin in
+            pin.isSubgraph == true
+        }.map { pin in
+            AmbiguousSubgraph(targets: self.reverseClosure(of: Set(pin.targets)), reason: Self.reason(reaching: pin))
+        }
+        let subgraphs = self.ambiguousSubgraphs(among: affected) + pinSubgraphs
         let selected = testTargets.compactMap { target in
             self.selection(
                 for: target,
                 changedFiles: changes.testFiles[target.name] ?? [],
                 mappedTests: changes.mappedTests[target.name] ?? [],
+                pins: changes.pins,
                 affectedTargets: affected,
                 affectedModules: affectedModuleNames,
                 ambiguousSubgraphs: subgraphs
@@ -303,6 +372,7 @@ public struct Selector: Sendable {
         for target: Project.Target,
         changedFiles: [String],
         mappedTests: [Mapping],
+        pins: [Selection.ChangedPin],
         affectedTargets: Set<String>,
         affectedModules: Set<String>,
         ambiguousSubgraphs: [AmbiguousSubgraph]
@@ -312,13 +382,21 @@ public struct Selector: Sendable {
         let running = programs.reduce(empty) { selection, program in
             selection.runningAll(because: Self.reason(dependingOn: program))
         }
+        // A pin's subgraph holds the test targets that use a product.
         let ambiguous = ambiguousSubgraphs.filter { subgraph in
-            !subgraph.targets.isDisjoint(with: target.dependencies)
+            !subgraph.targets.isDisjoint(with: target.dependencies) || subgraph.targets.contains(target.name)
         }
         let whole = ambiguous.reduce(running) { selection, subgraph in
             selection.runningAll(because: "\(subgraph.reason); running the whole target")
         }
-        let mapped = mappedTests.reduce(whole) { selection, mapping in
+        // A test target that uses a product a pin reaches runs whole.
+        let reached = pins.filter { pin in
+            pin.isSubgraph != true && pin.targets.contains(target.name)
+        }
+        let pinned = reached.reduce(whole) { selection, pin in
+            selection.runningAll(because: "\(Self.reason(reaching: pin, usedBy: target)); running the whole target")
+        }
+        let mapped = mappedTests.reduce(pinned) { selection, mapping in
             self.including(mapping, in: selection)
         }
         // The target's files, read once: every importer is one of them, and
@@ -371,6 +449,7 @@ public struct Selector: Sendable {
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
             triviaOnlyFiles: selection.triviaOnlyFiles,
+            changedPins: selection.changedPins,
             testDeclarations: count,
             testTime: selection.testTime,
             unusedXCTestCases: self.unusedXCTestCases(in: facts.flatMap { $0 }),
@@ -626,6 +705,7 @@ public struct Selector: Sendable {
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
             triviaOnlyFiles: selection.triviaOnlyFiles,
+            changedPins: selection.changedPins,
             testDeclarations: selection.testDeclarations,
             testTime: selection.testTime,
             unusedXCTestCases: selection.unusedXCTestCases,
@@ -775,6 +855,21 @@ public struct Selector: Sendable {
         return reached.map { ambiguity in
             AmbiguousSubgraph(targets: self.reverseClosure(of: [ambiguity.target]), reason: ambiguity.reason)
         }
+    }
+
+    /// Why the subgraph of a pin that reaches no target for sure runs (row
+    /// 33).
+    static func reason(reaching pin: Selection.ChangedPin) -> String {
+        "\(Self.resolvedFile) changed the pin of \(pin.package), whose products no target uses, so which of the targets that use another package's products it reaches is unknown"
+    }
+
+    /// Why `target` runs because it uses a product that `pin` reaches.
+    static func reason(reaching pin: Selection.ChangedPin, usedBy target: Project.Target) -> String {
+        let uses = target.packageProducts.filter { product in
+            product.package == pin.package || product.reaches?.contains(pin.package) == true
+        }
+        let names = uses.map(\.name).joined(separator: ", ")
+        return "\(Self.resolvedFile) changed the pin of \(pin.package), which the target uses through \(names)"
     }
 
     /// Why a test target runs whole because it depends on `program`.
@@ -1155,6 +1250,29 @@ public struct Selection: Codable, Equatable, Sendable {
         public let untimed: Int
     }
 
+    /// A pin that a changed `Package.resolved` added, removed or moved, with
+    /// the targets it reaches (row 33).
+    public struct ChangedPin: Codable, Equatable, Sendable {
+        public init(package: String, targets: [String], isSubgraph: Bool? = nil) {
+            self.package = package
+            self.targets = targets
+            self.isSubgraph = isSubgraph
+        }
+
+        /// The package's identity, as `Package.resolved` names its pin.
+        public let package: String
+        /// The targets that use a product of the package, or of a package
+        /// that depends on it, sorted; every target that uses another
+        /// package's product when `isSubgraph` is true.
+        public let targets: [String]
+        /// True when no target names a product of the package, and the model
+        /// doesn't give what each product's package depends on, so the pin
+        /// may reach any of `targets`, and their subgraph runs, as an
+        /// ambiguous dependency's does; nil otherwise, and left out of the
+        /// JSON then.
+        public let isSubgraph: Bool?
+    }
+
     public struct TestDeclarationCount: Codable, Equatable, Sendable {
         public init(selected: Int, total: Int) {
             self.selected = selected
@@ -1172,6 +1290,7 @@ public struct Selection: Codable, Equatable, Sendable {
         testTargets: [TestTargetSelection],
         ignoredFiles: [String],
         triviaOnlyFiles: [String]? = nil,
+        changedPins: [ChangedPin]? = nil,
         testDeclarations: TestDeclarationCount? = nil,
         testTime: TestTime? = nil,
         unusedXCTestCases: [String]? = nil,
@@ -1185,6 +1304,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.testTargets = testTargets
         self.ignoredFiles = ignoredFiles
         self.triviaOnlyFiles = triviaOnlyFiles
+        self.changedPins = changedPins
         self.testDeclarations = testDeclarations
         self.testTime = testTime
         self.unusedXCTestCases = unusedXCTestCases
@@ -1208,6 +1328,10 @@ public struct Selection: Codable, Equatable, Sendable {
     /// and white space, which were left out unless every test runs; nil when
     /// there are none, and left out of the JSON then (row 62).
     public let triviaOnlyFiles: [String]?
+    /// The pins that a changed `Package.resolved` added, removed or moved,
+    /// with the targets each reaches; nil when there are none, or every
+    /// test runs, and left out of the JSON then (row 33).
+    public let changedPins: [ChangedPin]?
     /// How many test declarations the selection runs, of the package's;
     /// nil until `Selector.counting(_:)` counts them.
     public let testDeclarations: TestDeclarationCount?
@@ -1241,6 +1365,7 @@ public struct Selection: Codable, Equatable, Sendable {
             testTargets: self.testTargets,
             ignoredFiles: self.ignoredFiles,
             triviaOnlyFiles: self.triviaOnlyFiles,
+            changedPins: self.changedPins,
             testDeclarations: self.testDeclarations,
             testTime: testTime,
             unusedXCTestCases: self.unusedXCTestCases,
@@ -1304,7 +1429,8 @@ extension Selector {
             testFiles: [String: [String]],
             mappedTests: [String: [Mapping]],
             ignoredFiles: [String],
-            triviaOnlyFiles: [String]
+            triviaOnlyFiles: [String],
+            pins: [Selection.ChangedPin]
         ) {
             self.runAllReason = runAllReason
             self.sourceTargets = sourceTargets
@@ -1312,11 +1438,12 @@ extension Selector {
             self.mappedTests = mappedTests
             self.ignoredFiles = ignoredFiles
             self.triviaOnlyFiles = triviaOnlyFiles
+            self.pins = pins
         }
 
         /// No changed files.
         init() {
-            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], mappedTests: [:], ignoredFiles: [], triviaOnlyFiles: [])
+            self.init(runAllReason: nil, sourceTargets: [], testFiles: [:], mappedTests: [:], ignoredFiles: [], triviaOnlyFiles: [], pins: [])
         }
 
         /// These changes, where every test must run, for `reason`.
@@ -1327,7 +1454,8 @@ extension Selector {
                 testFiles: self.testFiles,
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles,
-                triviaOnlyFiles: self.triviaOnlyFiles
+                triviaOnlyFiles: self.triviaOnlyFiles,
+                pins: self.pins
             )
         }
 
@@ -1340,7 +1468,8 @@ extension Selector {
                 testFiles: self.testFiles,
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles + [file],
-                triviaOnlyFiles: self.triviaOnlyFiles
+                triviaOnlyFiles: self.triviaOnlyFiles,
+                pins: self.pins
             )
         }
 
@@ -1353,7 +1482,8 @@ extension Selector {
                 testFiles: self.testFiles,
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles,
-                triviaOnlyFiles: self.triviaOnlyFiles + [file]
+                triviaOnlyFiles: self.triviaOnlyFiles + [file],
+                pins: self.pins
             )
         }
 
@@ -1369,7 +1499,22 @@ extension Selector {
                 testFiles: testFiles,
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles,
-                triviaOnlyFiles: self.triviaOnlyFiles
+                triviaOnlyFiles: self.triviaOnlyFiles,
+                pins: self.pins
+            )
+        }
+
+        /// These changes with `pins` changed in `Package.resolved`, and the
+        /// source targets that the pins reach for sure changed with them.
+        func changing(_ pins: [Selection.ChangedPin], sourceTargets: [String]) -> Self {
+            Self(
+                runAllReason: self.runAllReason,
+                sourceTargets: self.sourceTargets.union(sourceTargets),
+                testFiles: self.testFiles,
+                mappedTests: self.mappedTests,
+                ignoredFiles: self.ignoredFiles,
+                triviaOnlyFiles: self.triviaOnlyFiles,
+                pins: self.pins + pins
             )
         }
 
@@ -1382,7 +1527,8 @@ extension Selector {
                 testFiles: self.testFiles,
                 mappedTests: self.mappedTests,
                 ignoredFiles: self.ignoredFiles,
-                triviaOnlyFiles: self.triviaOnlyFiles
+                triviaOnlyFiles: self.triviaOnlyFiles,
+                pins: self.pins
             )
         }
 
@@ -1402,7 +1548,8 @@ extension Selector {
                 testFiles: self.testFiles,
                 mappedTests: mappedTests,
                 ignoredFiles: self.ignoredFiles,
-                triviaOnlyFiles: self.triviaOnlyFiles
+                triviaOnlyFiles: self.triviaOnlyFiles,
+                pins: self.pins
             )
         }
 
@@ -1420,6 +1567,9 @@ extension Selector {
         /// Changed Swift files whose change touches only comments and white
         /// space, relative to the package root (row 62).
         let triviaOnlyFiles: [String]
+        /// The pins that a changed `Package.resolved` added, removed or
+        /// moved, with the targets they reach (row 33).
+        let pins: [Selection.ChangedPin]
     }
 
     /// A changed file the package's map names, and one of the tests it maps

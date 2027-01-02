@@ -47,7 +47,15 @@ public enum Command {
             console.writeError(listWarning)
         }
         let timings = try Self.timings(options)
-        let selection = try Self.selection(options, project: project, testMap: testMap, changedFiles: changed, timings: timings)
+        let resolved = Self.resolvedChange(options, project: project, changedFiles: changed)
+        let selection = try Self.selection(
+            options,
+            project: resolved.project,
+            testMap: testMap,
+            changedFiles: changed,
+            timings: timings,
+            pinChange: resolved.change
+        )
         if options.explain {
             console.writeError(selection.explanation)
         }
@@ -56,6 +64,9 @@ public enum Command {
         }
         if let triviaWarning = Self.triviaWarning(options, about: selection) {
             console.writeError(triviaWarning)
+        }
+        if let pinsWarning = selection.pinsWarning {
+            console.writeError(pinsWarning)
         }
         for line in try Self.output(of: selection, format: options.format, root: root) {
             console.write(line)
@@ -124,14 +135,31 @@ public enum Command {
         project: Project.Model,
         testMap: TestMap,
         changedFiles: [String],
-        timings: TestTimings? = nil
+        timings: TestTimings? = nil,
+        pinChange: ResolvedPins.Change? = nil
     ) throws -> Selection {
         #if SyntaxScanner
         guard options.scanner == "token" else {
-            return try Self.selection(SyntaxScanner.self, options, project: project, testMap: testMap, changedFiles: changedFiles, timings: timings)
+            return try Self.selection(
+                SyntaxScanner.self,
+                options,
+                project: project,
+                testMap: testMap,
+                changedFiles: changedFiles,
+                timings: timings,
+                pinChange: pinChange
+            )
         }
         #endif
-        return try Self.selection(TokenScanner.self, options, project: project, testMap: testMap, changedFiles: changedFiles, timings: timings)
+        return try Self.selection(
+            TokenScanner.self,
+            options,
+            project: project,
+            testMap: testMap,
+            changedFiles: changedFiles,
+            timings: timings,
+            pinChange: pinChange
+        )
     }
 
     /// The timings the `--timings` files hold, together, or nil when none is
@@ -169,14 +197,16 @@ public enum Command {
         project: Project.Model,
         testMap: TestMap,
         changedFiles: [String],
-        timings: TestTimings?
+        timings: TestTimings?,
+        pinChange: ResolvedPins.Change?
     ) throws -> Selection {
         let selector = Selector(
             project: project,
             options: .init(
                 runAllOnUnownedFiles: options.runAllOnUnowned,
                 testMap: testMap,
-                changesOnlyTrivia: Self.changesOnlyTrivia(options, root: project.root, scanner: scanner)
+                changesOnlyTrivia: Self.changesOnlyTrivia(options, root: project.root, scanner: scanner),
+                pinChange: pinChange
             ),
             scanner: scanner
         )
@@ -206,6 +236,24 @@ public enum Command {
         root: Project.Unit,
         scanner: Scanner.Type
     ) -> (@Sendable (String) -> Bool)? {
+        guard let versions = Self.versions(options, root: root) else {
+            return nil
+        }
+        return { path in
+            guard let old = versions.old(path), let new = versions.new(path) else {
+                return false
+            }
+            return Scanner.changesOnlyTrivia(from: old, to: new)
+        }
+    }
+
+    /// What a changed file was and is, as `changesOnlyTrivia` compares
+    /// them: its version at the merge base of `--base` and HEAD, or at
+    /// HEAD without `--base`; and the working tree's, or HEAD's when only
+    /// commits count. Each is nil for a file that isn't there. Nil when
+    /// nothing names a version to compare with, with `--changed-files` and
+    /// no `--base`, or the package is in no git repository.
+    static func versions(_ options: Options, root: Project.Unit) -> Versions? {
         let listed = options.changedFilesPath != nil
         guard !listed || options.base != nil,
               let top = try? Git.topLevel(of: root.directory),
@@ -214,15 +262,60 @@ public enum Command {
             return nil
         }
         let committed = !listed && options.base != nil && !options.includeUncommitted
-        return { path in
-            let old = Git.contents(of: path, at: base, inTopLevel: top)
-            let new = committed
-                ? Git.contents(of: path, at: "HEAD", inTopLevel: top)
-                : FileManager.default.contents(atPath: path).map { String(decoding: $0, as: UTF8.self) }
-            guard let old, let new else {
-                return false
+        return Versions(
+            old: { path in
+                Git.contents(of: path, at: base, inTopLevel: top)
+            },
+            new: { path in
+                committed
+                    ? Git.contents(of: path, at: "HEAD", inTopLevel: top)
+                    : FileManager.default.contents(atPath: path).map { String(decoding: $0, as: UTF8.self) }
             }
-            return Scanner.changesOnlyTrivia(from: old, to: new)
+        )
+    }
+
+    /// What the change did to the root's `Package.resolved`, and the project
+    /// with the package of each product its targets use of other packages,
+    /// which `swift package dump-package` gives, only then (row 33). The
+    /// change is nil when the file didn't change, and `.unknown` when there
+    /// is no version to compare with, a version can't be read, or
+    /// `dump-package` fails. A project from `--model` is kept: the plugin
+    /// writes the packages in it.
+    static func resolvedChange(
+        _ options: Options,
+        project: Project.Model,
+        changedFiles: [String],
+        reader: Project.SwiftPackageReader = .init()
+    ) -> (project: Project.Model, change: ResolvedPins.Change?) {
+        guard let path = changedFiles.first(where: project.root.isResolvedFile) else {
+            return (project, nil)
+        }
+        guard let versions = Self.versions(options, root: project.root) else {
+            let reason = options.changedFilesPath != nil && options.base == nil
+                ? "--changed-files gives no version of it to compare with, which --base would"
+                : "the package is in no git repository, which would give its version to compare with"
+            return (project, .unknown(reason: reason))
+        }
+        let pins: (old: ResolvedPins, new: ResolvedPins)
+        do {
+            pins = (
+                old: try versions.old(path).map { try ResolvedPins(json: Data($0.utf8)) } ?? .none,
+                new: try versions.new(path).map { try ResolvedPins(json: Data($0.utf8)) } ?? .none
+            )
+        } catch {
+            return (project, .unknown(reason: "\(error)"))
+        }
+        let packages = pins.old.changedPackages(to: pins.new)
+        let unnamed = project.allTargets.contains { target in
+            target.packageProducts.contains { $0.package == nil }
+        }
+        guard !packages.isEmpty, unnamed, options.modelPath == nil else {
+            return (project, .packages(packages))
+        }
+        do {
+            return (try reader.namingPackages(of: project), .packages(packages))
+        } catch {
+            return (project, .unknown(reason: "swift package dump-package, which names the package of each product, failed"))
         }
     }
 
@@ -373,5 +466,20 @@ struct CommandError: Error, CustomStringConvertible {
 
     var description: String {
         self.message
+    }
+}
+
+
+extension Command {
+    /// The two versions of a changed file, as `Command.versions(_:root:)`
+    /// finds them.
+    struct Versions: Sendable {
+        init(old: @escaping @Sendable (String) -> String?, new: @escaping @Sendable (String) -> String?) {
+            self.old = old
+            self.new = new
+        }
+
+        let old: @Sendable (String) -> String?
+        let new: @Sendable (String) -> String?
     }
 }

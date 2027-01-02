@@ -107,6 +107,23 @@ extension Selection {
         return "warning: \(nothing)\(files) left out: \(Self.listed(triviaOnlyFiles))"
     }
 
+    /// A warning for each changed pin of `Package.resolved` whose reach is
+    /// unknown, whose subgraph runs (row 33), or nil when there is none, or
+    /// when every test runs anyway. It comes on every run that changes such
+    /// a pin, as the warning of an ambiguous dependency comes on every run.
+    public var pinsWarning: String? {
+        let pins = (self.changedPins ?? []).filter { pin in
+            pin.isSubgraph == true
+        }
+        guard self.runAllReason == nil, !pins.isEmpty else {
+            return nil
+        }
+        let lines = pins.map { pin in
+            "warning: \(Selector.reason(reaching: pin)): the test targets that depend on \(pin.targets.joined(separator: ", ")) run whole"
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// A human-readable explanation.
     public var explanation: String {
         let summary: String? = if let reason = self.runAllReason {
@@ -123,6 +140,7 @@ extension Selection {
             summary,
             self.testDeclarationsLine,
             self.testTimeLine,
+            self.changedPinsLine,
             Self.line("Changed modules", listing: self.changedModules),
             Self.line("Affected through dependencies", listing: dependents),
         ]
@@ -142,6 +160,16 @@ extension Selection {
         }
         let list = items.joined(separator: ", ")
         return "\(label): \(list)"
+    }
+
+    /// "Changed pins in Package.resolved: swift-argument-parser (Cli)", each
+    /// with the targets it reaches, or nil when none changed (row 33).
+    var changedPinsLine: String? {
+        let pins = (self.changedPins ?? []).map { pin in
+            let subgraph = pin.isSubgraph == true ? "the subgraph of " : ""
+            return "\(pin.package) (\(subgraph)\(pin.targets.joined(separator: ", ")))"
+        }
+        return Self.line("Changed pins in \(Selector.resolvedFile)", listing: pins)
     }
 
     /// "Test declarations selected: 739 of 1,013", or nil when they weren't
