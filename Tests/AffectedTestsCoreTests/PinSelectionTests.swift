@@ -48,12 +48,12 @@ import Testing
         #expect(selection.changedPins == nil)
     }
 
-    /// Where it doesn't, as `describe` doesn't, a pin that no target names
-    /// may reach any target that uses another package's product: their
-    /// subgraph runs, and a warning says so, as for an ambiguous dependency.
-    @Test func withoutWhatPackagesDependOnAPinThatNoTargetNamesRunsTheSubgraph() {
+    /// Where it doesn't, as `describe` doesn't, a pin may reach any target
+    /// that uses another package's product: their subgraph runs, and a
+    /// warning says so, as for an ambiguous dependency.
+    @Test func withoutWhatPackagesDependOnAPinRunsTheSubgraph() {
         let selection = Self.select(.packages(["swift-numerics"]), unit: Self.unit(reaches: nil))
-        let reason = "Package.resolved changed the pin of swift-numerics, whose products no target uses, so which of the targets that use another package's products it reaches is unknown"
+        let reason = "Package.resolved changed the pin of swift-numerics, and the model doesn't give what packages depend on, so which of the targets that use another package's products it reaches is unknown"
         #expect(selection.runAllReason == nil)
         #expect(selection.changedModules == [])
         #expect(selection.changedPins == [Selection.ChangedPin(package: "swift-numerics", targets: ["Core", "CoreTests", "Other"], isSubgraph: true)])
@@ -62,15 +62,29 @@ import Testing
         #expect(selection.testTargets.map(\.reasons) == [["\(reason); running the whole target"], ["\(reason); running the whole target"]])
         #expect(selection.pinsWarning == "warning: \(reason): the test targets that depend on Core, CoreTests, Other run whole")
         #expect(selection.explanation.contains("Changed pins in Package.resolved: swift-numerics (the subgraph of Core, CoreTests, Other)"))
-        // A pin that a target names still selects it alone.
-        #expect(Self.select(.packages(["swift-argument-parser"]), unit: Self.unit(reaches: nil)).changedModules == ["Other"])
     }
 
-    @Test func aProductWhosePackageIsUnknownRunsEverything() {
-        let core = SelectorTests.unit.targets[0].with(packageProducts: [.init(name: "Algorithms", package: nil)])
-        let unit = Project.Unit(directory: SelectorTests.root, targets: [core] + SelectorTests.unit.targets.dropFirst())
+    /// A pin that a target names runs the subgraph too: swift-algorithms,
+    /// which `Core` uses, may depend on swift-argument-parser, which `Other`
+    /// names, and selecting `Other` alone would miss `Core`'s tests (row 96).
+    @Test func withoutWhatPackagesDependOnAPinThatATargetNamesRunsTheSubgraph() {
+        let selection = Self.select(.packages(["swift-argument-parser"]), unit: Self.unit(reaches: nil))
+        #expect(selection.changedModules == [])
+        #expect(selection.changedPins == [Selection.ChangedPin(package: "swift-argument-parser", targets: ["Core", "CoreTests", "Other"], isSubgraph: true)])
+        #expect(selection.testTargets.map(\.target) == ["CoreTests", "FeatureTests"])
+        #expect(selection.testTargets.map(\.all) == [true, true])
+    }
+
+    /// A product whose package is unknown has no reach either, though every
+    /// other product's is known.
+    @Test func aProductWhosePackageIsUnknownRunsTheSubgraph() {
+        let known = Self.unit(reaches: [])
+        let core = known.targets[0].with(packageProducts: [.init(name: "Algorithms", package: nil)])
+        let unit = Project.Unit(directory: SelectorTests.root, targets: [core] + known.targets.dropFirst())
         let selection = Self.select(.packages(["swift-argument-parser"]), unit: unit)
-        #expect(selection.runAllReason == "Package.resolved changed, and the package of Algorithms, which Core uses, is unknown")
+        #expect(selection.runAllReason == nil)
+        #expect(selection.changedPins?.map(\.isSubgraph) == [true])
+        #expect(selection.changedPins?.first?.targets == ["Core", "CoreTests", "Other"])
     }
 
     @Test func aChangeWhosePinsAreUnknownRunsEverythingForItsReason() {

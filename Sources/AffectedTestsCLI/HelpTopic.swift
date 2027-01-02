@@ -299,7 +299,8 @@ enum HelpTopic: String, CaseIterable, Equatable {
       "target_dependencies", and each product's "type" and "targets", which tell the dynamic
       libraries. It describes the package alone: the packages it depends on by path, which the
       tool otherwise reads as well, are left out. Its "product_dependencies" name a product
-      without its package, so a change to Package.resolved runs every test with this model.
+      without its package, so a changed pin of Package.resolved runs the subgraph of every
+      target that uses another package's product with this model, as without the plugin.
 
     THE TOOL'S OWN MODEL, AS THE PLUGIN WRITES IT
       {
@@ -343,8 +344,9 @@ enum HelpTopic: String, CaseIterable, Equatable {
                            each one's "name", the identity of its "package", which
                            Package.resolved names its pin by, and the identities of the packages
                            that package depends on, directly or not, in "reaches". A changed pin
-                           selects the targets that it reaches. A product without a package runs
-                           every test on such a change. May be left out: none.
+                           selects the targets that it reaches. Without a package or "reaches",
+                           it may reach every target that uses another package's product, whose
+                           subgraph then runs. May be left out: none.
       units                The packages the package depends on by path, directly or not, each
                            once: a change there is followed into the package's tests. Each has
                            its "kind", package, its "name" and "directory", and its "targets",

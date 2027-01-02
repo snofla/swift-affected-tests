@@ -113,7 +113,8 @@ The comparison is a guide, not a promise. Only SwiftPM is read today.
 - **SwiftPM's package graph also holds packages fetched from a URL.** They are
   not units. Their files are not in the checkout, so no change can be in them;
   a change of version shows in `Package.resolved`. A target holds the products
-  it uses of them, each with its package, which a changed pin reaches.
+  it uses of them, and the plugin gives each one's package and the packages
+  that depends on, which a changed pin reaches.
 - **An Xcode workspace** would be the closest thing to a whole
   `Project.Model`: it holds projects, and packages by path, side by side. A
   project's schemes and test plans would be part of its description, since they

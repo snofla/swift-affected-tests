@@ -138,9 +138,9 @@ In the JSON:
   lists the pins that a changed `Package.resolved` added, removed or moved:
   each one's `package`, its identity, and the `targets` it reaches, as
   [selection.md](selection.md#a-changed-packageresolved) says. `isSubgraph`,
-  present only when true, says that no target names a product of the package
-  and the model doesn't say what the packages depend on, so `targets` are
-  every target that uses another package's product, and their subgraph runs.
+  present only when true, says that the model doesn't say what the packages
+  depend on, so `targets` are every target that uses another package's
+  product, and their subgraph runs.
 - `unusedXCTestCases`, present only when there are any, lists the names in the
   map's `xcTestCases` that match no class, superclass or extension of the test
   targets.
@@ -248,19 +248,18 @@ never warns. [`--check`](#checking-the-project) lists each such dependency,
 whatever changed, with the test targets it runs whole.
 
 **A changed pin's reach can't be told for sure.** Without the plugin, the tool
-knows which packages' products each target uses, but not what those packages
-depend on. A pin of `Package.resolved` that moved and that no target names a
-product of, such as one of a package that another package depends on, may reach
-any target that uses another package's product. The test targets that depend on
-those run whole, and the warning comes on every run that moves such a pin, with
+knows which products of other packages each target uses, but not what those
+packages depend on. A pin of `Package.resolved` that moved may then reach any
+target that uses another package's product, even where one target names its
+package: another package may depend on it. The test targets that depend on
+those run whole, and the warning comes on every run that moves a pin, with
 `--explain` too, as [selection.md](selection.md#a-changed-packageresolved) says:
 
 ```
-warning: Package.resolved changed the pin of swift-collections, whose products no target uses, so which of the targets that use another package's products it reaches is unknown: the test targets that depend on Cli, Core run whole
+warning: Package.resolved changed the pin of swift-collections, and the model doesn't give what packages depend on, so which of the targets that use another package's products it reaches is unknown: the test targets that depend on Cli, Core run whole
 ```
 
-Through the plugin, which gives what each package depends on, such a pin never
-warns.
+Through the plugin, which gives what each package depends on, a pin never warns.
 
 ## Checking the project
 

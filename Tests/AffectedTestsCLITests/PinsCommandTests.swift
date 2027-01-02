@@ -95,56 +95,55 @@ import Testing
             package.remove()
         }
         try package.write(Self.pins(kit: "1.0.0", log: "1.1.0"), to: Self.resolved)
-        let warning = "warning: Package.resolved changed the pin of swift-log, whose products no target uses, so which of the targets that use another package's products it reaches is unknown: the test targets that depend on Core run whole"
+        let warning = Self.warning(package: "swift-log")
         let run = try Self.run(package)
         #expect(run.output == ["--filter", #"^CoreTests\."#])
         #expect(run.errors == [warning])
         #expect(try Self.run(package, ["--explain"]).errors.last == warning)
     }
 
-    /// Without `--model`, the project comes from `describe`, which gives
-    /// the product's name alone, and `dump-package` names its package, only
-    /// when `Package.resolved` changed.
-    @Test func withoutAModelDumpPackageNamesThePackages() throws {
+    /// Without `--model`, the project comes from `describe`, which gives a
+    /// product's name alone, and not what its package depends on: a moved
+    /// pin runs the subgraph of the targets that use another package's
+    /// products, even the one that names it (row 96).
+    @Test func withoutAModelAMovedPinRunsTheSubgraph() throws {
         let package = try TemporaryDirectory()
         defer {
             package.remove()
         }
-        try package.write(PinFixtures.remoteManifest(tests: #".testTarget(name: "CoreTests", dependencies: ["Core"]), "#), to: "Package.swift")
+        try package.write(Self.remoteManifest, to: "Package.swift")
         try package.write("public let core = 1\n", to: "Sources/Core/Core.swift")
         try package.write("import Testing\nimport Core\n@Suite struct CoreTests {\n    @Test func core() {}\n}\n", to: "Tests/CoreTests/CoreTests.swift")
         try package.write(Self.pins(kit: "1.0.0"), to: Self.resolved)
         try Self.initialize(package)
         try package.write(Self.pins(kit: "1.1.0"), to: Self.resolved)
         let run = try CommandTests.run(["--package-path", package.path])
-        #expect(run.output == Self.filter)
+        #expect(run.output == ["--filter", #"^CoreTests\."#])
+        #expect(run.errors == [Self.warning(package: "swift-kit")])
     }
 
-    /// `dump-package` failing is an unknown change, and a model from
-    /// `--model` keeps its packages, which the plugin writes.
-    @Test func aFailingDumpPackageIsAnUnknownChange() throws {
+    /// A product whose package is unknown, as in a model from `describe
+    /// --type json`, has no reach either; a change to no file but the
+    /// others compares nothing.
+    @Test func aProductWhosePackageIsUnknownRunsTheSubgraph() throws {
         let package = try Self.repository(products: [.init(name: "Kit", package: nil)])
         defer {
             package.remove()
         }
         try package.write(Self.pins(kit: "1.1.0"), to: Self.resolved)
+        let run = try Self.run(package)
+        #expect(run.output == ["--filter", #"^CoreTests\."#])
+        #expect(run.errors == [Self.warning(package: "swift-kit")])
+        let options = try Self.options(["--package-path", package.path])
         let project = try Project.Model(modelFile: try #require(FileManager.default.contents(atPath: package.path(of: "model.json"))))
-        let failing = Project.SwiftPackageReader { _ in
-            throw CocoaError(.fileNoSuchFile)
-        } dumpPackage: { _ in
-            throw CocoaError(.fileNoSuchFile)
-        }
-        let changed = [package.path(of: Self.resolved)]
-        let described = try Self.options(["--package-path", package.path])
-        let failed = Command.resolvedChange(described, project: project, changedFiles: changed, reader: failing)
-        #expect(failed.change == .unknown(reason: "swift package dump-package, which names the package of each product, failed"))
-        let modelled = try Self.options(["--package-path", package.path, "--model", "model.json"])
-        let kept = Command.resolvedChange(modelled, project: project, changedFiles: changed, reader: failing)
-        #expect(kept.change == .packages(["swift-kit"]))
-        #expect(kept.project == project)
-        #expect(Command.resolvedChange(described, project: project, changedFiles: [], reader: failing).change == nil)
-        let run = try Self.run(package, ["--format", "explain"])
-        #expect(run.output.first == "Run all tests: Package.resolved changed, and the package of Kit, which Core uses, is unknown.")
+        #expect(Command.resolvedChange(options, root: project.root, changedFiles: []) == nil)
+    }
+
+    /// The warning for a moved pin of `package`, whose reach is unknown, in
+    /// a package whose one target that uses another package's products is
+    /// `Core`.
+    static func warning(package: String) -> String {
+        "warning: Package.resolved changed the pin of \(package), and the model doesn't give what packages depend on, so which of the targets that use another package's products it reaches is unknown: the test targets that depend on Core run whole"
     }
 
     /// The options that `arguments` parse to.
@@ -193,6 +192,22 @@ import Testing
         try package.write(Self.pins(kit: "1.0.0"), to: Self.resolved)
         return package
     }
+
+    /// A manifest whose target `Core` uses the product `Kit` of swift-kit,
+    /// a package from a URL, and whose `CoreTests` tests `Core`.
+    static let remoteManifest = """
+        // swift-tools-version:5.9
+        import PackageDescription
+
+        let package = Package(
+            name: "Remote",
+            dependencies: [.package(url: "https://example.com/team/swift-kit.git", from: "1.0.0")],
+            targets: [
+                .testTarget(name: "CoreTests", dependencies: ["Core"]),
+                .target(name: "Core", dependencies: [.product(name: "Kit", package: "swift-kit")]),
+            ]
+        )
+        """
 
     /// A `Package.resolved` with swift-kit at `kit` and swift-log at `log`.
     static func pins(kit: String, log: String = "1.0.0") -> String {

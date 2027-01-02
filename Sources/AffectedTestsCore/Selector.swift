@@ -151,13 +151,15 @@ public struct Selector: Sendable {
     }
 
     /// The changes with what the root's changed `Package.resolved` reaches,
-    /// as `Options.pinChange` says (row 33). A pin reaches each target that
-    /// uses a product of its package, or of a package that depends on it,
-    /// where the model gives what each depends on. A pin that no target
-    /// reaches runs every test when the model gives that, since a target may
-    /// use a plugin of the package, which the plugin's context doesn't show;
-    /// when it doesn't, the pin reaches the subgraph of every target that
-    /// uses another package's product, as an ambiguous dependency does.
+    /// as `Options.pinChange` says (row 33). Where the model gives each
+    /// product's package and what that package depends on, as the plugin's
+    /// does, a pin reaches each target that uses a product of its package,
+    /// or of a package that depends on it, and a pin that no target reaches
+    /// runs every test, since a target may use a plugin of the package,
+    /// which the plugin's context doesn't show. Where it doesn't, any product
+    /// of another package may depend on the pin's, so the pin reaches the
+    /// subgraph of every target that uses one, as an ambiguous dependency
+    /// does (row 96).
     func classifyPins(into changes: Changes) -> Changes {
         guard case .packages(let packages) = self.options.pinChange else {
             let unknown = if case .unknown(let reason) = self.options.pinChange { ", and \(reason)" } else { "" }
@@ -168,23 +170,18 @@ public struct Selector: Sendable {
                 (target: target, product: product)
             }
         }
-        if let use = uses.first(where: { $0.product.package == nil }), !packages.isEmpty {
-            return changes.runningAll(
-                because: "\(Self.resolvedFile) changed, and the package of \(use.product.name), which \(use.target.name) uses, is unknown"
-            )
-        }
+        // A product whose package is unknown has no reach either.
         let knowsReach = uses.allSatisfy { use in
-            use.product.reaches != nil
+            use.product.package != nil && use.product.reaches != nil
         }
         let users = Set(uses.map(\.target.name)).sorted()
         let pins = packages.map { package in
             let reached = uses.filter { use in
                 use.product.package == package || use.product.reaches?.contains(package) == true
             }
-            let targets = Set(reached.map(\.target.name)).sorted()
-            return targets.isEmpty && !knowsReach
-                ? Selection.ChangedPin(package: package, targets: users, isSubgraph: true)
-                : Selection.ChangedPin(package: package, targets: targets)
+            return knowsReach
+                ? Selection.ChangedPin(package: package, targets: Set(reached.map(\.target.name)).sorted())
+                : Selection.ChangedPin(package: package, targets: users, isSubgraph: true)
         }
         if let pin = pins.first(where: \.targets.isEmpty) {
             return changes.runningAll(
@@ -860,7 +857,7 @@ public struct Selector: Sendable {
     /// Why the subgraph of a pin that reaches no target for sure runs (row
     /// 33).
     static func reason(reaching pin: Selection.ChangedPin) -> String {
-        "\(Self.resolvedFile) changed the pin of \(pin.package), whose products no target uses, so which of the targets that use another package's products it reaches is unknown"
+        "\(Self.resolvedFile) changed the pin of \(pin.package), and the model doesn't give what packages depend on, so which of the targets that use another package's products it reaches is unknown"
     }
 
     /// Why `target` runs because it uses a product that `pin` reaches.
@@ -1265,11 +1262,10 @@ public struct Selection: Codable, Equatable, Sendable {
         /// that depends on it, sorted; every target that uses another
         /// package's product when `isSubgraph` is true.
         public let targets: [String]
-        /// True when no target names a product of the package, and the model
-        /// doesn't give what each product's package depends on, so the pin
-        /// may reach any of `targets`, and their subgraph runs, as an
-        /// ambiguous dependency's does; nil otherwise, and left out of the
-        /// JSON then.
+        /// True when the model doesn't give each product's package and what
+        /// that package depends on, so the pin may reach any of `targets`,
+        /// and their subgraph runs, as an ambiguous dependency's does (row
+        /// 96); nil otherwise, and left out of the JSON then.
         public let isSubgraph: Bool?
     }
 

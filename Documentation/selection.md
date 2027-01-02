@@ -117,19 +117,17 @@ selects what the pins that it adds, removes or moves reach (row 33):
   reaches then runs every test: a target may use a build-tool plugin of it,
   which the context doesn't show.
 - **Without the plugin,** `swift package describe` names a product without its
-  package, so the tool runs `swift package dump-package` in each package's
-  folder, only when `Package.resolved` changed: it reads the manifest alone,
-  offline, in 0.2 s a package, 0.4 s the first time, as measured on Linux, and
-  names the package of each product and plugin.
-  It doesn't say what those packages depend on, so a pin that no target names
-  may reach any target that uses another package's product: their subgraph
-  runs, as an [ambiguous dependency's](#safety-rules) does, with a
-  [warning](usage.md#warnings) on every run that moves such a pin.
+  package, and nothing the tool reads says what the packages depend on. Any of
+  them may depend on a moved pin's package, so the pin may reach any target
+  that uses another package's product, even where one target names its package:
+  their subgraph runs, as an [ambiguous dependency's](#safety-rules) does, with
+  a [warning](usage.md#warnings) on every run that moves a pin (row 96). Row 33
+  selected only the targets that name the package, which missed one that
+  reaches it through another package. So does a model from `swift package
+  describe --type json`.
 - **Every test runs** when there is no version to compare with, as with
-  `--changed-files` and no `--base`, or outside git; when a version holds no
-  pins that can be read, as one of a version after 3; when `dump-package`
-  fails; or when a product's package can't be told, as with a model from
-  `swift package describe --type json`.
+  `--changed-files` and no `--base`, or outside git; or when a version holds no
+  pins that can be read, as one of a version after 3.
 - **A change that moves no pin,** such as one to `originHash` alone, selects
   nothing. Adding `Package.resolved` adds each of its pins, and deleting it
   removes each.

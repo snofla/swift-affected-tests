@@ -47,14 +47,13 @@ public enum Command {
             console.writeError(listWarning)
         }
         let timings = try Self.timings(options)
-        let resolved = Self.resolvedChange(options, project: project, changedFiles: changed)
         let selection = try Self.selection(
             options,
-            project: resolved.project,
+            project: project,
             testMap: testMap,
             changedFiles: changed,
             timings: timings,
-            pinChange: resolved.change
+            pinChange: Self.resolvedChange(options, root: project.root, changedFiles: changed)
         )
         if options.explain {
             console.writeError(selection.explanation)
@@ -274,27 +273,22 @@ public enum Command {
         )
     }
 
-    /// What the change did to the root's `Package.resolved`, and the project
-    /// with the package of each product its targets use of other packages,
-    /// which `swift package dump-package` gives, only then (row 33). The
-    /// change is nil when the file didn't change, and `.unknown` when there
-    /// is no version to compare with, a version can't be read, or
-    /// `dump-package` fails. A project from `--model` is kept: the plugin
-    /// writes the packages in it.
+    /// What the change did to the root's `Package.resolved` (row 33): nil
+    /// when the file didn't change, and `.unknown` when there is no version
+    /// to compare with or a version can't be read.
     static func resolvedChange(
         _ options: Options,
-        project: Project.Model,
-        changedFiles: [String],
-        reader: Project.SwiftPackageReader = .init()
-    ) -> (project: Project.Model, change: ResolvedPins.Change?) {
-        guard let path = changedFiles.first(where: project.root.isResolvedFile) else {
-            return (project, nil)
+        root: Project.Unit,
+        changedFiles: [String]
+    ) -> ResolvedPins.Change? {
+        guard let path = changedFiles.first(where: root.isResolvedFile) else {
+            return nil
         }
-        guard let versions = Self.versions(options, root: project.root) else {
+        guard let versions = Self.versions(options, root: root) else {
             let reason = options.changedFilesPath != nil && options.base == nil
                 ? "--changed-files gives no version of it to compare with, which --base would"
                 : "the package is in no git repository, which would give its version to compare with"
-            return (project, .unknown(reason: reason))
+            return .unknown(reason: reason)
         }
         let pins: (old: ResolvedPins, new: ResolvedPins)
         do {
@@ -303,20 +297,9 @@ public enum Command {
                 new: try versions.new(path).map { try ResolvedPins(json: Data($0.utf8)) } ?? .none
             )
         } catch {
-            return (project, .unknown(reason: "\(error)"))
+            return .unknown(reason: "\(error)")
         }
-        let packages = pins.old.changedPackages(to: pins.new)
-        let unnamed = project.allTargets.contains { target in
-            target.packageProducts.contains { $0.package == nil }
-        }
-        guard !packages.isEmpty, unnamed, options.modelPath == nil else {
-            return (project, .packages(packages))
-        }
-        do {
-            return (try reader.namingPackages(of: project), .packages(packages))
-        } catch {
-            return (project, .unknown(reason: "swift package dump-package, which names the package of each product, failed"))
-        }
+        return .packages(pins.old.changedPackages(to: pins.new))
     }
 
     /// The top level of the git repository that holds the package, and the
