@@ -13,19 +13,4 @@ public enum PinFixtures {
         }
         return #"{"originHash": "\#(originHash)", "pins": [\#(entries.joined(separator: ", "))], "version": \#(version)}"#
     }
-
-    /// A manifest whose target `Core` uses the product `Kit` of swift-kit,
-    /// a package from a URL, with `tests` before its targets.
-    public static func remoteManifest(tests: String = "") -> String {
-        """
-        // swift-tools-version:5.9
-        import PackageDescription
-
-        let package = Package(
-            name: "Remote",
-            dependencies: [.package(url: "https://example.com/team/swift-kit.git", from: "1.0.0")],
-            targets: [\(tests).target(name: "Core", dependencies: [.product(name: "Kit", package: "swift-kit")])]
-        )
-        """
-    }
 }
