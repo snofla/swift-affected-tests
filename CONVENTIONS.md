@@ -57,6 +57,7 @@ checked: by the compiler, by reading, or by `conventions`, the checker in
   - [A case's condition is in its pattern](#a-cases-condition-is-in-its-pattern)
   - [A case that only returns comes first, where the patterns allow it](#a-case-that-only-returns-comes-first-where-the-patterns-allow-it)
   - [A value chosen per case is bound by a `switch` expression](#a-value-chosen-per-case-is-bound-by-a-switch-expression)
+  - [A switch in every case on the same value is one switch on a tuple](#a-switch-in-every-case-on-the-same-value-is-one-switch-on-a-tuple)
   - [A case's body is on a line of its own](#a-cases-body-is-on-a-line-of-its-own)
   - [A case's comment follows its pattern](#a-cases-comment-follows-its-pattern)
 - [Operators](#operators)
@@ -810,6 +811,53 @@ case .test: kind = "test"
 default: kind = "library"
 }
 ```
+
+### A switch in every case on the same value is one switch on a tuple
+
+When every case of a `switch` holds a `switch` on the same value, the two are
+one `switch` on a tuple of both, with a case for each pair that matters.
+
+**Why:** the nested switches put every case a level deeper and repeat the
+inner cases in each outer one; the tuple's cases read as a table, and `_`
+says where the inner value doesn't matter. The rule is SwiftLint's proposed
+`unnest_switches_using_tuple` (realm/SwiftLint#6081), added in row 42 as the
+first rule written after the checker.
+
+**When it yields:** a case that binds the inner value's name itself, in its
+pattern as `case .some(let b)` or in a statement before the inner `switch`,
+switches on a value of its own, and stays nested.
+
+```swift
+// Example
+switch (a, b) {
+case (.one, .one):
+    f()
+case (.one, .two):
+    g()
+case (.two, _):
+    h()
+}
+
+// Counter-example
+switch a {
+case .one:
+    switch b {
+    case .one:
+        f()
+    case .two:
+        g()
+    }
+case .two:
+    switch b {
+    case .one, .two:
+        h()
+    }
+}
+```
+
+**Check:** `conventions`: `NestedSwitch` finds a `switch` whose every case
+holds, as one of its statements, one `switch` on the same name or member,
+which the case doesn't bind itself. Today the code here has no such switch.
 
 ### A case's body is on a line of its own
 

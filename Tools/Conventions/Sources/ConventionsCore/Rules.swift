@@ -32,6 +32,7 @@ enum Rules {
         NestedGuard(),
         GuardInLoop(),
         CaseCondition(),
+        NestedSwitch(),
         // Qualification
         SelfQualification(),
     ]
