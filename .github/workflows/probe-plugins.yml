@@ -1,0 +1,35 @@
+# A probe of row 32, on its probe branch only: what the plugin selects on
+# macOS, with row 32's code, when a build-tool plugin or its tool changes,
+# without and with --read-manifests, whose dump-package runs inside the
+# plugin's sandbox.
+name: Probe plugins 2
+on:
+  push:
+    branches: [probe/todo-00032-plugins-macos-2]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode
+        run: Scripts/select-xcode.sh 6.2 >> "$GITHUB_ENV"
+      - name: Measure
+        working-directory: probe-plugins/app
+        run: |
+          swift --version
+          swift build --build-tests 2>&1 | tail -1
+          git add -f Package.resolved && git -c user.name=probe -c user.email=probe@example.com commit -qm resolved
+          for f in app/Sources/Gen/main.swift app/Plugins/GenPlugin/plugin.swift dep/Sources/DepGen/main.swift dep/Plugins/DepPlugin/plugin.swift app/Sources/Core/Core.swift; do
+            echo "let changed = 1" >> ../$f
+            echo "=== $f"
+            for o in "" "--read-manifests"; do
+              echo "-- plugin $o:"
+              start=$(perl -MTime::HiRes=time -e 'printf "%d", time*1000')
+              swift package affected-tests --explain $o 2>&1 | grep -v '^\[\|Build\|Compiling\|Planning\|Write\|Linking\|Fetching\|Computing\|warning: the product\|Another instance' || true
+              echo "($(( $(perl -MTime::HiRes=time -e 'printf "%d", time*1000') - start )) ms)"
+            done
+            git checkout -q -- ../$f
+          done
