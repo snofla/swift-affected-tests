@@ -212,11 +212,15 @@ runs yet, which is where a new test starts. `--help` says the rest.
   as `origin/main`). On a pull request it first runs the tests that the
   package's own plugin selects against the base branch, as `--help ci` says,
   with the reasons in the run's summary; the coverage runs still run every test
-  (row 72). `.github/workflows/macos.yml` runs on pull requests only, with the
-  newest Xcode whose Swift is 6.2, which `Scripts/select-xcode.sh` picks: the
-  build and `Scripts/coverage.sh`, and the tool's build without the default
-  traits. A pull request is ready when `Linux` and `macOS` are green, which
-  main's ruleset can require; each run's summary shows its coverage table.
+  (row 72). The summary then compares the two runs' results, with
+  `Scripts/ci-selection.py`: how many tests the selection ran, their share of
+  the full run's time, and each test that failed in the full run though the
+  selection left it out, a miss (row 37). `.github/workflows/macos.yml` runs
+  on pull requests only, with the newest Xcode whose Swift is 6.2, which
+  `Scripts/select-xcode.sh` picks: the build and `Scripts/coverage.sh`, and
+  the tool's build without the default traits. A pull request is ready when
+  `Linux` and `macOS` are green, which main's ruleset can require; each run's
+  summary shows its coverage table.
 - **A change that touches only documentation is not built or tested** in CI.
   `Scripts/ci-documentation.md` lists what counts as documentation, as
   regular expressions with a reason each, and `Scripts/ci-changes.sh` reads

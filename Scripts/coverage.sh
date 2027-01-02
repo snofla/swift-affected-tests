@@ -24,6 +24,7 @@ DOCKER=""
 LCOV=""
 # Passed to every swift command: the package's traits (item 26).
 TRAITS=()
+XUNIT=()
 ARGUMENTS=("$@")
 
 usage() {
@@ -63,6 +64,11 @@ Options:
                         to the repository's root: the line coverage, green if
                         the run passed and red if it failed (CI uses it)
     --exclusions-only   print the exclusions and skip the table
+    --xunit FILE        also write the tests' results, as `swift test
+                        --xunit-output FILE` does, relative to the repository's
+                        root: Swift Testing's go to FILE with -swift-testing
+                        before its extension (CI compares them with the
+                        selected run's, row 37)
     --lcov              write LCOV to standard output, for a coverage service,
                         and everything else to standard error; see LCOV below
     --disable-default-traits
@@ -107,6 +113,7 @@ while [ $# -gt 0 ]; do
         --min) MIN="${2:?--min needs a percentage}"; shift 2 ;;
         --uncovered|--verbose|--exclusions-only) EXTRA+=("$1"); shift ;;
         --badge) EXTRA+=("$1" "${2:?--badge needs a file}"); shift 2 ;;
+        --xunit) XUNIT=("--xunit-output" "${2:?--xunit needs a file}"); shift 2 ;;
         --lcov) LCOV=1; shift ;;
         --disable-default-traits) TRAITS=("$1"); shift ;;
         -h|--help) usage; exit 0 ;;
@@ -176,7 +183,7 @@ echo "Running every test with coverage instrumentation on ${LABEL}…"
 # line that ran at 0. In parallel, 13 runs in 80 read 99.9% that way, on a
 # line every run covers; one at a time, none in 70 did, for about a second
 # more (row 67).
-swift test --scratch-path "$SCRATCH" ${TRAITS[@]+"${TRAITS[@]}"} --enable-code-coverage --no-parallel > "$LOG" 2>&1 || {
+swift test --scratch-path "$SCRATCH" ${TRAITS[@]+"${TRAITS[@]}"} ${XUNIT[@]+"${XUNIT[@]}"} --enable-code-coverage --no-parallel > "$LOG" 2>&1 || {
     # The log stays behind on the machine, which in CI is gone with the run:
     # show the lines that say what failed, and how the run ended.
     {

@@ -44,7 +44,10 @@ the base branch, with this repository's own
 [`.affected-tests.json`](https://github.com/snofla/swift-affected-tests/blob/main/.affected-tests.json):
 its documents, scripts and CI configuration affect no tests, and the README, the
 changelog and the help documents in `Documentation/` affect the tests that read
-them. Code follows the rules in
+them. The full run that measures coverage still runs every test, and the run's
+summary compares the two: how many tests were selected, their share of the full
+run's time, and any test that failed in the full run though it wasn't selected,
+which is what the selection missed. Code follows the rules in
 [CONVENTIONS.md](https://github.com/snofla/swift-affected-tests/blob/main/CONVENTIONS.md);
 agents also follow
 [AGENTS.md](https://github.com/snofla/swift-affected-tests/blob/main/AGENTS.md).
