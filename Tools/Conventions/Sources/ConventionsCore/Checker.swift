@@ -17,8 +17,14 @@ struct Checker {
     }
 
     func violations(in files: [SourceFile]) -> [Violation] {
+        self.violations(in: files, checking: files)
+    }
+
+    /// The violations in the files checked, with an index of every file:
+    /// what the other files declare still counts for the checked ones.
+    func violations(in files: [SourceFile], checking checked: [SourceFile]) -> [Violation] {
         let index = Index(files: files)
-        return files.flatMap { file in
+        return checked.flatMap { file in
             self.violations(in: file, index: index)
         }.sorted()
     }

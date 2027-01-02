@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 @Suite struct CommandTests {
-    @Test func checksTheSwiftFilesInAFolderAndExitsOneOnFindings() throws {
+    @Test func checksTheSwiftFilesInAFolderAndExitsOneOnViolations() throws {
         let folder = try Self.folder(with: [
             "Sources/A.swift": "let a = b!\n",
             "Sources/B.swift": "let c = 1\n",
@@ -16,14 +16,32 @@ import Testing
         #expect(run.errors.isEmpty)
     }
 
-    @Test func exitsZeroWithoutFindings() throws {
+    @Test func exitsZeroWithoutViolations() throws {
         let folder = try Self.folder(with: ["A.swift": "let a = 1\n"])
         let run = try Self.run(["\(folder)/A.swift"])
         #expect(run.status == 0)
         #expect(run.output == "conventions: no violations in 1 file\n")
     }
 
-    @Test func countsFindingsInTheSummary() {
+    /// With --only, the other files are read for what they declare, but
+    /// not checked: `g` is a member that only B.swift's struct declares,
+    /// and B.swift's own force unwrap isn't reported.
+    @Test func checksOnlyTheFilesItIsToldToWithEveryFileIndexed() throws {
+        let folder = try Self.folder(with: [
+            "Sources/Core/A.swift": "extension A {\n    func f() {\n        g()\n    }\n}\n",
+            "Sources/Core/B.swift": "struct A {\n    func g() {}\n}\n\n\nlet c = d!\n",
+        ])
+        let run = try Self.run(["--only=\(folder)/Sources/Core/A.swift", folder])
+        #expect(run.status == 1)
+        #expect(run.output == "\(folder)/Sources/Core/A.swift:3:9: [SelfQualification] write self.g: a member is always qualified\nconventions: 1 violation in 1 file\n")
+        let both = try Self.run(["--only=\(folder)/Sources/", folder])
+        #expect(both.output.hasSuffix("conventions: 2 violations in 2 files\n"))
+        let none = try Self.run(["--only=\(folder)/Sources/Core/B.swift", "\(folder)/Sources/Core/A.swift"])
+        #expect(none.status == 0)
+        #expect(none.output == "conventions: no violations in 0 files\n")
+    }
+
+    @Test func countsViolationsInTheSummary() {
         #expect(Command.summary(violations: 2, files: 3) == "conventions: 2 violations in 3 files")
     }
 
@@ -34,12 +52,18 @@ import Testing
         let missing = try Self.run(["/no/such/path"])
         #expect(missing.status == 2)
         #expect(missing.errors == "conventions: no such file or directory: /no/such/path\n")
+        let onlyOnly = try Self.run(["--only=/tmp"])
+        #expect(onlyOnly.status == 2)
+        #expect(onlyOnly.errors.hasPrefix("conventions: no paths to check\n"))
+        let missingOnly = try Self.run(["--only=/no/such/file.swift", "/tmp"])
+        #expect(missingOnly.status == 2)
+        #expect(missingOnly.errors == "conventions: no such file or directory: /no/such/file.swift\n")
     }
 
     @Test func printsItsUsageAndItsRules() throws {
         let help = try Self.run(["--help"])
         #expect(help.status == 0)
-        #expect(help.output.hasPrefix("USAGE: conventions <path> ..."))
+        #expect(help.output.hasPrefix("USAGE: conventions [--only=<path> ...] <path> ..."))
         let list = try Self.run(["--list"])
         #expect(list.status == 0)
         #expect(list.output.hasPrefix("Layout\n  Tabs: Four spaces, no tabs, no trailing whitespace\n"))

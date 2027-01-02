@@ -27,7 +27,8 @@
 #
 # Then Tools/Conventions, a package of its own, runs its tests, and checks
 # the Swift files against the rules of CONVENTIONS.md that a program can
-# check; a violation fails the job. Item 42 of TODOs-Archive.md.
+# check; a violation fails the job. Outside main, it checks only the Swift
+# files the change touches. Item 42 of TODOs-Archive.md.
 #
 # After a push to main, a second job commits the line coverage to the badges
 # branch, which the README's coverage badge reads through shields.io. It is the
@@ -85,6 +86,7 @@ jobs:
             base="$(git merge-base origin/main HEAD)"
           fi
           Scripts/ci-changes.sh "$base" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
       - name: Build, warnings as errors
         if: steps.changes.outputs.code == 'true'
         run: swift build -Xswiftc -warnings-as-errors
@@ -124,8 +126,26 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         run: swift test --package-path Tools/Conventions -Xswiftc -warnings-as-errors
       - name: Check the conventions
+        # A push to main, or a change to the checker, checks every file. Any
+        # other change checks only the Swift files it touches, with every
+        # file read for what it declares. A change to one file can break a
+        # rule in another, such as a new member that a bare name elsewhere
+        # now means: the run on main finds that.
         if: steps.changes.outputs.code == 'true'
-        run: swift run --package-path Tools/Conventions -Xswiftc -warnings-as-errors conventions Sources Plugins Tests Package.swift Tools/Conventions
+        env:
+          BASE: ${{ steps.changes.outputs.base }}
+          REF: ${{ github.ref }}
+        run: |
+          only=()
+          if [[ "$REF" != refs/heads/main ]] && git diff --quiet "$BASE" HEAD -- Tools/Conventions/Sources Tools/Conventions/Package.swift Tools/Conventions/Package.resolved; then
+            mapfile -t changed < <(git diff --name-only --diff-filter=d "$BASE" HEAD -- '*.swift')
+            if (( ${#changed[@]} == 0 )); then
+              echo "No Swift file changed."
+              exit 0
+            fi
+            only=("${changed[@]/#/--only=}")
+          fi
+          swift run --package-path Tools/Conventions -Xswiftc -warnings-as-errors conventions "${only[@]}" Sources Plugins Tests Package.swift Tools/Conventions
       - name: Check the rows
         # A checkout has main only as origin/main, whatever it checks out.
         run: python3 Docs/check-rows.py --base origin/main

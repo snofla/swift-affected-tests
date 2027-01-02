@@ -8,10 +8,10 @@ struct BlankLines: Rule {
         let members = file.nodes(MemberBlockSyntax.self).flatMap { block in
             self.violations(between: Array(block.members), inNamespace: index.isNamespace(block, in: file), in: file)
         }
-        return self.topLevelFindings(in: file) + members + self.runFindings(in: file)
+        return self.topLevelViolations(in: file) + members + self.runViolations(in: file)
     }
 
-    func topLevelFindings(in file: SourceFile) -> [Violation] {
+    func topLevelViolations(in file: SourceFile) -> [Violation] {
         let items = Array(file.tree.statements)
         return zip(items, items.dropFirst()).compactMap { previous, item in
             let kinds = (TopLevel(previous, inMain: file.isMain), TopLevel(item, inMain: file.isMain))
@@ -63,7 +63,7 @@ struct BlankLines: Rule {
     }
 
     /// The third blank line of every run of them, outside string literals.
-    func runFindings(in file: SourceFile) -> [Violation] {
+    func runViolations(in file: SourceFile) -> [Violation] {
         let blank = file.numberedLines.map { line in
             !file.literalLines.contains(line.number) && line.text.allSatisfy { $0 == " " }
         }

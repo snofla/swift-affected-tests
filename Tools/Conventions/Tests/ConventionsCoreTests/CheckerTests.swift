@@ -26,7 +26,7 @@ import Testing
         #expect(violations.map(\.line) == [4])
     }
 
-    @Test func findsAnAllowanceWithoutARuleOrAReasonOrAFinding() {
+    @Test func findsAnAllowanceWithoutARuleOrAReasonOrAViolation() {
         let source = """
         let a = b! // conventions:disable Unwrap -- a typo.
         let c = d! // conventions:disable ForceUnwrap

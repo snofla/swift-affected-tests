@@ -16,6 +16,18 @@ It prints each violation as `path:line:column: [Rule] message`, and exits 1
 when there are any, 0 when there are none and 2 when it can't run. CI runs its
 tests and then the checker, on Linux.
 
+`--only=<path>`, once per file or folder, checks only those files. The checker
+still reads every path, because a few rules need what the other files
+declare: a type's members in an extension elsewhere, or whether a protocol
+inherits `Sendable`. CI passes the Swift files that a change touches, and
+checks every file on a push to main or when the checker itself changes: a
+change to one file can break a rule in another, which only a full run finds.
+
+Measured in row 42, on 4 cores: this repository's 76 files of code and tests
+take 0.6 seconds and 78 MB. Forty copies of them, 3,040 files, take 25 seconds
+and 2.2 GB, and 9.9 seconds with `--only` for one file; memory stays, since
+every file is parsed for what it declares.
+
 ## Allowing a violation
 
 Where the code breaks a rule on purpose, as CONVENTIONS.md allows for a force

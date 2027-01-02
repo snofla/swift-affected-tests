@@ -6,9 +6,6 @@ public enum Command {
     /// Runs the command with its arguments, and returns its exit status: 0
     /// with no violations, 1 with violations, 2 when it can't run.
     public static func run(_ arguments: [String], output: FileHandle = .standardOutput, errors: FileHandle = .standardError) -> Int32 {
-        guard !arguments.isEmpty else {
-            return Self.fail("no paths to check\n\n\(Self.usage)", to: errors)
-        }
         guard !arguments.contains("--help") else {
             return Self.print(Self.usage, to: output)
         }
@@ -18,18 +15,43 @@ public enum Command {
         return Self.check(arguments, output: output, errors: errors)
     }
 
-    static func check(_ paths: [String], output: FileHandle, errors: FileHandle) -> Int32 {
-        let missing = paths.filter { path in
+    static func check(_ arguments: [String], output: FileHandle, errors: FileHandle) -> Int32 {
+        let only = arguments.filter { argument in
+            argument.hasPrefix(Self.onlyOption)
+        }.map { argument in
+            String(argument.dropFirst(Self.onlyOption.count))
+        }
+        let paths = arguments.filter { argument in
+            !argument.hasPrefix(Self.onlyOption)
+        }
+        let missing = (paths + only).filter { path in
             !FileManager.default.fileExists(atPath: path)
+        }
+        guard !paths.isEmpty else {
+            return Self.fail("no paths to check\n\n\(Self.usage)", to: errors)
         }
         guard missing.isEmpty else {
             return Self.fail("no such file or directory: \(missing.joined(separator: ", "))", to: errors)
         }
         let files = paths.flatMap(Self.swiftFiles(at:)).compactMap(Self.read)
-        let violations = Checker().violations(in: files)
-        let report = violations.map(\.description) + [Self.summary(violations: violations.count, files: files.count)]
+        let checked = only.isEmpty ? files : files.filter { file in Self.isInside(file.path, anyOf: only) }
+        let violations = Checker().violations(in: files, checking: checked)
+        let report = violations.map(\.description) + [Self.summary(violations: violations.count, files: checked.count)]
         Self.write(report.joined(separator: "\n"), to: output)
         return violations.isEmpty ? 0 : 1
+    }
+
+    /// Whether the path is one of the others, or inside one of them, once
+    /// each is made absolute.
+    static func isInside(_ path: String, anyOf others: [String]) -> Bool {
+        let file = Self.absolute(path)
+        return others.map(Self.absolute(_:)).contains { other in
+            file == other || file.hasPrefix(other.hasSuffix("/") ? other : other + "/")
+        }
+    }
+
+    static func absolute(_ path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.path
     }
 
     /// The Swift files at a path: the file itself, or those in its folder
@@ -84,7 +106,7 @@ public enum Command {
     }
 
     static let usage = """
-    USAGE: conventions <path> ...
+    USAGE: conventions [--only=<path> ...] <path> ...
            conventions --list
 
     Checks the Swift files at the paths, and in their folders, against the
@@ -95,9 +117,18 @@ public enum Command {
         // conventions:disable <Rule> -- <why the code breaks it>
 
     OPTIONS:
-      --list    Lists the rules, with the section of CONVENTIONS.md each checks.
-      --help    Prints this text.
+      --only=<path>  Checks only the files at the path, or in its folder, as
+                     CI does for the files a change touches. The other paths'
+                     files are still read, for what they declare: a change to
+                     one file can break a rule in another, which only a run
+                     without --only finds.
+      --list         Lists the rules, with the section of CONVENTIONS.md each
+                     checks.
+      --help         Prints this text.
     """
+
+    /// The option, with its `=`, that names a path to check only.
+    static let onlyOption = "--only="
 
     /// The rules by group, each with the section of CONVENTIONS.md it checks.
     static var list: String {
