@@ -131,10 +131,6 @@ public struct TestMap: Equatable, Sendable {
         self.neverSkipTags = try Self.tags(file.neverSkipTags ?? [], key: File.CodingKeys.neverSkipTags.rawValue)
     }
 
-    /// The keys the map's file knows, at its top level and in an entry.
-    static let keys = ["alwaysRunTags", "entries", "neverSkipTags", "unaffectedPaths", "xcTestCases"]
-    static let entryKeys = ["paths", "testTargets", "testFiles", "tests"]
-
     /// Throws at the first of `found` that `known` doesn't list: a misspelt
     /// `entries` would otherwise leave the map empty, unnoticed.
     static func check(_ found: [AnyKey], known: [String], where place: String) throws {
@@ -276,17 +272,21 @@ public struct TestMap: Equatable, Sendable {
         return texts.isEmpty ? nil : texts
     }
 
-    /// True when the map has paths to check: an entry, or `unaffectedPaths`.
-    public var hasPaths: Bool {
-        !self.entries.isEmpty || !self.unaffectedPaths.isEmpty
-    }
-
     /// True when a pattern of `unaffectedPaths` matches `path`, an absolute,
     /// normalized path (row 76).
     public func isUnaffected(_ path: String) -> Bool {
         self.unaffectedPaths.contains { pattern in
             pattern.matches(path)
         }
+    }
+
+    /// The keys the map's file knows, at its top level and in an entry.
+    static let keys = ["alwaysRunTags", "entries", "neverSkipTags", "unaffectedPaths", "xcTestCases"]
+    static let entryKeys = ["paths", "testTargets", "testFiles", "tests"]
+
+    /// True when the map has paths to check: an entry, or `unaffectedPaths`.
+    public var hasPaths: Bool {
+        !self.entries.isEmpty || !self.unaffectedPaths.isEmpty
     }
 
     /// The name of the file a package declares its map in.
@@ -403,6 +403,14 @@ public struct TestMapError: Error, Equatable, CustomStringConvertible {
 extension TestMap {
     /// The map as its file spells it.
     struct File: Decodable {
+        enum CodingKeys: String, CodingKey {
+            case entries
+            case xcTestCases
+            case unaffectedPaths
+            case alwaysRunTags
+            case neverSkipTags
+        }
+
         init(from decoder: any Decoder) throws {
             try TestMap.check(decoder.container(keyedBy: AnyKey.self).allKeys, known: TestMap.keys, where: "the map")
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -411,14 +419,6 @@ extension TestMap {
             self.unaffectedPaths = try container.decodeIfPresent([String].self, forKey: .unaffectedPaths)
             self.alwaysRunTags = try container.decodeIfPresent([String].self, forKey: .alwaysRunTags)
             self.neverSkipTags = try container.decodeIfPresent([String].self, forKey: .neverSkipTags)
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case entries
-            case xcTestCases
-            case unaffectedPaths
-            case alwaysRunTags
-            case neverSkipTags
         }
 
         let entries: [FileEntry]?
@@ -440,6 +440,7 @@ extension TestMap {
         }
 
         let stringValue: String
+
         var intValue: Int? {
             nil
         }
@@ -447,6 +448,13 @@ extension TestMap {
 
     /// An entry as the file spells it.
     struct FileEntry: Decodable {
+        enum CodingKeys: String, CodingKey {
+            case paths
+            case testTargets
+            case testFiles
+            case tests
+        }
+
         init(from decoder: any Decoder) throws {
             try TestMap.check(decoder.container(keyedBy: AnyKey.self).allKeys, known: TestMap.entryKeys, where: "an entry")
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -454,13 +462,6 @@ extension TestMap {
             self.testTargets = try container.decodeIfPresent([String].self, forKey: .testTargets)
             self.testFiles = try container.decodeIfPresent([String].self, forKey: .testFiles)
             self.tests = try container.decodeIfPresent([String].self, forKey: .tests)
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case paths
-            case testTargets
-            case testFiles
-            case tests
         }
 
         let paths: [String]

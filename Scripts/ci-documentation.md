@@ -25,9 +25,8 @@ Everything above the first section is documentation and is not read as a
 rule.
 
 ## Documentation
-# Markdown: AGENTS.md, CONVENTIONS.md, the row files and the workflow's own
-# files. CONVENTIONS.md holds code samples, but no test reads it. The README
-# is read, below.
+# Markdown: AGENTS.md, the row files and the workflow's own files. The
+# README and CONVENTIONS.md are read, below.
 \.md$
 
 # The license text.
@@ -64,3 +63,8 @@ rule.
 # ran on main after a merge.
 ^README\.md$
 ^Documentation/installing\.md$
+
+# The conventions checker's RulesTests reads it: every rule names the section
+# of CONVENTIONS.md it checks, which must be there, so that renaming a section
+# shows. Item 42 of TODOs-Archive.md.
+^CONVENTIONS\.md$

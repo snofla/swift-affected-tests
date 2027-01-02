@@ -81,8 +81,7 @@ struct Options: Equatable {
                 // Given once for each file: Swift Testing and XCTest write
                 // one each (row 84).
                 timings.append(try value(argument))
-            case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain", "--check",
-                 "--read-manifests":
+            case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain", "--check", "--read-manifests":
                 flags.insert(argument)
             default:
                 throw CommandError("unknown argument \(argument)\n\n\(Self.usage)")
@@ -161,6 +160,18 @@ struct Options: Equatable {
         return scanner
     }
 
+    /// The topic that the first of `arguments`, the words after `--help`,
+    /// names, or nil when there is none or it is an option.
+    static func topic(after arguments: ArraySlice<String>) throws -> HelpTopic? {
+        guard let word = arguments.first, !word.hasPrefix("-") else {
+            return nil
+        }
+        guard let topic = HelpTopic(rawValue: word) else {
+            throw CommandError("unknown help topic \"\(word)\"; the topics are \(HelpTopic.names)")
+        }
+        return topic
+    }
+
     let base: String?
     let includeUncommitted: Bool
     let changedFilesPath: String?
@@ -177,18 +188,6 @@ struct Options: Equatable {
     /// True for `--read-manifests`, which reads the plugins and their uses
     /// that a model doesn't list from `swift package dump-package` (row 32).
     let readManifests: Bool
-
-    /// The topic that the first of `arguments`, the words after `--help`,
-    /// names, or nil when there is none or it is an option.
-    static func topic(after arguments: ArraySlice<String>) throws -> HelpTopic? {
-        guard let word = arguments.first, !word.hasPrefix("-") else {
-            return nil
-        }
-        guard let topic = HelpTopic(rawValue: word) else {
-            throw CommandError("unknown help topic \"\(word)\"; the topics are \(HelpTopic.names)")
-        }
-        return topic
-    }
 
     /// The options that only selecting uses, which `--check` refuses.
     static let selectingOptions = [

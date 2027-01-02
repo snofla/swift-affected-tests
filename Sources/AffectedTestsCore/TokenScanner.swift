@@ -15,6 +15,15 @@ public struct TokenScanner: SourceScanning, Sendable {
         public let lines: [[String]]
     }
 
+    // MARK: Naming tests
+
+    /// A scope that a `{` opens: a type's or an extension's body, with the
+    /// keyword that declares it and the names of its path, or any other.
+    enum Scope {
+        case type(keyword: String, path: [String])
+        case other
+    }
+
     public init() {}
 
     public static func parse(_ source: String) -> Tokens {
@@ -139,15 +148,6 @@ public struct TokenScanner: SourceScanning, Sendable {
             tests: Self.testNames(inTokens: tokens, file: file),
             tags: Self.tags(inTokens: tokens, file: file)
         )
-    }
-
-    // MARK: Naming tests
-
-    /// A scope that a `{` opens: a type's or an extension's body, with the
-    /// keyword that declares it and the names of its path, or any other.
-    enum Scope {
-        case type(keyword: String, path: [String])
-        case other
     }
 
     /// The tests that tokens declare, as `TestDeclarations.tests` names them
@@ -328,8 +328,8 @@ public struct TokenScanner: SourceScanning, Sendable {
             return (path + [call]).joined(separator: "/")
         }
         guard scopes.count == 1, case .type(let keyword, let typePath) = scopes[0],
-              file.isTestCase(keyword, typePath[0]),
-              Self.isXCTestMethod(at: index, in: tokens, inTypeDeclaredBy: keyword)
+            file.isTestCase(keyword, typePath[0]),
+            Self.isXCTestMethod(at: index, in: tokens, inTypeDeclaredBy: keyword)
         else {
             return nil
         }
@@ -633,14 +633,20 @@ public struct TokenScanner: SourceScanning, Sendable {
     /// `Array` or `Dictionary` for `[Int]` and `[String: Int]`.
     static func typeName(startingAt index: Int, in tokens: [String]) -> String? {
         guard Self.token(at: index, in: tokens) == "[" else {
-            let name = tokens[min(index, tokens.count)...].prefix { token in
-                token != "<"
-            }
-            return Self.lastName(in: name)
+            return Self.plainTypeName(startingAt: index, in: tokens)
         }
         let end = Self.closing(index, in: tokens) ?? tokens.count
         let inside = Self.atDepthZero(tokens[(index + 1)..<end])
         return inside.contains(":") ? "Dictionary" : "Array"
+    }
+
+    /// The last component of the type named at `index` when it isn't in
+    /// brackets: `Bar` for `Foo.Bar<Int>`.
+    static func plainTypeName(startingAt index: Int, in tokens: [String]) -> String? {
+        let name = tokens[min(index, tokens.count)...].prefix { token in
+            token != "<"
+        }
+        return Self.lastName(in: name)
     }
 
     /// The index of the bracket that closes the one at `index`, `>` for `<`
@@ -699,11 +705,7 @@ public struct TokenScanner: SourceScanning, Sendable {
             return nil
         }
         guard keyword != "extension" else {
-            let name = Self.typeName(startingAt: index + 1, in: tokens)
-            let clause = Self.inheritanceClause(after: Self.endOfType(startingAt: index + 1, in: tokens), in: tokens)
-            return name.map { name in
-                TypeHeader(kind: .extension, name: Self.spelledName(name), inherits: clause.map(Self.spelledName))
-            }
+            return Self.extensionHeader(at: index, in: tokens)
         }
         guard Self.isIdentifier(next), !TokenRules.typeHeaderStops.contains(next) else {
             return nil
@@ -711,6 +713,16 @@ public struct TokenScanner: SourceScanning, Sendable {
         let generic = Self.token(at: index + 2, in: tokens) == "<" ? Self.closing(index + 2, in: tokens) : nil
         let clause = Self.inheritanceClause(after: (generic ?? index + 1) + 1, in: tokens)
         return TypeHeader(kind: keyword == "class" ? .class : .type, name: Self.spelledName(next), inherits: clause.map(Self.spelledName))
+    }
+
+    /// The type that the `extension` at `index` extends, with the types its
+    /// clause inherits, as `typeHeader(at:in:)` gives it.
+    static func extensionHeader(at index: Int, in tokens: [String]) -> TypeHeader? {
+        let name = Self.typeName(startingAt: index + 1, in: tokens)
+        let clause = Self.inheritanceClause(after: Self.endOfType(startingAt: index + 1, in: tokens), in: tokens)
+        return name.map { name in
+            TypeHeader(kind: .extension, name: Self.spelledName(name), inherits: clause.map(Self.spelledName))
+        }
     }
 
     /// The index just past the type named at `index`, as in an extension's
@@ -1464,9 +1476,11 @@ extension TokenScanner {
                     return nil
                 }
                 let superclass = self.classes[declaration.name]
-                let isTestCase = superclass == nil
-                    ? self.isTestCase("extension", declaration.name)
-                    : self.isTestCase("class", declaration.name)
+                let isTestCase = if superclass == nil {
+                    self.isTestCase("extension", declaration.name)
+                } else {
+                    self.isTestCase("class", declaration.name)
+                }
                 return XCTestType(
                     name: declaration.name,
                     superclass: superclass,

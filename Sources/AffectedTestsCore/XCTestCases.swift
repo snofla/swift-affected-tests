@@ -17,12 +17,6 @@ public struct XCTestCases: Equatable, Sendable {
         self.patterns = patterns
     }
 
-    /// No names: only `XCTestCase`, and the test cases of the same file.
-    public static let none = XCTestCases()
-
-    /// The patterns, as the map gives them.
-    public let patterns: [String]
-
     /// The first pattern that matches `name`, or nil.
     public func pattern(matching name: String) -> String? {
         self.patterns.first { pattern in
@@ -65,6 +59,12 @@ public struct XCTestCases: Equatable, Sendable {
         }
         return testCases.contains(name) || self.pattern(matching: name) != nil
     }
+
+    /// No names: only `XCTestCase`, and the test cases of the same file.
+    public static let none = XCTestCases()
+
+    /// The patterns, as the map gives them.
+    public let patterns: [String]
 }
 
 

@@ -4,6 +4,19 @@ import TestSupport
 import Testing
 
 @Suite struct ShellTests {
+    /// The names of the files `repository(_:)` changes, one of each kind.
+    struct Files {
+        init(committed: String = "committed.txt", uncommitted: String = "uncommitted.txt", untracked: String = "untracked.txt") {
+            self.committed = committed
+            self.uncommitted = uncommitted
+            self.untracked = untracked
+        }
+
+        let committed: String
+        let uncommitted: String
+        let untracked: String
+    }
+
     @Test func shellErrorDescribesTheCommandAndItsError() {
         let output = Shell.Output(status: 2, stdout: Data(), stderr: Data("  fatal: no such ref\n".utf8))
         let error = ShellError(arguments: ["git", "diff", "main...HEAD"], output: output)
@@ -111,18 +124,5 @@ import Testing
         try repository.write("2\n", to: files.uncommitted)
         try repository.write("1\n", to: files.untracked)
         return repository
-    }
-
-    /// The names of the files `repository(_:)` changes, one of each kind.
-    struct Files {
-        init(committed: String = "committed.txt", uncommitted: String = "uncommitted.txt", untracked: String = "untracked.txt") {
-            self.committed = committed
-            self.uncommitted = uncommitted
-            self.untracked = untracked
-        }
-
-        let committed: String
-        let uncommitted: String
-        let untracked: String
     }
 }

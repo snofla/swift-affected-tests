@@ -109,10 +109,7 @@ import Testing
 
     /// --timings is given once for each file, in the order given (row 84).
     @Test func timingsIsReadOnceForEachFile() throws {
-        guard case .run(let options) = try Options.parse(BuiltIn.scannerArguments + ["--timings", "a.xml", "--format", "json", "--timings", "b.xml"]) else {
-            Issue.record("--timings didn't parse as a run")
-            return
-        }
+        let options = try #require(try Options.parse(BuiltIn.scannerArguments + ["--timings", "a.xml", "--format", "json", "--timings", "b.xml"]).options)
         #expect(options.timingsPaths == ["a.xml", "b.xml"])
         let error = #expect(throws: CommandError.self) {
             try Options.parse(["--timings"])
@@ -127,10 +124,7 @@ import Testing
         let byDefault = try Options.parse(BuiltIn.scannerArguments)
         let named = try Options.parse(BuiltIn.scannerArguments + ["--run-all-on-unowned"])
         #expect(byDefault == named)
-        guard case .run(let ignoring) = try Options.parse(BuiltIn.scannerArguments + ["--ignore-unowned"]) else {
-            Issue.record("--ignore-unowned didn't parse as a run")
-            return
-        }
+        let ignoring = try #require(try Options.parse(BuiltIn.scannerArguments + ["--ignore-unowned"]).options)
         #expect(!ignoring.runAllOnUnowned)
         let error = #expect(throws: CommandError.self) {
             try Options.parse(BuiltIn.scannerArguments + ["--run-all-on-unowned", "--ignore-unowned"])
@@ -142,17 +136,11 @@ import Testing
     /// in which format to write (row 89).
     @Test func checkIsReadWithTheOptionsItTakes() throws {
         let arguments = BuiltIn.scannerArguments + ["--check", "--package-path", "/pkg", "--model", "model.json", "--format", "json"]
-        guard case .run(let options) = try Options.parse(arguments) else {
-            Issue.record("--check didn't parse as a run")
-            return
-        }
+        let options = try #require(try Options.parse(arguments).options)
         #expect(options.check)
         #expect(options.modelPath == "model.json")
         #expect(options.format == "json")
-        guard case .run(let selecting) = try Options.parse(BuiltIn.scannerArguments) else {
-            Issue.record("no arguments didn't parse as a run")
-            return
-        }
+        let selecting = try #require(try Options.parse(BuiltIn.scannerArguments).options)
         #expect(!selecting.check)
     }
 

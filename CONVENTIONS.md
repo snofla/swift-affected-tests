@@ -11,14 +11,19 @@ this file, saying why.
 
 **The rules are guidelines.** Where keeping one would cost more than it gives,
 the code departs from it, with a `//` comment at that place saying why, and the
-rule lists the exception. A place that departs from a rule without that is a
-bug to fix. Today there are no exceptions.
+rule lists the exception. Where the checker checks the rule, the comment is an
+allowance, which names the rule: `// conventions:disable ForceUnwrap -- <why>`.
+A place that departs from a rule without that is a bug to fix. Today there are
+no exceptions.
 
 **How to read an example.** An example labeled with a method is this
 repository's own code. An unlabeled one is a sketch of the shape. A
 counter-example labeled with a method is that code as it was before these
-conventions were applied, at commit `da5d668`. *Check* gives a command that
-finds what breaks a rule, where one can; run it from the repository root.
+conventions were applied, at commit `da5d668`. *Check* says how a rule is
+checked: by the compiler, by reading, or by `conventions`, the checker in
+`Tools/Conventions`, with the name of its rule. CI runs the checker over
+`Sources/`, `Plugins/`, `Tests/` and the checker itself (row 42), and
+`Tools/Conventions/README.md` says how to run it and how to add a rule.
 
 ## Contents
 
@@ -52,6 +57,7 @@ finds what breaks a rule, where one can; run it from the repository root.
   - [A case's condition is in its pattern](#a-cases-condition-is-in-its-pattern)
   - [A case that only returns comes first, where the patterns allow it](#a-case-that-only-returns-comes-first-where-the-patterns-allow-it)
   - [A value chosen per case is bound by a `switch` expression](#a-value-chosen-per-case-is-bound-by-a-switch-expression)
+  - [A switch in every case on the same value is one switch on a tuple](#a-switch-in-every-case-on-the-same-value-is-one-switch-on-a-tuple)
   - [A case's body is on a line of its own](#a-cases-body-is-on-a-line-of-its-own)
   - [A case's comment follows its pattern](#a-cases-comment-follows-its-pattern)
 - [Operators](#operators)
@@ -97,19 +103,21 @@ while let next = queue.popLast() {
 while result.count > 1 && result.hasSuffix("/") { result.removeLast() }
 ```
 
-**Check:** `grep -rlP '\t' Sources Plugins Tests`,
-`grep -rnE '[[:space:]]+$' Sources Plugins Tests` and
-`grep -rnE '^[[:space:]]*\{[[:space:]]*$' Sources Plugins Tests` find nothing.
+**Check:** `conventions`: `Tabs`, `TrailingWhitespace` and `LoneBrace`.
 
 ### Blank lines
 
 One blank line between a file's opening comment or imports and its first
 declaration, and two between top-level declarations. A `// MARK:` comment
 between top-level declarations takes the two blank lines above it. One blank
-line between members.
+line between members. A namespace, an enum without cases such as `Project`,
+holds types as a file does, so two blank lines go between the types it holds,
+in it and in its extensions.
 
 **Why:** the two blank lines mark where one top-level declaration ends and the
-next begins, which a single blank line between members doesn't.
+next begins, which a single blank line between members doesn't. A namespace's
+types are top-level declarations in all but name. Decided by the Maintainer
+in row 42.
 
 ```swift
 // Example: `Selector.swift`
@@ -123,6 +131,9 @@ public struct Selection: Codable, Equatable, Sendable {
     // …
 }
 ```
+
+**Check:** `conventions`: `BlankLines`, which lets stored properties, cases and
+type aliases of the same kind stand on consecutive lines.
 
 ### No hard line length
 
@@ -162,10 +173,10 @@ public init<Scanner: SourceScanning>(
       dependencies: ["Feature", "Other"]),
 ```
 
-**Check:** `grep -rnE '^( {4})* {1,3}[^ ]' Sources Plugins Tests` finds no line
-indented by anything but a multiple of four, which is how a continuation
-aligned under a parenthesis shows, apart from doc comments and the usage text
-in `main.swift`.
+**Check:** `conventions`: `BrokenList` finds a parameter or argument list that
+breaks otherwise, and `Indentation` a line indented by anything but a multiple
+of four spaces, which is how a continuation aligned under a parenthesis shows.
+The text of a multi-line string literal and of a block comment is left alone.
 
 ### An expression that breaks puts the operator first
 
@@ -185,8 +196,7 @@ relative == "Package.swift" ||
     (relative.hasPrefix("Package@swift-") && /* … */)
 ```
 
-**Check:** `grep -rnE '(&&|\|\||[-+*/]|\?\?)$' Sources Plugins Tests`, comments
-and string literals left out, finds nothing.
+**Check:** `conventions`: `OperatorFirst`.
 
 ### No vertical alignment
 
@@ -208,6 +218,9 @@ let stderr = err.fileHandleForReading.readDataToEndOfFile()
 let model     = self.model
 let affected  = self.reverseClosure(of: changed)
 ```
+
+**Check:** `conventions`: `Alignment` finds a run of spaces inside a line,
+outside comments and string literals.
 
 ## Files
 
@@ -344,12 +357,8 @@ let options = parse(Array(CommandLine.arguments.dropFirst()))
 // … the rest of the program
 ```
 
-**Check:** the first line of `main.swift` that isn't an `import` or blank is a
-statement, not a declaration:
-
-```sh
-grep -m1 -nvE '^(import |$)' Sources/affected-tests/main.swift
-```
+**Check:** `conventions`: `TopLevelCodeFirst` finds code, or a global variable,
+after the first declaration of a `main.swift`.
 
 ## Types
 
@@ -406,8 +415,8 @@ public struct SelectorOptions {
 }
 ```
 
-**Check:** no `grep` reads a type's members by group, so this is kept by
-reading.
+**Check:** `conventions`: `MemberOrder`. Which member is the more general is
+kept by reading.
 
 ### A stored property is a `let`, set by an initializer the type writes out
 
@@ -469,10 +478,10 @@ mutating func runAll(because reason: String) {
 }
 ```
 
-**Check:**
-`grep -rnE '^\s*(public |private |fileprivate |internal |static )*var \w+: [^{=]+$' Sources Plugins Tests`
-finds no stored `var` declared without a value; one declared with a value, as
-`var x = 0`, is told from a local variable by reading.
+**Check:** `conventions`: `StoredLet` finds a stored `var` in a type, and
+`WrittenInitializer` a struct with a stored property that has no value and no
+initializer written out, in the struct or an extension, unless it is
+`Decodable`.
 
 ### `Selector` is written in full where a type is named, outside its module
 
@@ -554,8 +563,10 @@ let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map { 
 if let t = model.targets.first(where: { $0.sources.contains(file) }) { return t }
 ```
 
-**Check:** no `grep` tells a member from a local of the same name, so this is
-kept by reading.
+**Check:** `conventions`: `SelfQualification`, as far as the checked files tell:
+a bare name is a violation when the type, or one of its extensions among the
+files, declares a property or a method of that name, and nothing around the use
+binds it. A member from a protocol or a superclass isn't known to it.
 
 ## Parameters
 
@@ -585,6 +596,8 @@ public init<Scanner: SourceScanning>(
 // Counter-example: the same initializer, before
 public init(model: PackageModel, options: SelectorOptions = .init(), readFile: @escaping (String) -> SourceFacts? = SourceScanner.scan(fileAt:)) {
 ```
+
+**Check:** `conventions`: `ClosureDefault`.
 
 ## Guards
 
@@ -647,6 +660,9 @@ guard let target = owningTarget(of: file) else {
 }
 ```
 
+**Check:** `conventions`: `GuardElse`, outside loops and closures. Whether the
+condition should be inverted is kept by reading.
+
 ### A guard is never nested inside another conditional
 
 A guard isn't written inside an `if`, inside another guard's else body, or
@@ -673,6 +689,8 @@ if let modelPath = options.modelPath {
     model = try PackageModel.describe(packageAt: packagePath)
 }
 ```
+
+**Check:** `conventions`: `NestedGuard`.
 
 ### An early exit is a guard, not an `if` inside an `if`
 
@@ -713,6 +731,8 @@ for file in files {
 Today no loop here holds a guard: the loops of `Selector.select(changedFiles:)`
 that did became `reduce` over named steps.
 
+**Check:** `conventions`: `GuardInLoop`.
+
 ## `switch` and `case`
 
 ### A case's condition is in its pattern
@@ -740,6 +760,9 @@ case "@":
         if attr == "Test" && depth == 0 { pendingTestAttribute = true }
     }
 ```
+
+**Check:** `conventions`: `CaseCondition` finds an `if` without an else that
+only exits, at the start of a case's body, and `NestedGuard` a guard in a case.
 
 ### A case that only returns comes first, where the patterns allow it
 
@@ -789,6 +812,53 @@ default: kind = "library"
 }
 ```
 
+### A switch in every case on the same value is one switch on a tuple
+
+When every case of a `switch` holds a `switch` on the same value, the two are
+one `switch` on a tuple of both, with a case for each pair that matters.
+
+**Why:** the nested switches put every case a level deeper and repeat the
+inner cases in each outer one; the tuple's cases read as a table, and `_`
+says where the inner value doesn't matter. The rule is SwiftLint's proposed
+`unnest_switches_using_tuple` (realm/SwiftLint#6081), added in row 42 as the
+first rule written after the checker.
+
+**When it yields:** a case that binds the inner value's name itself, in its
+pattern as `case .some(let b)` or in a statement before the inner `switch`,
+switches on a value of its own, and stays nested.
+
+```swift
+// Example
+switch (a, b) {
+case (.one, .one):
+    f()
+case (.one, .two):
+    g()
+case (.two, _):
+    h()
+}
+
+// Counter-example
+switch a {
+case .one:
+    switch b {
+    case .one:
+        f()
+    case .two:
+        g()
+    }
+case .two:
+    switch b {
+    case .one, .two:
+        h()
+    }
+}
+```
+
+**Check:** `conventions`: `NestedSwitch` finds a `switch` whose every case
+holds, as one of its statements, one `switch` on the same name or member,
+which the case doesn't bind itself. Today the code here has no such switch.
+
 ### A case's body is on a line of its own
 
 Every `switch`, whether a statement or an expression, puts a case's body on the
@@ -806,10 +876,7 @@ case "--base":
 case "--base": o.base = value(arg)
 ```
 
-**Check:**
-`grep -rnE '^[[:space:]]*(case|default)[^:]*:[[:space:]]*[^[:space:]/]' Sources Plugins Tests`
-finds only the enum cases with associated values in
-`TokenScanner.stripCommentsAndStrings(_:)`.
+**Check:** `conventions`: `CaseBody`.
 
 ### A case's comment follows its pattern
 
@@ -829,6 +896,8 @@ case 3:
 // Counter-example: the same case, before
 case 3: throw ExitCode(3)   // --format regex: nothing to run
 ```
+
+**Check:** `conventions`: `CaseComment`.
 
 ## Operators
 
@@ -850,9 +919,7 @@ guard !names.isEmpty else {
 let hidden = self.ignoredFiles.count-10
 ```
 
-**Check:**
-`grep -rnE '[A-Za-z0-9_)\]](\+|-|\*|==|!=|<=|>=|&&|\|\||\?\?)[A-Za-z0-9_(]' Sources Plugins Tests`,
-string literals left out, finds nothing.
+**Check:** `conventions`: `OperatorSpacing`.
 
 ### A range is written tight, and an expression operand is parenthesized
 
@@ -871,7 +938,7 @@ let blanks = s[i..<end].map(blanked)
 let blanks = s[i ..< i + count].map(blanked)
 ```
 
-**Check:** `grep -rnE ' (\.\.<|\.\.\.) ' Sources Plugins Tests` finds nothing.
+**Check:** `conventions`: `TightRange` and `RangeOperand`.
 
 ## Expressions
 
@@ -937,8 +1004,8 @@ let separator = base.hasSuffix("/") ? "" : "/"
 var description: String { status == 3 ? "no affected tests" : "affected-tests failed with exit code \(status)" }
 ```
 
-**Check:** `grep -rnE '[^?]\? .* : ' Sources Plugins Tests` lists the ternaries;
-which arms are long is read by hand.
+**Check:** `conventions`: `MultiLineTernary` finds a ternary over several lines.
+Which arms of a ternary on one line are long is kept by reading.
 
 ## Optionals and errors
 
@@ -974,8 +1041,8 @@ while i < s.count {
     switch stack.last! {
 ```
 
-**Check:** `grep -rnE 'as!|try!|[A-Za-z0-9_)\]]!' Sources Plugins Tests`,
-`!=` left out, finds nothing.
+**Check:** `conventions`: `ForceUnwrap`. The exception's comment is an
+allowance, as [The rules are guidelines](#code-conventions) says.
 
 ## Loops
 
@@ -1096,9 +1163,8 @@ public struct Selector {
 }
 ```
 
-**Check:**
-`grep -rnE '^\s*public (struct|enum) ' Sources Tests/TestSupport | grep -vE 'Sendable|Error'`
-lists the enums without cases, and nothing else.
+**Check:** `conventions`: `PublicSendable`, which knows the protocols the
+checked files declare, and which of them inherit `Sendable`.
 
 ### Concurrency is structured, and safety is never asserted
 
@@ -1128,9 +1194,8 @@ var changed: [String] = []
 Task.detached { changed = try await changedFiles(since: base) }
 ```
 
-**Check:**
-`grep -rnE 'Task(\.detached)? *\{|DispatchQueue|@unchecked|nonisolated\(unsafe\)|^[^/"]*@preconcurrency' Sources Plugins Tests`
-finds nothing outside a test's source fixture.
+**Check:** `conventions`: `StructuredConcurrency`. An exception's comment is an
+allowance.
 
 ## Tests
 
@@ -1164,11 +1229,7 @@ reading.
 
 ## Left out
 
-Two of the original's rules have nothing to hold here, and are left out until
-they do:
-
-- The blank lines inside the original's namespace, `extension Framework {`: this
-  package has no namespace extension.
-- On a hot path, an array of existentials is walked by its indices: nothing
-  here walks an array of existentials per decision, and the rule rests on
-  the original's measurements.
+One of the original's rules has nothing to hold here, and is left out until
+it does: on a hot path, an array of existentials is walked by its indices.
+Nothing here walks an array of existentials per decision, and the rule rests
+on the original's measurements.

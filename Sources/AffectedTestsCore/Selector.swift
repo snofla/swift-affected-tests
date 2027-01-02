@@ -50,15 +50,10 @@ public struct Selector: Sendable {
         public let pinChange: ResolvedPins.Change?
     }
 
-
     /// - Parameters:
     ///   - project: the project; its root's tests are the ones selected.
     ///   - scanner: the scanner the selector reads files with.
     ///   - readFile: reads a file; `Scanner.scan(fileAt:)` when nil.
-    /// The root's file of resolved versions, whose pins a change may move
-    /// (row 33).
-    static let resolvedFile = "Package.resolved"
-
     public init<Scanner: SourceScanning>(
         project: Project.Model,
         options: Options = .init(),
@@ -170,8 +165,7 @@ public struct Selector: Sendable {
     /// does (row 96).
     func classifyPins(into changes: Changes) -> Changes {
         guard case .packages(let packages) = self.options.pinChange else {
-            let unknown = if case .unknown(let reason) = self.options.pinChange { ", and \(reason)" } else { "" }
-            return changes.runningAll(because: "\(Self.resolvedFile) changed\(unknown)")
+            return changes.runningAll(because: Self.reason(changed: self.options.pinChange))
         }
         let uses = self.project.allTargets.flatMap { target in
             target.packageProducts.map { product in
@@ -187,9 +181,11 @@ public struct Selector: Sendable {
             let reached = uses.filter { use in
                 use.product.package == package || use.product.reaches?.contains(package) == true
             }
-            return knowsReach
-                ? Selection.ChangedPin(package: package, targets: Set(reached.map(\.target.name)).sorted())
-                : Selection.ChangedPin(package: package, targets: users, isSubgraph: true)
+            return if knowsReach {
+                Selection.ChangedPin(package: package, targets: Set(reached.map(\.target.name)).sorted())
+            } else {
+                Selection.ChangedPin(package: package, targets: users, isSubgraph: true)
+            }
         }
         if let pin = pins.first(where: \.targets.isEmpty) {
             return changes.runningAll(
@@ -309,12 +305,16 @@ public struct Selector: Sendable {
             AmbiguousSubgraph(targets: self.reverseClosure(of: Set(pin.targets)), reason: Self.reason(reaching: pin))
         }
         // A change that may be a plugin's may reach any target (row 32).
-        let pluginSubgraphs = changes.pluginFiles.isEmpty ? [] : [
-            AmbiguousSubgraph(
-                targets: Set(self.project.allTargets.map(\.name)),
-                reason: Self.reason(pluginFiles: changes.pluginFiles)
-            ),
-        ]
+        let pluginSubgraphs: [AmbiguousSubgraph] = if changes.pluginFiles.isEmpty {
+            []
+        } else {
+            [
+                AmbiguousSubgraph(
+                    targets: Set(self.project.allTargets.map(\.name)),
+                    reason: Self.reason(pluginFiles: changes.pluginFiles)
+                ),
+            ]
+        }
         let subgraphs = self.ambiguousSubgraphs(among: affected) + pinSubgraphs + pluginSubgraphs
         let selected = testTargets.compactMap { target in
             self.selection(
@@ -339,7 +339,8 @@ public struct Selector: Sendable {
         let neverSkip = map.neverSkipTags.map { tag in
             (tag: tag, key: TestMap.File.CodingKeys.neverSkipTags.rawValue)
         }
-        let alwaysRun = selections.isEmpty ? [] : map.alwaysRunTags.map { tag in
+        let alwaysRunTags = selections.isEmpty ? [] : map.alwaysRunTags
+        let alwaysRun = alwaysRunTags.map { tag in
             (tag: tag, key: TestMap.File.CodingKeys.alwaysRunTags.rawValue)
         }
         let wanted = neverSkip + alwaysRun
@@ -879,6 +880,13 @@ public struct Selector: Sendable {
         }
     }
 
+    /// Why a change to `Package.resolved` runs every test when what it did
+    /// to the pins isn't known (row 33).
+    static func reason(changed change: ResolvedPins.Change?) -> String {
+        let unknown = if case .unknown(let reason) = change { ", and \(reason)" } else { "" }
+        return "\(Self.resolvedFile) changed\(unknown)"
+    }
+
     /// Why the subgraph of a pin that reaches no target for sure runs (row
     /// 33).
     static func reason(reaching pin: Selection.ChangedPin) -> String {
@@ -1012,9 +1020,11 @@ public struct Selector: Sendable {
         if let blocker = self.blocker(in: reach, of: file.path, among: files) {
             return selection.runningAll(because: "\(relative): \(why); \(blocker); running the whole target")
         }
-        let own = file.facts.declaresTests
-            ? selection.including(file.facts, from: relative, reason: why)
-            : selection.adding(reason: "\(relative): \(why)")
+        let own = if file.facts.declaresTests {
+            selection.including(file.facts, from: relative, reason: why)
+        } else {
+            selection.adding(reason: "\(relative): \(why)")
+        }
         return reach.users.reduce(own) { selection, user in
             let verb = user.names.count == 1 ? "leads" : "lead"
             let reason = "uses \(Self.listed(user.names)), which \(verb) to \(relative)"
@@ -1186,6 +1196,10 @@ public struct Selector: Sendable {
         Paths.relative(file, to: self.project.root.directory)
     }
 
+    /// The root's file of resolved versions, whose pins a change may move
+    /// (row 33).
+    static let resolvedFile = "Package.resolved"
+
     public let project: Project.Model
     public let options: Options
     /// Reads a file; injectable for tests.
@@ -1343,6 +1357,26 @@ public struct Selection: Codable, Equatable, Sendable {
         self.unmatchedPaths = unmatchedPaths
     }
 
+    /// The selection with `testTime`, and the rest as it is.
+    func with(testTime: TestTime) -> Selection {
+        Selection(
+            runAllReason: self.runAllReason,
+            changedModules: self.changedModules,
+            affectedModules: self.affectedModules,
+            testTargets: self.testTargets,
+            ignoredFiles: self.ignoredFiles,
+            triviaOnlyFiles: self.triviaOnlyFiles,
+            changedPins: self.changedPins,
+            pluginFiles: self.pluginFiles,
+            testDeclarations: self.testDeclarations,
+            testTime: testTime,
+            unusedXCTestCases: self.unusedXCTestCases,
+            unusedTags: self.unusedTags,
+            hiddenInputs: self.hiddenInputs,
+            unmatchedPaths: self.unmatchedPaths
+        )
+    }
+
     /// Set when the whole test suite must run; the reason why.
     public let runAllReason: String?
     /// Source (non-test) targets whose code changed.
@@ -1391,26 +1425,6 @@ public struct Selection: Codable, Equatable, Sendable {
     /// `Selector.checkingPaths(_:trackedFiles:in:changedFiles:)` looks
     /// (row 77).
     public let unmatchedPaths: [String]?
-
-    /// The selection with `testTime`, and the rest as it is.
-    func with(testTime: TestTime) -> Selection {
-        Selection(
-            runAllReason: self.runAllReason,
-            changedModules: self.changedModules,
-            affectedModules: self.affectedModules,
-            testTargets: self.testTargets,
-            ignoredFiles: self.ignoredFiles,
-            triviaOnlyFiles: self.triviaOnlyFiles,
-            changedPins: self.changedPins,
-            pluginFiles: self.pluginFiles,
-            testDeclarations: self.testDeclarations,
-            testTime: testTime,
-            unusedXCTestCases: self.unusedXCTestCases,
-            unusedTags: self.unusedTags,
-            hiddenInputs: self.hiddenInputs,
-            unmatchedPaths: self.unmatchedPaths
-        )
-    }
 
     public var runsNothing: Bool {
         self.runAllReason == nil && self.testTargets.isEmpty

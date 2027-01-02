@@ -9,43 +9,13 @@ extension Selection {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Arguments to pass to `swift test`, one per element.
-    /// Empty means "run everything"; `--skip .*` means "run nothing".
-    public var swiftTestArguments: [String] {
-        guard self.runAllReason == nil else {
-            return []
-        }
-        guard let regex = self.filterRegex else {
-            return ["--skip", ".*"]
-        }
-        return ["--filter", regex]
-    }
-
-    /// A regular expression for `swift test --filter`, or nil when everything
-    /// (`runAllReason != nil`) or nothing (`runsNothing`) should run.
-    ///
-    /// Test identifiers look like `Module.Type/test()` (Swift Testing),
-    /// `Module.Type/testX` (XCTest) and `Module.freeFunction()` (Swift Testing).
-    public var filterRegex: String? {
-        guard self.runAllReason == nil, !self.testTargets.isEmpty else {
-            return nil
-        }
-        let alternatives = self.testTargets.flatMap(\.filterAlternatives)
-        return alternatives.joined(separator: "|")
-    }
-
     /// The test targets that run, each with the filter that runs its
     /// selected tests, for a runner that starts a `swift test` process for
     /// each (row 56), by name. When every test runs, every test target of
     /// `root`, the package `swift test` runs in, whole; when none runs, none.
     public func targetFilters(in root: Project.Unit) -> [TargetFilter] {
         guard self.runAllReason == nil else {
-            let testTargets = root.targets.filter { target in
-                target.kind == .test
-            }
-            return testTargets.sorted { $0.name < $1.name }.map { target in
-                TargetFilter(target: target.name, filter: "^\(NSRegularExpression.escapedPattern(for: target.moduleName))\\.", all: true)
-            }
+            return Self.wholeTargetFilters(in: root)
         }
         let filters = self.testTargets.compactMap { target -> TargetFilter? in
             let alternatives = target.filterAlternatives
@@ -75,6 +45,31 @@ extension Selection {
         }
     }
 
+    /// Arguments to pass to `swift test`, one per element.
+    /// Empty means "run everything"; `--skip .*` means "run nothing".
+    public var swiftTestArguments: [String] {
+        guard self.runAllReason == nil else {
+            return []
+        }
+        guard let regex = self.filterRegex else {
+            return ["--skip", ".*"]
+        }
+        return ["--filter", regex]
+    }
+
+    /// A regular expression for `swift test --filter`, or nil when everything
+    /// (`runAllReason != nil`) or nothing (`runsNothing`) should run.
+    ///
+    /// Test identifiers look like `Module.Type/test()` (Swift Testing),
+    /// `Module.Type/testX` (XCTest) and `Module.freeFunction()` (Swift Testing).
+    public var filterRegex: String? {
+        guard self.runAllReason == nil, !self.testTargets.isEmpty else {
+            return nil
+        }
+        let alternatives = self.testTargets.flatMap(\.filterAlternatives)
+        return alternatives.joined(separator: "|")
+    }
+
     /// A warning that names the changed files the selection ignored, or nil
     /// when there are none, or when every test runs anyway (rows 61 and 76).
     /// A test that reads such a file isn't selected, whether or not other
@@ -100,9 +95,11 @@ extension Selection {
             return nil
         }
         let count = triviaOnlyFiles.count
-        let files = count == 1
-            ? "1 changed Swift file changes only comments and white space and was"
-            : "\(count) changed Swift files change only comments and white space and were"
+        let files = if count == 1 {
+            "1 changed Swift file changes only comments and white space and was"
+        } else {
+            "\(count) changed Swift files change only comments and white space and were"
+        }
         let nothing = self.runsNothing ? "no tests selected; " : ""
         return "warning: \(nothing)\(files) left out: \(Self.listed(triviaOnlyFiles))"
     }
@@ -173,6 +170,49 @@ extension Selection {
         return "\(label): \(list)"
     }
 
+    /// `seconds` with one decimal, two below ten seconds, and a point in
+    /// every locale, since `String(format:)` takes none.
+    static func seconds(_ seconds: Double) -> String {
+        String(format: seconds < 10 ? "%.2f" : "%.1f", seconds)
+    }
+
+    /// `number` with its digits grouped in threes by commas, as in `1,013`,
+    /// in every locale.
+    static func grouped(_ number: Int) -> String {
+        let digits = Array(String(number))
+        let groups = stride(from: digits.count, to: 0, by: -3).map { end in
+            String(digits[max(0, end - 3)..<end])
+        }
+        return groups.reversed().joined(separator: ",")
+    }
+
+    /// `files`, up to ten of them, and how many more there are.
+    static func listed(_ files: [String]) -> String {
+        let shown = files.prefix(10).joined(separator: ", ")
+        let hidden = files.count - 10
+        let more = hidden > 0 ? " and \(hidden) more" : ""
+        return shown + more
+    }
+
+    /// A filter for each test target of `root`, whole, by name: what
+    /// `targetFilters(in:)` gives when every test runs.
+    static func wholeTargetFilters(in root: Project.Unit) -> [TargetFilter] {
+        let testTargets = root.targets.filter { target in
+            target.kind == .test
+        }
+        return testTargets.sorted { $0.name < $1.name }.map { target in
+            TargetFilter(target: target.name, filter: "^\(NSRegularExpression.escapedPattern(for: target.moduleName))\\.", all: true)
+        }
+    }
+
+    /// `hiddenInputsLine` for a single test file, which it names with the
+    /// macros it uses and the files it uses them through.
+    static func hiddenInputLine(_ input: HiddenInput, map: String) -> String {
+        let macros = input.macros.joined(separator: " and ")
+        let through = input.through.map { " through \($0.joined(separator: ", "))" } ?? ""
+        return "Warning: \(input.file) uses \(macros)\(through), and \(map) it, so a change to a file it reads that way doesn't select it"
+    }
+
     /// "Changed pins in Package.resolved: swift-argument-parser (Cli)", each
     /// with the targets it reaches, or nil when none changed (row 33).
     var changedPinsLine: String? {
@@ -200,22 +240,6 @@ extension Selection {
             let line = "Test time selected: \(Self.seconds(time.selected)) of \(Self.seconds(time.total)) s"
             return line + ", summed over \(Self.grouped(time.timedTests)) timed tests" + untimed
         }
-    }
-
-    /// `seconds` with one decimal, two below ten seconds, and a point in
-    /// every locale, since `String(format:)` takes none.
-    static func seconds(_ seconds: Double) -> String {
-        String(format: seconds < 10 ? "%.2f" : "%.1f", seconds)
-    }
-
-    /// `number` with its digits grouped in threes by commas, as in `1,013`,
-    /// in every locale.
-    static func grouped(_ number: Int) -> String {
-        let digits = Array(String(number))
-        let groups = stride(from: digits.count, to: 0, by: -3).map { end in
-            String(digits[max(0, end - 3)..<end])
-        }
-        return groups.reversed().joined(separator: ",")
     }
 
     /// The line that lists the files no target owns, up to ten of them, or
@@ -260,9 +284,7 @@ extension Selection {
         }
         let map = "no entry of .affected-tests.json names"
         guard inputs.count > 1 else {
-            let macros = first.macros.joined(separator: " and ")
-            let through = first.through.map { " through \($0.joined(separator: ", "))" } ?? ""
-            return "Warning: \(first.file) uses \(macros)\(through), and \(map) it, so a change to a file it reads that way doesn't select it"
+            return Self.hiddenInputLine(first, map: map)
         }
         let shown = inputs.prefix(10).map(\.file).joined(separator: ", ")
         let more = inputs.count > 10 ? " and \(inputs.count - 10) more" : ""
@@ -295,14 +317,6 @@ extension Selection {
     var ignoredFilesList: String {
         Self.listed(self.ignoredFiles)
     }
-
-    /// `files`, up to ten of them, and how many more there are.
-    static func listed(_ files: [String]) -> String {
-        let shown = files.prefix(10).joined(separator: ", ")
-        let hidden = files.count - 10
-        let more = hidden > 0 ? " and \(hidden) more" : ""
-        return shown + more
-    }
 }
 
 
@@ -325,6 +339,7 @@ extension Selection {
         public let all: Bool
     }
 }
+
 
 extension Selection.TestTargetSelection {
     /// The alternatives of the filter regex that select this target's tests.

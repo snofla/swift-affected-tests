@@ -167,6 +167,29 @@ import Testing
         #expect(project.target(named: "BLib")?.sources == [source])
     }
 
+    /// A depends on B and C, which each have a product named Shared, and
+    /// ACore uses the products named in `used`.
+    static func sharedDescribes(using used: [String]) -> [String: String] {
+        let products = used.map { name in
+            "\"\(name)\""
+        }
+        let shared = { (name: String) in
+            """
+            {"name": "\(name)", "path": "/repo/\(name)",
+             "products": [{"name": "Shared", "targets": ["\(name)Shared"], "type": {"library": ["automatic"]}}],
+             "targets": [{"name": "\(name)Shared", "type": "library", "path": "Sources/\(name)Shared"}]}
+            """
+        }
+        let a = """
+            {"name": "A", "path": "/repo/A",
+             "dependencies": [{"identity": "b", "type": "fileSystem", "path": "/repo/B"},
+                              {"identity": "c", "type": "fileSystem", "path": "/repo/C"}],
+             "targets": [{"name": "ACore", "type": "library", "path": "Sources/ACore",
+                          "product_dependencies": [\(products.joined(separator: ", "))]}]}
+            """
+        return ["/repo/A": a, "/repo/B": shared("B"), "/repo/C": shared("C")]
+    }
+
     static let describeJSON = """
         {
           "name": "Sample",
@@ -202,29 +225,6 @@ import Testing
         candidates: ["BShared", "CShared"],
         reason: "the product Shared, which ACore uses, is in more than one local package (../B, ../C), so which one it uses is unknown"
     )
-
-    /// A depends on B and C, which each have a product named Shared, and
-    /// ACore uses the products named in `used`.
-    static func sharedDescribes(using used: [String]) -> [String: String] {
-        let products = used.map { name in
-            "\"\(name)\""
-        }
-        let shared = { (name: String) in
-            """
-            {"name": "\(name)", "path": "/repo/\(name)",
-             "products": [{"name": "Shared", "targets": ["\(name)Shared"], "type": {"library": ["automatic"]}}],
-             "targets": [{"name": "\(name)Shared", "type": "library", "path": "Sources/\(name)Shared"}]}
-            """
-        }
-        let a = """
-            {"name": "A", "path": "/repo/A",
-             "dependencies": [{"identity": "b", "type": "fileSystem", "path": "/repo/B"},
-                              {"identity": "c", "type": "fileSystem", "path": "/repo/C"}],
-             "targets": [{"name": "ACore", "type": "library", "path": "Sources/ACore",
-                          "product_dependencies": [\(products.joined(separator: ", "))]}]}
-            """
-        return ["/repo/A": a, "/repo/B": shared("B"), "/repo/C": shared("C")]
-    }
 
     static let localDescribes: [String: String] = [
         "/repo/A": """
