@@ -28,6 +28,29 @@ take 0.6 seconds and 78 MB. Forty copies of them, 3,040 files, take 25 seconds
 and 2.2 GB, and 9.9 seconds with `--only` for one file; memory stays, since
 every file is parsed for what it declares.
 
+## Before a commit
+
+`.githooks/pre-commit` runs the checker on the staged Swift files, and refuses
+the commit on a violation. The README's *Working on this package* says how a
+clone turns it on, once:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+It builds the checker in git's common directory, `conventions-build`, so that
+every worktree of the clone shares one build, and from a copy of
+`Tools/Conventions` there: SwiftPM builds a package again when it finds it at
+another path, which took 10 seconds a commit between worktrees. A release
+build takes about five minutes the first time, so the first commits use a
+debug build, which takes 40 seconds to build and about 8 to check, while the
+release build runs in the background; after that a commit takes about a
+second (measured in the swift:6.2 image, row 97). It builds release again when
+`Package.resolved` changes. Where Swift isn't installed, as in a cloud
+session, it lets the commit through and says so, and CI checks it.
+`git commit --no-verify` skips it. `Scripts/test-pre-commit.sh` tests it
+(row 97).
+
 ## Allowing a violation
 
 Where the code breaks a rule on purpose, as CONVENTIONS.md allows for a force

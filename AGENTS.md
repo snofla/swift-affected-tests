@@ -243,7 +243,10 @@ runs yet, which is where a new test starts. `--help` says the rest.
   exits 0. CI checks only the Swift files a change touches, with
   `--only=<path>`, except on a push to main and when the checker changes, so a
   session runs it in full. A place that breaks a rule on purpose has an
-  allowance comment, which the Maintainer agrees to first. A new rule is a type
+  allowance comment, which the Maintainer agrees to first. On the
+  Maintainer's machine, `.githooks/pre-commit` runs it on the staged Swift
+  files; a cloud session has no Swift outside Docker, and the hook lets its
+  commits through (row 97). A new rule is a type
   of its own, as `Tools/Conventions/README.md` says, and comes with the fixes to
   what it finds (row 42).
 - **The full checks:** `swift build` with no errors or warnings, `swift test`

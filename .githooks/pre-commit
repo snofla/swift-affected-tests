@@ -1,0 +1,111 @@
+#!/bin/bash
+# The pre-commit hook: checks the staged Swift files against the rules of
+# CONVENTIONS.md with Tools/Conventions, and refuses the commit on a
+# violation. Item 97 of TODOs-Archive.md. A clone turns it on once:
+#
+#     git config core.hooksPath .githooks
+#
+# The checker is built in git's common directory, so that every worktree of
+# the clone shares one build; CONVENTIONS_BUILD names another directory. A
+# release build takes minutes the first time, so until one is ready the hook
+# checks with a debug build, and builds release in the background. It does
+# so again when the checker's Package.resolved changes, which is when
+# swift-syntax has to be built again.
+#
+# SwiftPM builds a package again when it finds it at another path, and each
+# worktree's is at its own, so the checker is built from a copy of
+# Tools/Conventions in the build directory, one for each build: only the
+# files that changed are copied, with their times, so the build stays
+# incremental, and the release copy changes only while no release build runs.
+#
+# It checks the staged files as they are in the worktree, with every file
+# read for what it declares, as CI does. Where Swift isn't installed it says
+# so and lets the commit through: CI checks it. `git commit --no-verify`
+# skips it. It keeps to the bash that macOS ships, 3.2.
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+staged=()
+while IFS= read -r -d '' file; do
+    staged+=("$file")
+done < <(git diff --cached --name-only --diff-filter=d -z -- '*.swift')
+if (( ${#staged[@]} == 0 )); then
+    exit 0
+fi
+if ! command -v swift > /dev/null; then
+    echo "conventions: swift isn't installed, so the staged files weren't checked; CI checks them." >&2
+    exit 0
+fi
+
+common=$(cd "$(git rev-parse --git-common-dir)" && pwd)
+build=${CONVENTIONS_BUILD:-$common/conventions-build}
+resolved=$(git hash-object Tools/Conventions/Package.resolved)
+lock=$build/release.lock
+mkdir -p "$build"
+
+# copy CONFIG: brings CONFIG's copy of the checker up to the worktree's: its
+# files, tracked or new, and none that the worktree no longer has. Hidden
+# files, which SwiftPM may write there, stay.
+copy() {
+    local source=$build/$1-source list=$build/$1-source.list file
+    mkdir -p "$source"
+    git ls-files --cached --others --exclude-standard -- Tools/Conventions | sed 's|^Tools/Conventions/||' | sort > "$list"
+    while IFS= read -r file; do
+        if ! cmp -s "Tools/Conventions/$file" "$source/$file"; then
+            mkdir -p "$(dirname "$source/$file")"
+            cp -p "Tools/Conventions/$file" "$source/$file"
+        fi
+    done < "$list"
+    (cd "$source" && find . -type f ! -path './.*' | sed 's|^\./||' | sort) | comm -13 "$list" - | while IFS= read -r file; do
+        rm -f -- "$source/$file"
+    done
+}
+
+# A lock whose build no longer runs was left by one that was stopped; one
+# without its pid yet is only a second old, unless it was stopped then.
+if [[ -d "$lock" ]]; then
+    pid=$(cat "$lock/pid" 2> /dev/null || true)
+    if [[ -n "$pid" ]] && ! kill -0 "$pid" 2> /dev/null; then
+        rm -rf "$lock"
+    elif [[ -z "$pid" && -n "$(find "$lock" -maxdepth 0 -mmin +1)" ]]; then
+        rm -rf "$lock"
+    fi
+fi
+
+if [[ ! -d "$lock" && "$(cat "$build/release.resolved" 2> /dev/null)" == "$resolved" ]]; then
+    config=release
+elif [[ "$(cat "$build/release.failed" 2> /dev/null)" == "$resolved" ]]; then
+    config=debug
+    echo "conventions: the release build failed, so this commit uses a debug build; $build/release.log says why, and removing $build/release.failed tries again." >&2
+elif mkdir "$lock" 2> /dev/null; then
+    config=debug
+    copy release
+    echo "conventions: building the checker for release in the background, once per clone; until it's ready, commits use a debug build. It logs to $build/release.log." >&2
+    nohup bash -c '
+        if swift build -c release --package-path "$1" --scratch-path "$2/release"; then
+            echo "$3" > "$2/release.resolved"
+        else
+            echo "$3" > "$2/release.failed"
+        fi
+        rm -rf "$2/release.lock"
+    ' _ "$build/release-source" "$build" "$resolved" > "$build/release.log" 2>&1 < /dev/null &
+    echo $! > "$lock/pid"
+else
+    config=debug
+fi
+
+copy "$config"
+if ! swift build -c "$config" --package-path "$build/$config-source" --scratch-path "$build/$config" > "$build/$config-hook.log" 2>&1; then
+    cat "$build/$config-hook.log" >&2
+    echo "conventions: the checker doesn't build, so the commit is refused; git commit --no-verify skips the check." >&2
+    exit 1
+fi
+
+only=("${staged[@]/#/--only=}")
+status=0
+"$build/$config/$config/conventions" "${only[@]}" Sources Plugins Tests Package.swift Tools/Conventions || status=$?
+if (( status != 0 )); then
+    echo "conventions: the commit is refused. Fix what it found, or, where the code breaks a rule on purpose, allow it with // conventions:disable <Rule> -- <why>." >&2
+fi
+exit "$status"
