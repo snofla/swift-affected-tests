@@ -9,60 +9,6 @@ import Testing
 /// else. The sources are ASCII, so a scalar's offset is its byte's. Item 27
 /// of TODOs-Archive.md.
 @Suite struct RegexLiteralTests {
-    static let sources = [
-        // A prefix `/`, in front of its pattern: possible, and a regex when
-        // it is well formed.
-        "let r = /a{/",
-        "f(/a/)",
-        "[/a/, /b/]",
-        "x = -/a/",
-        "/a/",
-        "let r = /a\\/{/",
-        "let r = /(a)/",
-        "let r = /[)]/",
-        "let r = /\\)/",
-        "let r = /a /",
-        "let r = /a)/",
-        "let r = /a{\nstruct Inside {}",
-        "let r = /a\\\n/",
-        "let r = /a//",
-        "func pattern() -> Regex<Substring> { return /{/ }",
-        "Regex {\n    x\n    /a{/\n}",
-        // A `/` right after a token: postfix or binary, never a regex.
-        "return/a/",
-        "x/a/",
-        "x =/a/",
-        "\"s\"/a/",
-        // Free on both sides: a regex where an expression starts.
-        "let r = a / b / c",
-        "let r = (a) / b / c",
-        "let r = a! / b / c",
-        "let r = \"s\" / b / c",
-        "let r = 2 / b / c",
-        "return / a /",
-        "x = / a /",
-        "/ a /",
-        "reduce(1, /)",
-        "[/]",
-        "let r = a +/ b /",
-        "let pair = (1, / a /)",
-        // Where the `/` names an operator.
-        "static func /(lhs: Self, rhs: Self) -> Self { lhs }",
-        "prefix operator /^/",
-        // Extended literals, which may span lines.
-        "let r = #/a/#",
-        "let r = ##/a/#/##",
-        "let r = #/ { \" /#",
-        "let r = #/\n  {\n  /#",
-        "let r = #/ {\nstruct After {}",
-        "let r = #/\n{\nstruct After {}",
-        // Comments and strings around a literal.
-        "x = /* c */ /a/",
-        "x = 1 /* c *//a/",
-        "x = \"a\" + /b/",
-        "x = #\"a\"#/b/",
-    ]
-
     @Test(arguments: Self.sources)
     func blanksWhatSwiftReadsAsLiteralsAndComments(source: String) {
         #expect(Self.blankedByTokenScanner(source) == Self.blankedBySwift(source))
@@ -94,11 +40,6 @@ import Testing
             return Self.blankedByTokenScanner(source) != Self.blankedBySwift(source)
         }
         #expect(differing.isEmpty)
-    }
-
-    /// Every keyword of swift-syntax, as its text.
-    static let keywords = (UInt8.min...UInt8.max).compactMap(Keyword.init(rawValue:)).map { keyword in
-        TokenSyntax.keyword(keyword).text
     }
 
     /// The offsets of the scalars that are no whitespace and that
@@ -156,5 +97,64 @@ import Testing
         return offsets.filter { offset in
             ![" ", "\n", "\t"].map(UInt8.init(ascii:)).contains(bytes[offset])
         }
+    }
+
+    static let sources = [
+        // A prefix `/`, in front of its pattern: possible, and a regex when
+        // it is well formed.
+        "let r = /a{/",
+        "f(/a/)",
+        "[/a/, /b/]",
+        "x = -/a/",
+        "/a/",
+        "let r = /a\\/{/",
+        "let r = /(a)/",
+        "let r = /[)]/",
+        "let r = /\\)/",
+        "let r = /a /",
+        "let r = /a)/",
+        "let r = /a{\nstruct Inside {}",
+        "let r = /a\\\n/",
+        "let r = /a//",
+        "func pattern() -> Regex<Substring> { return /{/ }",
+        "Regex {\n    x\n    /a{/\n}",
+        // A `/` right after a token: postfix or binary, never a regex.
+        "return/a/",
+        "x/a/",
+        "x =/a/",
+        "\"s\"/a/",
+        // Free on both sides: a regex where an expression starts.
+        "let r = a / b / c",
+        "let r = (a) / b / c",
+        "let r = a! / b / c",
+        "let r = \"s\" / b / c",
+        "let r = 2 / b / c",
+        "return / a /",
+        "x = / a /",
+        "/ a /",
+        "reduce(1, /)",
+        "[/]",
+        "let r = a +/ b /",
+        "let pair = (1, / a /)",
+        // Where the `/` names an operator.
+        "static func /(lhs: Self, rhs: Self) -> Self { lhs }",
+        "prefix operator /^/",
+        // Extended literals, which may span lines.
+        "let r = #/a/#",
+        "let r = ##/a/#/##",
+        "let r = #/ { \" /#",
+        "let r = #/\n  {\n  /#",
+        "let r = #/ {\nstruct After {}",
+        "let r = #/\n{\nstruct After {}",
+        // Comments and strings around a literal.
+        "x = /* c */ /a/",
+        "x = 1 /* c *//a/",
+        "x = \"a\" + /b/",
+        "x = #\"a\"#/b/",
+    ]
+
+    /// Every keyword of swift-syntax, as its text.
+    static let keywords = (UInt8.min...UInt8.max).compactMap(Keyword.init(rawValue:)).map { keyword in
+        TokenSyntax.keyword(keyword).text
     }
 }

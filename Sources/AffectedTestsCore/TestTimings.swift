@@ -77,8 +77,6 @@ public struct TestTimings: Equatable, Sendable {
         self.cases = cases
     }
 
-    public let cases: [Case]
-
     /// The timings of both, as one.
     public func adding(_ other: TestTimings) -> TestTimings {
         TestTimings(cases: self.cases + other.cases)
@@ -116,6 +114,8 @@ public struct TestTimings: Equatable, Sendable {
             text.replacingOccurrences(of: entity.0, with: entity.1)
         }
     }
+
+    public let cases: [Case]
 }
 
 

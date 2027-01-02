@@ -9,31 +9,6 @@ extension Selection {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Arguments to pass to `swift test`, one per element.
-    /// Empty means "run everything"; `--skip .*` means "run nothing".
-    public var swiftTestArguments: [String] {
-        guard self.runAllReason == nil else {
-            return []
-        }
-        guard let regex = self.filterRegex else {
-            return ["--skip", ".*"]
-        }
-        return ["--filter", regex]
-    }
-
-    /// A regular expression for `swift test --filter`, or nil when everything
-    /// (`runAllReason != nil`) or nothing (`runsNothing`) should run.
-    ///
-    /// Test identifiers look like `Module.Type/test()` (Swift Testing),
-    /// `Module.Type/testX` (XCTest) and `Module.freeFunction()` (Swift Testing).
-    public var filterRegex: String? {
-        guard self.runAllReason == nil, !self.testTargets.isEmpty else {
-            return nil
-        }
-        let alternatives = self.testTargets.flatMap(\.filterAlternatives)
-        return alternatives.joined(separator: "|")
-    }
-
     /// The test targets that run, each with the filter that runs its
     /// selected tests, for a runner that starts a `swift test` process for
     /// each (row 56), by name. When every test runs, every test target of
@@ -73,6 +48,31 @@ extension Selection {
         return try self.targetFilters(in: root).map { filter in
             String(decoding: try encoder.encode(filter), as: UTF8.self)
         }
+    }
+
+    /// Arguments to pass to `swift test`, one per element.
+    /// Empty means "run everything"; `--skip .*` means "run nothing".
+    public var swiftTestArguments: [String] {
+        guard self.runAllReason == nil else {
+            return []
+        }
+        guard let regex = self.filterRegex else {
+            return ["--skip", ".*"]
+        }
+        return ["--filter", regex]
+    }
+
+    /// A regular expression for `swift test --filter`, or nil when everything
+    /// (`runAllReason != nil`) or nothing (`runsNothing`) should run.
+    ///
+    /// Test identifiers look like `Module.Type/test()` (Swift Testing),
+    /// `Module.Type/testX` (XCTest) and `Module.freeFunction()` (Swift Testing).
+    public var filterRegex: String? {
+        guard self.runAllReason == nil, !self.testTargets.isEmpty else {
+            return nil
+        }
+        let alternatives = self.testTargets.flatMap(\.filterAlternatives)
+        return alternatives.joined(separator: "|")
     }
 
     /// A warning that names the changed files the selection ignored, or nil
@@ -173,6 +173,30 @@ extension Selection {
         return "\(label): \(list)"
     }
 
+    /// `seconds` with one decimal, two below ten seconds, and a point in
+    /// every locale, since `String(format:)` takes none.
+    static func seconds(_ seconds: Double) -> String {
+        String(format: seconds < 10 ? "%.2f" : "%.1f", seconds)
+    }
+
+    /// `number` with its digits grouped in threes by commas, as in `1,013`,
+    /// in every locale.
+    static func grouped(_ number: Int) -> String {
+        let digits = Array(String(number))
+        let groups = stride(from: digits.count, to: 0, by: -3).map { end in
+            String(digits[max(0, end - 3)..<end])
+        }
+        return groups.reversed().joined(separator: ",")
+    }
+
+    /// `files`, up to ten of them, and how many more there are.
+    static func listed(_ files: [String]) -> String {
+        let shown = files.prefix(10).joined(separator: ", ")
+        let hidden = files.count - 10
+        let more = hidden > 0 ? " and \(hidden) more" : ""
+        return shown + more
+    }
+
     /// "Changed pins in Package.resolved: swift-argument-parser (Cli)", each
     /// with the targets it reaches, or nil when none changed (row 33).
     var changedPinsLine: String? {
@@ -200,22 +224,6 @@ extension Selection {
             let line = "Test time selected: \(Self.seconds(time.selected)) of \(Self.seconds(time.total)) s"
             return line + ", summed over \(Self.grouped(time.timedTests)) timed tests" + untimed
         }
-    }
-
-    /// `seconds` with one decimal, two below ten seconds, and a point in
-    /// every locale, since `String(format:)` takes none.
-    static func seconds(_ seconds: Double) -> String {
-        String(format: seconds < 10 ? "%.2f" : "%.1f", seconds)
-    }
-
-    /// `number` with its digits grouped in threes by commas, as in `1,013`,
-    /// in every locale.
-    static func grouped(_ number: Int) -> String {
-        let digits = Array(String(number))
-        let groups = stride(from: digits.count, to: 0, by: -3).map { end in
-            String(digits[max(0, end - 3)..<end])
-        }
-        return groups.reversed().joined(separator: ",")
     }
 
     /// The line that lists the files no target owns, up to ten of them, or
@@ -294,14 +302,6 @@ extension Selection {
     /// The ignored files, up to ten of them, and how many more there are.
     var ignoredFilesList: String {
         Self.listed(self.ignoredFiles)
-    }
-
-    /// `files`, up to ten of them, and how many more there are.
-    static func listed(_ files: [String]) -> String {
-        let shown = files.prefix(10).joined(separator: ", ")
-        let hidden = files.count - 10
-        let more = hidden > 0 ? " and \(hidden) more" : ""
-        return shown + more
     }
 }
 

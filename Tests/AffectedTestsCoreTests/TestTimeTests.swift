@@ -58,14 +58,6 @@ import Testing
         #expect(Self.selection([]).testTimeLine == nil)
     }
 
-    static let timings = TestTimings(cases: [
-        .init(classname: "CoreTests.AddTests", name: "adds()", seconds: 1),
-        .init(classname: "CoreTests.AddTests.Nested", name: "inner()", seconds: 0.25),
-        .init(classname: "CoreTests", name: "freeAdd()", seconds: 0.5),
-        .init(classname: "UITests.Screens", name: "testScreens", seconds: 0.5),
-        .init(classname: "Other.Tests", name: "elsewhere()", seconds: 9),
-    ])
-
     static func target(_ name: String, all: Bool = false, types: [String] = [], functions: [String] = [], tests: [String]? = nil) -> Selection.TestTargetSelection {
         Selection.TestTargetSelection(target: name, moduleName: name, all: all, types: types, functions: functions, tests: tests, reasons: [])
     }
@@ -73,6 +65,14 @@ import Testing
     static func selection(_ testTargets: [Selection.TestTargetSelection], time: Selection.TestTime? = nil) -> Selection {
         Selection(runAllReason: nil, changedModules: ["Core"], affectedModules: ["Core"], testTargets: testTargets, ignoredFiles: [], testTime: time)
     }
+
+    static let timings = TestTimings(cases: [
+        .init(classname: "CoreTests.AddTests", name: "adds()", seconds: 1),
+        .init(classname: "CoreTests.AddTests.Nested", name: "inner()", seconds: 0.25),
+        .init(classname: "CoreTests", name: "freeAdd()", seconds: 0.5),
+        .init(classname: "UITests.Screens", name: "testScreens", seconds: 0.5),
+        .init(classname: "Other.Tests", name: "elsewhere()", seconds: 9),
+    ])
 
     static let selector = Selector(project: Project.Model(root: Self.unit), scanner: TokenScanner.self) { _ in nil }
 

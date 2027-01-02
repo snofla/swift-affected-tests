@@ -107,8 +107,6 @@ import Testing
         #expect(none?["hiddenInputs"] == nil)
     }
 
-    static let nothing = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [])
-
     static func selection(hiddenInputs: [Selection.HiddenInput]) -> Selection {
         Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [], hiddenInputs: hiddenInputs)
     }
@@ -128,6 +126,8 @@ import Testing
     static func map(_ json: String) throws -> TestMap {
         try TestMap(json: Data(json.utf8), unit: Self.unit, boundary: "/")
     }
+
+    static let nothing = Selection(runAllReason: nil, changedModules: [], affectedModules: [], testTargets: [], ignoredFiles: [])
 
     /// Two test targets, whose files use the macros or don't, and a source
     /// target whose file uses one, which isn't a test's.

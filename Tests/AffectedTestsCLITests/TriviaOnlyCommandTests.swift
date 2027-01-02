@@ -8,10 +8,6 @@ import Testing
 /// its change touches only comments and white space (row 62), in a git
 /// repository that holds `CommandTests`' package.
 @Suite struct TriviaOnlyCommandTests {
-    static let filter = ["--filter", #"^CoreTests\.(?:CoreTests)/"#]
-    static let nothing = ["--skip", ".*"]
-    static let warning = "warning: no tests selected; 1 changed Swift file changes only comments and white space and was left out: Sources/Core/Core.swift"
-
     @Test func anUncommittedChangeToACommentIsLeftOut() throws {
         let package = try Self.repository()
         defer {
@@ -152,4 +148,8 @@ import Testing
         _ = try Shell.run(["git", "add", "."], in: package.path)
         _ = try Shell.run(git + ["commit", "-q", "-m", "change"], in: package.path)
     }
+
+    static let filter = ["--filter", #"^CoreTests\.(?:CoreTests)/"#]
+    static let nothing = ["--skip", ".*"]
+    static let warning = "warning: no tests selected; 1 changed Swift file changes only comments and white space and was left out: Sources/Core/Core.swift"
 }

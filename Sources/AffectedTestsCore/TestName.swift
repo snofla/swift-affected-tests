@@ -5,12 +5,6 @@ import Foundation
 /// `` `adds two numbers` ``, keeps its backticks, and a name that needs none
 /// loses them: `` `default` `` is `default`, `` `café` `` is `café`.
 public enum TestName: Sendable {
-    /// The names that mean something else after a dot, which a test
-    /// function's name keeps the backticks of: `` CoreTests.Suite/`init`() ``.
-    /// A type's name doesn't: `CoreTests.init/check()`. `_` keeps them
-    /// wherever it is a name, since alone it is the wildcard.
-    static let specialMembers: Set<String> = ["init", "self", "Self"]
-
     /// `name`, the text between any backticks, as a type's name is spelled:
     /// with backticks only when it isn't an identifier.
     public static func spelled(_ name: String) -> String {
@@ -60,4 +54,10 @@ public enum TestName: Sendable {
     public static func baseName(of call: String) -> String {
         Self.components(of: call, separatedBy: "(")[0]
     }
+
+    /// The names that mean something else after a dot, which a test
+    /// function's name keeps the backticks of: `` CoreTests.Suite/`init`() ``.
+    /// A type's name doesn't: `CoreTests.init/check()`. `_` keeps them
+    /// wherever it is a name, since alone it is the wildcard.
+    static let specialMembers: Set<String> = ["init", "self", "Self"]
 }

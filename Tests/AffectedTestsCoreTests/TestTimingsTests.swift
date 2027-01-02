@@ -4,32 +4,6 @@ import Testing
 /// Reading the times of a recorded run from the files `swift test
 /// --xunit-output` writes (row 84).
 @Suite struct TestTimingsTests {
-    /// What Swift Testing wrote in `swift:6.2`, for a suite, a nested suite,
-    /// a parameterized test and a free test.
-    static let swiftTesting = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <testsuites>
-          <testsuite name="TestResults" errors="0" tests="4" failures="0" skipped="0" time="0.856174668">
-            <testcase classname="CoreTests" name="freeAdd()" time="0.300543242" />
-            <testcase classname="CoreTests.AddTests" name="parameterized(x:)" time="0.302153333" />
-            <testcase classname="CoreTests.AddTests.Nested" name="inner()" time="0.050480562" />
-            <testcase classname="CoreTests.AddTests" name="adds()" time="0.200551814" />
-          </testsuite>
-        </testsuites>
-        """
-
-    /// What XCTest wrote there, with `--parallel`.
-    static let xcTest = """
-        <?xml version="1.0" encoding="UTF-8"?>
-
-        <testsuites>
-        <testsuite name="TestResults" errors="0" tests="1" failures="0" time="0.262808721">
-        <testcase classname="CoreTests.LegacyTests" name="testAdds" time="0.262808721">
-        </testcase>
-        </testsuite>
-        </testsuites>
-        """
-
     @Test func readsEveryTestCaseOfSwiftTestingAndOfXCTest() throws {
         let swiftTesting = try TestTimings(xUnit: Self.swiftTesting)
         #expect(swiftTesting.cases.map(\.classname) == ["CoreTests", "CoreTests.AddTests", "CoreTests.AddTests.Nested", "CoreTests.AddTests"])
@@ -84,4 +58,30 @@ import Testing
             try TestTimings(xUnit: "// swift-tools-version:6.2\n")
         }
     }
+
+    /// What Swift Testing wrote in `swift:6.2`, for a suite, a nested suite,
+    /// a parameterized test and a free test.
+    static let swiftTesting = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <testsuites>
+          <testsuite name="TestResults" errors="0" tests="4" failures="0" skipped="0" time="0.856174668">
+            <testcase classname="CoreTests" name="freeAdd()" time="0.300543242" />
+            <testcase classname="CoreTests.AddTests" name="parameterized(x:)" time="0.302153333" />
+            <testcase classname="CoreTests.AddTests.Nested" name="inner()" time="0.050480562" />
+            <testcase classname="CoreTests.AddTests" name="adds()" time="0.200551814" />
+          </testsuite>
+        </testsuites>
+        """
+
+    /// What XCTest wrote there, with `--parallel`.
+    static let xcTest = """
+        <?xml version="1.0" encoding="UTF-8"?>
+
+        <testsuites>
+        <testsuite name="TestResults" errors="0" tests="1" failures="0" time="0.262808721">
+        <testcase classname="CoreTests.LegacyTests" name="testAdds" time="0.262808721">
+        </testcase>
+        </testsuite>
+        </testsuites>
+        """
 }

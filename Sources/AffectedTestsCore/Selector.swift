@@ -50,15 +50,10 @@ public struct Selector: Sendable {
         public let pinChange: ResolvedPins.Change?
     }
 
-
     /// - Parameters:
     ///   - project: the project; its root's tests are the ones selected.
     ///   - scanner: the scanner the selector reads files with.
     ///   - readFile: reads a file; `Scanner.scan(fileAt:)` when nil.
-    /// The root's file of resolved versions, whose pins a change may move
-    /// (row 33).
-    static let resolvedFile = "Package.resolved"
-
     public init<Scanner: SourceScanning>(
         project: Project.Model,
         options: Options = .init(),
@@ -1186,6 +1181,10 @@ public struct Selector: Sendable {
         Paths.relative(file, to: self.project.root.directory)
     }
 
+    /// The root's file of resolved versions, whose pins a change may move
+    /// (row 33).
+    static let resolvedFile = "Package.resolved"
+
     public let project: Project.Model
     public let options: Options
     /// Reads a file; injectable for tests.
@@ -1343,6 +1342,26 @@ public struct Selection: Codable, Equatable, Sendable {
         self.unmatchedPaths = unmatchedPaths
     }
 
+    /// The selection with `testTime`, and the rest as it is.
+    func with(testTime: TestTime) -> Selection {
+        Selection(
+            runAllReason: self.runAllReason,
+            changedModules: self.changedModules,
+            affectedModules: self.affectedModules,
+            testTargets: self.testTargets,
+            ignoredFiles: self.ignoredFiles,
+            triviaOnlyFiles: self.triviaOnlyFiles,
+            changedPins: self.changedPins,
+            pluginFiles: self.pluginFiles,
+            testDeclarations: self.testDeclarations,
+            testTime: testTime,
+            unusedXCTestCases: self.unusedXCTestCases,
+            unusedTags: self.unusedTags,
+            hiddenInputs: self.hiddenInputs,
+            unmatchedPaths: self.unmatchedPaths
+        )
+    }
+
     /// Set when the whole test suite must run; the reason why.
     public let runAllReason: String?
     /// Source (non-test) targets whose code changed.
@@ -1391,26 +1410,6 @@ public struct Selection: Codable, Equatable, Sendable {
     /// `Selector.checkingPaths(_:trackedFiles:in:changedFiles:)` looks
     /// (row 77).
     public let unmatchedPaths: [String]?
-
-    /// The selection with `testTime`, and the rest as it is.
-    func with(testTime: TestTime) -> Selection {
-        Selection(
-            runAllReason: self.runAllReason,
-            changedModules: self.changedModules,
-            affectedModules: self.affectedModules,
-            testTargets: self.testTargets,
-            ignoredFiles: self.ignoredFiles,
-            triviaOnlyFiles: self.triviaOnlyFiles,
-            changedPins: self.changedPins,
-            pluginFiles: self.pluginFiles,
-            testDeclarations: self.testDeclarations,
-            testTime: testTime,
-            unusedXCTestCases: self.unusedXCTestCases,
-            unusedTags: self.unusedTags,
-            hiddenInputs: self.hiddenInputs,
-            unmatchedPaths: self.unmatchedPaths
-        )
-    }
 
     public var runsNothing: Bool {
         self.runAllReason == nil && self.testTargets.isEmpty

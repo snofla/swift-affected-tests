@@ -9,9 +9,6 @@ import Testing
 /// `CommandTests`' package, whose `Core` uses the product `Kit` of
 /// swift-kit.
 @Suite struct PinsCommandTests {
-    static let filter = ["--filter", #"^CoreTests\.(?:CoreTests)/"#]
-    static let resolved = "Package.resolved"
-
     @Test func aMovedPinSelectsTheTargetsThatUseItsPackage() throws {
         let package = try Self.repository()
         defer {
@@ -193,6 +190,14 @@ import Testing
         return package
     }
 
+    /// A `Package.resolved` with swift-kit at `kit` and swift-log at `log`.
+    static func pins(kit: String, log: String = "1.0.0") -> String {
+        PinFixtures.resolved([("swift-kit", kit), ("swift-log", log)])
+    }
+
+    static let filter = ["--filter", #"^CoreTests\.(?:CoreTests)/"#]
+    static let resolved = "Package.resolved"
+
     /// A manifest whose target `Core` uses the product `Kit` of swift-kit,
     /// a package from a URL, and whose `CoreTests` tests `Core`.
     static let remoteManifest = """
@@ -208,9 +213,4 @@ import Testing
             ]
         )
         """
-
-    /// A `Package.resolved` with swift-kit at `kit` and swift-log at `log`.
-    static func pins(kit: String, log: String = "1.0.0") -> String {
-        PinFixtures.resolved([("swift-kit", kit), ("swift-log", log)])
-    }
 }

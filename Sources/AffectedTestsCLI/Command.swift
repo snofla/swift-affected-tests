@@ -438,13 +438,6 @@ public enum Command {
         return data
     }
 
-    /// The error for a standard input that can't be read, which is how the
-    /// tool finds it when SwiftPM's command plugin runs it.
-    static let unreadableInput = """
-        cannot read standard input for --changed-files -; through the plugin, \
-        which gives the tool none, pass the list in a file
-        """
-
     /// The lines to print for `format`; `root` is the package whose test
     /// targets all run when every test does.
     static func output(of selection: Selection, format: String, root: Project.Unit) throws -> [String] {
@@ -463,6 +456,13 @@ public enum Command {
             return selection.swiftTestArguments
         }
     }
+
+    /// The error for a standard input that can't be read, which is how the
+    /// tool finds it when SwiftPM's command plugin runs it.
+    static let unreadableInput = """
+        cannot read standard input for --changed-files -; through the plugin, \
+        which gives the tool none, pass the list in a file
+        """
 }
 
 

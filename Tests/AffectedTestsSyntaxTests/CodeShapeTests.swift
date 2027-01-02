@@ -5,18 +5,6 @@ import Testing
 /// Whether a change to a file touches only its comments and white space, as
 /// each scanner's code shape tells (row 62).
 @Suite struct CodeShapeTests {
-    static let source = """
-        import Foundation
-
-        /// Adds.
-        func add(_ a: Int, _ b: Int) -> Int {
-            let total = a + b // the sum
-            return total
-        }
-
-        let greeting = "hello, world"
-        """
-
     @Test(arguments: Scanner.allCases, [
         "/// Adds.", "/// Adds two numbers.",
         "// the sum", "/* the sum */",
@@ -94,6 +82,18 @@ import Testing
         #expect(!scanner.changesOnlyTrivia(from: "let column = #column\n", to: "let column =  #column\n"))
         #expect(scanner.changesOnlyTrivia(from: "let column = 1\n", to: "let column =  1\n"))
     }
+
+    static let source = """
+        import Foundation
+
+        /// Adds.
+        func add(_ a: Int, _ b: Int) -> Int {
+            let total = a + b // the sum
+            return total
+        }
+
+        let greeting = "hello, world"
+        """
 }
 
 

@@ -15,6 +15,15 @@ public struct TokenScanner: SourceScanning, Sendable {
         public let lines: [[String]]
     }
 
+    // MARK: Naming tests
+
+    /// A scope that a `{` opens: a type's or an extension's body, with the
+    /// keyword that declares it and the names of its path, or any other.
+    enum Scope {
+        case type(keyword: String, path: [String])
+        case other
+    }
+
     public init() {}
 
     public static func parse(_ source: String) -> Tokens {
@@ -139,15 +148,6 @@ public struct TokenScanner: SourceScanning, Sendable {
             tests: Self.testNames(inTokens: tokens, file: file),
             tags: Self.tags(inTokens: tokens, file: file)
         )
-    }
-
-    // MARK: Naming tests
-
-    /// A scope that a `{` opens: a type's or an extension's body, with the
-    /// keyword that declares it and the names of its path, or any other.
-    enum Scope {
-        case type(keyword: String, path: [String])
-        case other
     }
 
     /// The tests that tokens declare, as `TestDeclarations.tests` names them
