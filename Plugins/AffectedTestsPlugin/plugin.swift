@@ -108,6 +108,11 @@ struct AffectedTestsPlugin: CommandPlugin {
         return [
             "root": package.directoryURL.path,
             "targets": self.targets(of: package, localProducts: localProducts, packageProducts: packageProducts),
+            // The package's products, whose affected ones the JSON lists
+            // (row 98).
+            "products": package.products.map { product in
+                ["name": product.name, "targets": product.targets.map(\.name)] as [String: Any]
+            },
             "units": units,
             // SwiftPM's context shows no plugin target, and no target's use
             // of a plugin (row 32).

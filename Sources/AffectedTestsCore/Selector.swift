@@ -82,12 +82,27 @@ public struct Selector: Sendable {
             runAllReason: changes.runAllReason,
             changedModules: changes.sourceTargets.sorted(),
             affectedModules: affected.sorted(),
+            affectedProducts: self.affectedProducts(for: changes, affected: affected),
             testTargets: testTargets,
             ignoredFiles: changes.ignoredFiles,
             triviaOnlyFiles: changes.triviaOnlyFiles.isEmpty ? nil : changes.triviaOnlyFiles,
             changedPins: changes.runAllReason != nil || changes.pins.isEmpty ? nil : changes.pins,
             pluginFiles: changes.runAllReason != nil || changes.pluginFiles.isEmpty ? nil : changes.pluginFiles
         )
+    }
+
+    /// The root's products that the change reaches, in the order the
+    /// package lists them: every one when every test runs, or when a changed
+    /// file may be a build-tool plugin's and every test target runs whole;
+    /// otherwise each with a target among `affected` (row 98).
+    func affectedProducts(for changes: Changes, affected: Set<String>) -> [String] {
+        let products = self.project.root.products
+        guard changes.runAllReason == nil, changes.pluginFiles.isEmpty else {
+            return products.map(\.name)
+        }
+        return products.filter { product in
+            product.targets.contains(where: affected.contains)
+        }.map(\.name)
     }
 
     // MARK: Changed files
@@ -467,6 +482,7 @@ public struct Selector: Sendable {
             runAllReason: selection.runAllReason,
             changedModules: selection.changedModules,
             affectedModules: selection.affectedModules,
+            affectedProducts: selection.affectedProducts,
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
             triviaOnlyFiles: selection.triviaOnlyFiles,
@@ -724,6 +740,7 @@ public struct Selector: Sendable {
             runAllReason: selection.runAllReason,
             changedModules: selection.changedModules,
             affectedModules: selection.affectedModules,
+            affectedProducts: selection.affectedProducts,
             testTargets: selection.testTargets,
             ignoredFiles: selection.ignoredFiles,
             triviaOnlyFiles: selection.triviaOnlyFiles,
@@ -1329,6 +1346,7 @@ public struct Selection: Codable, Equatable, Sendable {
         runAllReason: String?,
         changedModules: [String],
         affectedModules: [String],
+        affectedProducts: [String] = [],
         testTargets: [TestTargetSelection],
         ignoredFiles: [String],
         triviaOnlyFiles: [String]? = nil,
@@ -1344,6 +1362,7 @@ public struct Selection: Codable, Equatable, Sendable {
         self.runAllReason = runAllReason
         self.changedModules = changedModules
         self.affectedModules = affectedModules
+        self.affectedProducts = affectedProducts
         self.testTargets = testTargets
         self.ignoredFiles = ignoredFiles
         self.triviaOnlyFiles = triviaOnlyFiles
@@ -1363,6 +1382,7 @@ public struct Selection: Codable, Equatable, Sendable {
             runAllReason: self.runAllReason,
             changedModules: self.changedModules,
             affectedModules: self.affectedModules,
+            affectedProducts: self.affectedProducts,
             testTargets: self.testTargets,
             ignoredFiles: self.ignoredFiles,
             triviaOnlyFiles: self.triviaOnlyFiles,
@@ -1383,6 +1403,12 @@ public struct Selection: Codable, Equatable, Sendable {
     public let changedModules: [String]
     /// Changed modules plus every target that depends on them, transitively.
     public let affectedModules: [String]
+    /// The package's products that the change reaches, in the order the
+    /// package lists them: every one when every test runs, or every test
+    /// target runs whole for a file that may be a build-tool plugin's;
+    /// otherwise each with a target among `affectedModules` (row 98). A
+    /// runner builds an app when a product it links is among them.
+    public let affectedProducts: [String]
     /// Test targets with something to run, sorted by name.
     public let testTargets: [TestTargetSelection]
     /// Changed files that belong to no target and were ignored, but for

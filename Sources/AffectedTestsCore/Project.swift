@@ -103,19 +103,37 @@ public enum Project {
 
 
     /// A part of a project with its own description and its own targets.
-    public struct Unit: Codable, Equatable, Sendable {
+    public struct Unit: Equatable, Sendable {
         /// What describes a unit, and so how its files are told apart.
         public enum Kind: String, Codable, Sendable {
             /// A Swift package, described by its `Package.swift`.
             case package
         }
 
-        /// - Parameter name: the unit's name; its folder's when nil.
-        public init(kind: Kind = .package, name: String? = nil, directory: String, targets: [Target]) {
+        /// A product of the unit, which something outside it can use: an
+        /// app's project links a library, a build runs an executable (row
+        /// 98).
+        public struct Product: Codable, Equatable, Sendable {
+            public init(name: String, targets: [String]) {
+                self.name = name
+                self.targets = targets
+            }
+
+            public let name: String
+            /// The names of the unit's targets that make it up.
+            public let targets: [String]
+        }
+
+        /// - Parameters:
+        ///   - name: the unit's name; its folder's when nil.
+        ///   - products: its products, in the order its description lists
+        ///     them.
+        public init(kind: Kind = .package, name: String? = nil, directory: String, targets: [Target], products: [Product] = []) {
             self.kind = kind
             self.name = name ?? URL(fileURLWithPath: directory).lastPathComponent
             self.directory = directory
             self.targets = targets
+            self.products = products
         }
 
         /// The target named `name`, in this unit.
@@ -167,7 +185,8 @@ public enum Project {
                 kind: self.kind,
                 name: self.name,
                 directory: Paths.normalize(self.directory),
-                targets: self.targets.map { $0.normalized() }
+                targets: self.targets.map { $0.normalized() },
+                products: self.products
             )
         }
 
@@ -185,6 +204,9 @@ public enum Project {
         /// Its targets; a unit other than the root has no test targets,
         /// which a build of the root doesn't run.
         public let targets: [Target]
+        /// Its products, in the order its description lists them; a model
+        /// written before row 98 has none.
+        public let products: [Product]
     }
 
 
@@ -430,20 +452,54 @@ public enum Project {
 
 // MARK: - The model file
 
-extension Project.Model: Codable {
+extension Project.Unit: Codable {
     private enum CodingKeys: String, CodingKey {
-        case root, targets, units, pluginsUnlisted
+        case kind, name, directory, targets, products
     }
 
-    /// Reads a project as `--model` gives it: the root unit's folder and
-    /// targets, and the other units beside them, which a model written
-    /// before row 88 leaves out. The file holds no ambiguities: the plugin,
-    /// which writes it, knows which package each product comes from.
+    /// Reads a unit as the model file gives it, with `products`, which a
+    /// model written before row 98 leaves out.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            kind: try container.decode(Kind.self, forKey: .kind),
+            name: try container.decode(String.self, forKey: .name),
+            directory: try container.decode(String.self, forKey: .directory),
+            targets: try container.decode([Project.Target].self, forKey: .targets),
+            products: try container.decodeIfPresent([Product].self, forKey: .products) ?? []
+        )
+    }
+
+    /// Writes the unit as the model file holds it, with `products` only
+    /// when it has any.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.kind, forKey: .kind)
+        try container.encode(self.name, forKey: .name)
+        try container.encode(self.directory, forKey: .directory)
+        try container.encode(self.targets, forKey: .targets)
+        if !self.products.isEmpty {
+            try container.encode(self.products, forKey: .products)
+        }
+    }
+}
+
+extension Project.Model: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case root, targets, products, units, pluginsUnlisted
+    }
+
+    /// Reads a project as `--model` gives it: the root unit's folder,
+    /// targets and products, and the other units beside them, which a model
+    /// written before row 88 leaves out, as one written before row 98 leaves
+    /// out the products. The file holds no ambiguities: the plugin, which
+    /// writes it, knows which package each product comes from.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let root = Project.Unit(
             directory: try container.decode(String.self, forKey: .root),
-            targets: try container.decode([Project.Target].self, forKey: .targets)
+            targets: try container.decode([Project.Target].self, forKey: .targets),
+            products: try container.decodeIfPresent([Project.Unit.Product].self, forKey: .products) ?? []
         )
         let units = try container.decodeIfPresent([Project.Unit].self, forKey: .units) ?? []
         let unlisted = try container.decodeIfPresent(Bool.self, forKey: .pluginsUnlisted) ?? false
@@ -478,6 +534,9 @@ extension Project.Model: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(self.root.directory, forKey: .root)
         try container.encode(self.root.targets, forKey: .targets)
+        if !self.root.products.isEmpty {
+            try container.encode(self.root.products, forKey: .products)
+        }
         try container.encode(self.units, forKey: .units)
         if self.pluginsUnlisted {
             try container.encode(true, forKey: .pluginsUnlisted)

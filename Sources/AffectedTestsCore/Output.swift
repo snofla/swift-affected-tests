@@ -151,6 +151,7 @@ extension Selection {
             self.changedPinsLine,
             Self.line("Changed modules", listing: self.changedModules),
             Self.line("Affected through dependencies", listing: dependents),
+            Self.line("Products affected", listing: self.affectedProducts),
         ]
         let targets = self.testTargets.flatMap(\.explanation)
         let footer = [self.ignoredFilesLine, self.triviaOnlyFilesLine, self.unmatchedPathsLine, self.unusedXCTestCasesLine, self.unusedTagsLine, self.hiddenInputsLine]
