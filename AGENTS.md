@@ -180,10 +180,10 @@ in its caches, and the same `.build` mounted at another path fails to compile
     -v "$PWD:$PWD" -w "$PWD" swift:6.2 swift package resolve
   ```
 
-  Resolve once in each build directory: `.build`, and
-  `--scratch-path .build/coverage/linux` for `Scripts/coverage.sh`. After
-  that, the builds and `Scripts/coverage.sh --docker` need no network
-  (measured in row 25).
+  Resolve once in each build directory: `.build`,
+  `--scratch-path .build/coverage/linux` for `Scripts/coverage.sh`, and
+  `--package-path Tools/Conventions` for the checker. After that, the builds
+  and `Scripts/coverage.sh --docker` need no network (measured in row 25).
 - **To compare a command's output between runs in Docker, merge standard
   output and standard error inside the container** (`bash -c '… 2>&1'`).
   Merged outside it, Docker interleaves the two streams differently from run
@@ -207,9 +207,9 @@ runs yet, which is where a new test starts. `--help` says the rest.
   `.github/workflows/linux.yml` runs on every push, as `Linux (push)`, and on
   every pull request, as `Linux`, in the `swift:6.2` image:
   `swift build -Xswiftc -warnings-as-errors`, `Scripts/coverage.sh`, both
-  again with `--disable-default-traits`, and
-  `python3 Docs/check-rows.py --base origin/main` (a checkout has main only
-  as `origin/main`). On a pull request it first runs the tests that the
+  again with `--disable-default-traits`, the checker's tests and the checker
+  (below), and `python3 Docs/check-rows.py --base origin/main` (a checkout
+  has main only as `origin/main`). On a pull request it first runs the tests that the
   package's own plugin selects against the base branch, as `--help ci` says,
   with the reasons in the run's summary; the coverage runs still run every
   test (row 72). `.github/workflows/macos.yml` runs on pull requests only,
@@ -236,9 +236,19 @@ runs yet, which is where a new test starts. `--help` says the rest.
   coverage badge. After each push to main, the Linux workflow's second job
   commits it there with `Scripts/publish-badge.sh`; it is the only job whose
   token may write. Nobody works on that branch, and it reaches no pull request.
+- **The conventions checker.** `Tools/Conventions` is a package of its own,
+  on swift-syntax at the tool's version, that checks the rules of
+  CONVENTIONS.md that a program can check; CONVENTIONS.md's *Check* names
+  the checker's rule for each. It must find nothing:
+  `swift run --package-path Tools/Conventions conventions Sources Plugins Tests Package.swift Tools/Conventions`
+  exits 0. A place that breaks a rule on purpose has an allowance comment,
+  which the Maintainer agrees to first. A new rule is a type of its own, as
+  `Tools/Conventions/README.md` says, and comes with the fixes to what it
+  finds (row 42).
 - **The full checks:** `swift build` with no errors or warnings, `swift test`
   with every test passing, `Scripts/coverage.sh` (`--docker` in a Claude
-  session), each also with `--disable-default-traits`, and
+  session), each also with `--disable-default-traits`,
+  `swift test --package-path Tools/Conventions` and the checker, and
   `python3 Docs/check-rows.py`; the scripts must exit 0.
 - **After a merge, CI checks main, and a session doesn't run the full checks
   again.** `Linux (push)` on the merge commit runs them, in the `swift:6.2`

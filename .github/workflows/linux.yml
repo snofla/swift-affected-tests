@@ -25,6 +25,10 @@
 # that fails there after passing here is one the selection missed. Item 72 of
 # TODOs-Archive.md.
 #
+# Then Tools/Conventions, a package of its own, runs its tests, and checks
+# the Swift files against the rules of CONVENTIONS.md that a program can
+# check; a finding fails the job. Item 42 of TODOs-Archive.md.
+#
 # After a push to main, a second job commits the line coverage to the badges
 # branch, which the README's coverage badge reads through shields.io. It is the
 # only job whose token may write.
@@ -116,6 +120,12 @@ jobs:
         # refusals are tested here, against repositories of the test's own.
         if: steps.changes.outputs.code == 'true'
         run: Scripts/test-tag-release.sh
+      - name: Test the conventions checker
+        if: steps.changes.outputs.code == 'true'
+        run: swift test --package-path Tools/Conventions -Xswiftc -warnings-as-errors
+      - name: Check the conventions
+        if: steps.changes.outputs.code == 'true'
+        run: swift run --package-path Tools/Conventions -Xswiftc -warnings-as-errors conventions Sources Plugins Tests Package.swift Tools/Conventions
       - name: Check the rows
         # A checkout has main only as origin/main, whatever it checks out.
         run: python3 Docs/check-rows.py --base origin/main
