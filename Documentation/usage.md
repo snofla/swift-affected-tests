@@ -134,6 +134,13 @@ In the JSON:
 - `triviaOnlyFiles`, present only when there are any, lists the changed Swift
   files whose change touches only comments and white space, which were left
   out unless every test runs.
+- `changedPins`, present only when there are any and not every test runs,
+  lists the pins that a changed `Package.resolved` added, removed or moved:
+  each one's `package`, its identity, and the `targets` it reaches, as
+  [selection.md](selection.md#a-changed-packageresolved) says. `isSubgraph`,
+  present only when true, says that no target names a product of the package
+  and the model doesn't say what the packages depend on, so `targets` are
+  every target that uses another package's product, and their subgraph runs.
 - `unusedXCTestCases`, present only when there are any, lists the names in the
   map's `xcTestCases` that match no class, superclass or extension of the test
   targets.
@@ -173,7 +180,7 @@ tool directly.
 
 ## Warnings
 
-The tool warns on standard error, and keeps its output and exit status, in four
+The tool warns on standard error, and keeps its output and exit status, in five
 cases.
 
 **Changed files outside the package were ignored because no target owns them.**
@@ -239,6 +246,21 @@ warning: the product Shared, which ACore uses, is in more than one local package
 the case. Through the plugin, which knows each product's package, a product name
 never warns. [`--check`](#checking-the-project) lists each such dependency,
 whatever changed, with the test targets it runs whole.
+
+**A changed pin's reach can't be told for sure.** Without the plugin, the tool
+knows which packages' products each target uses, but not what those packages
+depend on. A pin of `Package.resolved` that moved and that no target names a
+product of, such as one of a package that another package depends on, may reach
+any target that uses another package's product. The test targets that depend on
+those run whole, and the warning comes on every run that moves such a pin, with
+`--explain` too, as [selection.md](selection.md#a-changed-packageresolved) says:
+
+```
+warning: Package.resolved changed the pin of swift-collections, whose products no target uses, so which of the targets that use another package's products it reaches is unknown: the test targets that depend on Cli, Core run whole
+```
+
+Through the plugin, which gives what each package depends on, such a pin never
+warns.
 
 ## Checking the project
 

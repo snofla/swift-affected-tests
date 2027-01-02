@@ -127,9 +127,11 @@ test declarations run, which modules changed, which depend on them, and why each
 test was chosen. Use it to look; leave it out when a script reads the output.
 
 When it can't tell what a change affects, the tool runs everything: after a
-change to `Package.swift`, `Package.resolved` or `.affected-tests.json`, or to a
-file in your package's folder that belongs to no target and that [the
-map](#declare-what-a-path-affects) doesn't name:
+change to `Package.swift` or `.affected-tests.json`, or to a file in your
+package's folder that belongs to no target and that [the
+map](#declare-what-a-path-affects) doesn't name. A change to `Package.resolved`
+runs the tests of the targets that use the packages whose pins moved, as
+[selection.md](Documentation/selection.md#a-changed-packageresolved) says:
 
 ```console
 $ swift package affected-tests --explain

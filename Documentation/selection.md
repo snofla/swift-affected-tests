@@ -28,7 +28,8 @@ whatever changed.
 
 | Change | Result |
 |---|---|
-| `Package.swift`, `Package@swift-*.swift`, `Package.resolved`, [`.affected-tests.json`](#declaring-what-a-path-affects) | run **everything** |
+| `Package.swift`, `Package@swift-*.swift`, [`.affected-tests.json`](#declaring-what-a-path-affects) | run **everything** |
+| `Package.resolved` | run what the targets that use a product of a package whose pin moved run, as [a changed source file of theirs](#a-changed-packageresolved) does; **everything** when that can't be told |
 | `Package.swift` or `Package@swift-*.swift` of a package it depends on by path | run **everything** |
 | Helper file in a test target (no `@Test`, `@Suite`, `XCTestCase`, or `func test…()` that XCTest runs: no parameters, not `static`, in a test case or an extension of one) | run the tests of the [files that use what it declares](#following-a-helper-to-its-users); when a class inherits a base class from another file, or an extension is in a file of its own, name it in the map's [`xcTestCases`](#declaring-what-a-path-affects) |
 | Test file that also declares a helper: a top-level function, variable, type or extension that holds no tests and isn't `private` or `fileprivate` | run its own tests, and those of the [files that use what it declares](#following-a-helper-to-its-users) |
@@ -98,6 +99,49 @@ white space within a line, counts.
 A file that [the map](#declaring-what-a-path-affects) names is never left out:
 a test may read it as text, where its comments matter. How the tool finds the
 version to compare with is in [usage.md](usage.md#which-changes).
+
+## A changed `Package.resolved`
+
+`Package.resolved` pins the version of each package fetched from a URL or a
+registry. A change to the package's own compares its pins with its version at
+the merge base of `--base` and HEAD, or at HEAD, as a
+[change to comments](#leaving-out-a-change-to-comments) is compared, and
+selects what the pins that it adds, removes or moves reach (row 33):
+
+- **A pin reaches each target that uses a product of its package,** and, where
+  the model says what that package depends on, one of a package that depends on
+  it. A source target it reaches counts as changed, so the tests of what
+  imports it, directly or not, run; a test target it reaches runs whole.
+- **The plugin knows each product's package** and the packages each depends on,
+  from SwiftPM's context, and writes them in the model. A pin that no target
+  reaches then runs every test: a target may use a build-tool plugin of it,
+  which the context doesn't show.
+- **Without the plugin,** `swift package describe` names a product without its
+  package, so the tool runs `swift package dump-package` in each package's
+  folder, only when `Package.resolved` changed: it reads the manifest alone,
+  offline, in 0.2 s a package, 0.4 s the first time, as measured on Linux, and
+  names the package of each product and plugin.
+  It doesn't say what those packages depend on, so a pin that no target names
+  may reach any target that uses another package's product: their subgraph
+  runs, as an [ambiguous dependency's](#safety-rules) does, with a
+  [warning](usage.md#warnings) on every run that moves such a pin.
+- **Every test runs** when there is no version to compare with, as with
+  `--changed-files` and no `--base`, or outside git; when a version holds no
+  pins that can be read, as one of a version after 3; when `dump-package`
+  fails; or when a product's package can't be told, as with a model from
+  `swift package describe --type json`.
+- **A change that moves no pin,** such as one to `originHash` alone, selects
+  nothing. Adding `Package.resolved` adds each of its pins, and deleting it
+  removes each.
+
+With `--explain`, a line names each changed pin and the targets it reaches:
+
+```
+Changed pins in Package.resolved: swift-argument-parser (Cli)
+```
+
+A local package's `Package.resolved` isn't used when the root builds, and
+doesn't run this.
 
 ## Declaring what a path affects
 

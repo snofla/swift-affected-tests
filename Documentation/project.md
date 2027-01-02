@@ -43,10 +43,11 @@ For each kind:
 | Xcode project (row 87, not yet) | `project.pbxproj`, and probably its schemes and test plans, which decide which tests run | |
 
 `Package.resolved` is not a package's description: it pins the versions of the
-packages fetched from a URL, and doesn't define a target. The root's
-`Package.resolved` runs every test all the same, as a file of its own, since
-the root's build uses those versions. A local package's `Package.resolved`
-isn't used when the root is built.
+packages fetched from a URL, and doesn't define a target. A change to the
+root's selects the targets that its moved pins reach, through the products of
+other packages that each target uses, which the model holds (row 33), as
+[selection.md](selection.md#a-changed-packageresolved) says. A local
+package's `Package.resolved` isn't used when the root is built.
 
 So a unit sits between the other two levels:
 
@@ -111,7 +112,8 @@ The comparison is a guide, not a promise. Only SwiftPM is read today.
   readers resolve it to those targets, so a dependency always names a target.
 - **SwiftPM's package graph also holds packages fetched from a URL.** They are
   not units. Their files are not in the checkout, so no change can be in them;
-  a change of version shows in `Package.resolved`, which runs every test.
+  a change of version shows in `Package.resolved`. A target holds the products
+  it uses of them, each with its package, which a changed pin reaches.
 - **An Xcode workspace** would be the closest thing to a whole
   `Project.Model`: it holds projects, and packages by path, side by side. A
   project's schemes and test plans would be part of its description, since they
@@ -159,7 +161,8 @@ Project.Target               a module, its files, and what it depends on
 ├── kind: Target.Kind        library, executable, test, macro, plugin, snippet or other
 ├── directory, sources       absolute paths
 ├── dependencies             names of the targets it depends on, in any unit
-└── isInDynamicLibrary       true when a dynamic library product holds it
+├── isInDynamicLibrary       true when a dynamic library product holds it
+└── packageProducts          the products it uses of other packages, with theirs
 
 Project.Reader               reads a project from its root's folder
 └── Project.SwiftPackageReader   the reader for a Swift package
@@ -231,9 +234,11 @@ changed file, in this order:
 
 1. **Build output** of any unit is left out.
 2. **A file that runs everything** does so. That is the root's description,
-   `Package.resolved`, the map `.affected-tests.json`, and the description of
-   any other unit, named by its path from the root, such as
-   `Run all tests: ../B/Package.swift changed.`
+   the map `.affected-tests.json`, and the description of any other unit,
+   named by its path from the root, such as
+   `Run all tests: ../B/Package.swift changed.` The root's `Package.resolved`
+   selects what its moved pins reach, and runs everything when that can't be
+   told.
 3. **The owning target** is looked up in every unit: the target that lists the
    file as a source, or else the one with the deepest folder that holds it.
 4. **A file that no target owns** goes to the tests that the map maps it to,

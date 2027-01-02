@@ -95,20 +95,68 @@ struct AffectedTestsPlugin: CommandPlugin {
     func model(of package: Package) -> [String: Any] {
         let localPackages = Self.localPackages(of: package)
         let localProducts = Set(localPackages.flatMap(\.products).map(\.id))
+        let packageProducts = Self.packageProducts(of: package)
         let units = localPackages.map { local in
             [
                 "kind": "package",
                 "name": local.displayName,
                 "directory": local.directoryURL.path,
                 // SwiftPM lists no test targets of a dependency.
-                "targets": self.targets(of: local, localProducts: localProducts),
+                "targets": self.targets(of: local, localProducts: localProducts, packageProducts: packageProducts),
             ] as [String: Any]
         }
         return [
             "root": package.directoryURL.path,
-            "targets": self.targets(of: package, localProducts: localProducts),
+            "targets": self.targets(of: package, localProducts: localProducts, packageProducts: packageProducts),
             "units": units,
         ]
+    }
+
+    /// The products of the packages other than local ones that `package`
+    /// depends on, directly or not, by their IDs, each in the shape of
+    /// `Project.Target.PackageProduct` in AffectedTestsCore: the identity of
+    /// its package, which `Package.resolved` names its pin by, and those of
+    /// the packages that package depends on, directly or not (row 33). A
+    /// product that two such packages have gets no package.
+    static func packageProducts(of package: Package) -> [Product.ID: [String: Any]] {
+        let packages = Self.packages(reachedFrom: package.dependencies.map(\.package))
+        let remote = packages.filter { package in
+            if case .local = package.origin {
+                return false
+            }
+            return true
+        }
+        let products = remote.flatMap { package in
+            package.products.map { product in
+                (id: product.id, name: product.name, package: package)
+            }
+        }
+        let byID = Dictionary(grouping: products, by: \.id)
+        return byID.mapValues { products in
+            let product = products[0]
+            guard products.count == 1 else {
+                return ["name": product.name]
+            }
+            let reached = Self.packages(reachedFrom: product.package.dependencies.map(\.package))
+            return ["name": product.name, "package": product.package.id, "reaches": reached.map(\.id).sorted()]
+        }
+    }
+
+    /// `packages`, and the packages they depend on, directly or not, each
+    /// once.
+    static func packages(reachedFrom packages: [Package]) -> [Package] {
+        var found = [Package]()
+        var seen = Set<Package.ID>()
+        var queue = packages
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard seen.insert(next.id).inserted else {
+                continue
+            }
+            found.append(next)
+            queue += next.dependencies.map(\.package)
+        }
+        return found
     }
 
     /// The packages that `package` depends on by path, directly or through
@@ -129,7 +177,11 @@ struct AffectedTestsPlugin: CommandPlugin {
     }
 
     /// The package's targets, in the shape of `Project.Target`.
-    func targets(of package: Package, localProducts: Set<Product.ID>) -> [[String: Any]] {
+    func targets(
+        of package: Package,
+        localProducts: Set<Product.ID>,
+        packageProducts: [Product.ID: [String: Any]]
+    ) -> [[String: Any]] {
         let dynamicLibraries = package.products.filter { product in
             (product as? LibraryProduct)?.kind == .dynamic
         }
@@ -138,7 +190,8 @@ struct AffectedTestsPlugin: CommandPlugin {
             self.model(
                 of: target,
                 isInDynamicLibrary: dynamicTargets.contains(target.name),
-                localProducts: localProducts
+                localProducts: localProducts,
+                packageProducts: packageProducts
             )
         }
     }
@@ -146,7 +199,12 @@ struct AffectedTestsPlugin: CommandPlugin {
     /// Same shape as `Project.Target` in AffectedTestsCore, or nil for a
     /// target that isn't a source module, such as a binary or system-library
     /// target, which the model leaves out.
-    func model(of target: any Target, isInDynamicLibrary: Bool, localProducts: Set<Product.ID>) -> [String: Any]? {
+    func model(
+        of target: any Target,
+        isInDynamicLibrary: Bool,
+        localProducts: Set<Product.ID>,
+        packageProducts: [Product.ID: [String: Any]]
+    ) -> [String: Any]? {
         guard let module = target as? SourceModuleTarget else {
             return nil
         }
@@ -168,6 +226,14 @@ struct AffectedTestsPlugin: CommandPlugin {
         let sources = module.sourceFiles.map { file in
             file.url.path
         }
+        // A product of a package other than a local one; the context shows
+        // no plugin that the target uses.
+        let products = target.dependencies.compactMap { dependency -> [String: Any]? in
+            guard case .product(let product) = dependency, !localProducts.contains(product.id) else {
+                return nil
+            }
+            return packageProducts[product.id] ?? ["name": product.name]
+        }
         return [
             "name": target.name,
             "moduleName": module.moduleName,
@@ -176,6 +242,7 @@ struct AffectedTestsPlugin: CommandPlugin {
             "sources": sources,
             "dependencies": dependencies,
             "isInDynamicLibrary": isInDynamicLibrary,
+            "packageProducts": products,
         ]
     }
 
