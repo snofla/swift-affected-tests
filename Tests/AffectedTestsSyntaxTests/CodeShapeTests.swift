@@ -99,6 +99,11 @@ import Testing
 
 /// Two versions of a part of a source.
 struct Pair: Sendable, CustomTestStringConvertible {
+    init(old: String, new: String) {
+        self.old = old
+        self.new = new
+    }
+
     let old: String
     let new: String
 

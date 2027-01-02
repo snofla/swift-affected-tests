@@ -21,7 +21,7 @@ public enum TestName: Sendable {
     /// then letters, digits and `_`, but not `_` alone, the wildcard.
     public static func isPlain(_ name: String) -> Bool {
         guard let first = name.unicodeScalars.first,
-              first == "_" || CharacterSet.letters.contains(first), name != "_"
+            first == "_" || CharacterSet.letters.contains(first), name != "_"
         else {
             return false
         }

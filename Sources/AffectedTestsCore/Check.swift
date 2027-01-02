@@ -26,6 +26,7 @@ public struct Check: Codable, Equatable, Sendable {
         public let targets: [String]
     }
 
+
     /// A dependency whose target can't be told for sure, and how far it
     /// reaches.
     public struct Ambiguity: Codable, Equatable, Sendable {

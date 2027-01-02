@@ -107,10 +107,8 @@ import Testing
     @Test func theSourceNamesWhatReadTheProject() throws {
         let described = try Options.parse(BuiltIn.scannerArguments + ["--check"])
         let modelled = try Options.parse(BuiltIn.scannerArguments + ["--check", "--model", "m.json"])
-        guard case .run(let fromDescribe) = described, case .run(let fromModel) = modelled else {
-            Issue.record("--check didn't parse as a run")
-            return
-        }
+        let fromDescribe = try #require(described.options)
+        let fromModel = try #require(modelled.options)
         #expect(Command.source(fromDescribe) == "swift package describe")
         #expect(Command.source(fromModel) == "the model in m.json")
     }

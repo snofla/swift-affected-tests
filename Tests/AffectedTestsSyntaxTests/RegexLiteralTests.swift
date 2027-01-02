@@ -74,7 +74,7 @@ import Testing
         for piece in trivia {
             let length = piece.sourceLength.utf8Length
             if piece.isComment {
-                offsets.formUnion(start..<start + length)
+                offsets.formUnion(start..<(start + length))
             }
             start += length
         }

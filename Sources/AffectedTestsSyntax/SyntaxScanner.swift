@@ -104,7 +104,7 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     /// overrides none.
     static func overriddenName(_ member: DeclSyntax) -> String? {
         guard let modifiers = member.asProtocol(WithModifiersSyntax.self)?.modifiers,
-              modifiers.contains(where: { $0.name.tokenKind == .keyword(.override) })
+            modifiers.contains(where: { $0.name.tokenKind == .keyword(.override) })
         else {
             return nil
         }
@@ -348,10 +348,9 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     /// inside a function's body is not counted.
     static func testCount(in node: Syntax, of file: XCTestFile) -> Int {
         guard let function = node.as(FunctionDeclSyntax.self) else {
-            let counts = node.children(viewMode: .sourceAccurate).map { child in
-                Self.testCount(in: child, of: file)
+            return node.children(viewMode: .sourceAccurate).reduce(0) { count, child in
+                count + Self.testCount(in: child, of: file)
             }
-            return counts.reduce(0, +)
         }
         return Self.isTest(function.attributes) || Self.isXCTestMethod(function, in: file) ? 1 : 0
     }
@@ -371,8 +370,8 @@ public struct SyntaxScanner: SourceScanning, Sendable {
             return Self.swiftTestingName(of: function).map { [$0] } ?? []
         }
         guard Self.isXCTestMethod(function, in: file),
-              let name = Self.testFunctionName(function.name),
-              let path = Self.suitePath(of: Syntax(function))
+            let name = Self.testFunctionName(function.name),
+            let path = Self.suitePath(of: Syntax(function))
         else {
             return []
         }
@@ -451,8 +450,8 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     static func tags(in attributes: AttributeListSyntax, of attribute: String) -> [String] {
         let arguments = attributes.flatMap { element -> [LabeledExprSyntax] in
             guard case .attribute(let found) = element,
-                  Self.attributeName(found) == attribute,
-                  let list = found.arguments?.as(LabeledExprListSyntax.self)
+                Self.attributeName(found) == attribute,
+                let list = found.arguments?.as(LabeledExprListSyntax.self)
             else {
                 return []
             }
@@ -460,9 +459,9 @@ public struct SyntaxScanner: SourceScanning, Sendable {
         }
         let tags = arguments.flatMap { argument -> [String] in
             guard let call = argument.expression.as(FunctionCallExprSyntax.self),
-                  let callee = call.calledExpression.as(MemberAccessExprSyntax.self),
-                  callee.base == nil,
-                  callee.declName.baseName.text == "tags"
+                let callee = call.calledExpression.as(MemberAccessExprSyntax.self),
+                callee.base == nil,
+                callee.declName.baseName.text == "tags"
             else {
                 return []
             }
@@ -479,8 +478,8 @@ public struct SyntaxScanner: SourceScanning, Sendable {
     /// variable or a call.
     static func tagName(_ expression: ExprSyntax) -> String? {
         guard let member = expression.as(MemberAccessExprSyntax.self),
-              let path = Self.tagPath(member),
-              path.allSatisfy(TestName.isPlain)
+            let path = Self.tagPath(member),
+            path.allSatisfy(TestName.isPlain)
         else {
             return nil
         }
@@ -860,12 +859,27 @@ extension SyntaxScanner {
         /// but `XCTestCase`; nil for any other.
         static func type(declaredBy declaration: DeclSyntax) -> (name: String, superclass: String?, node: DeclSyntax)? {
             if let type = declaration.as(ClassDeclSyntax.self) {
-                guard let superclass = SyntaxScanner.superclass(of: type), let name = SyntaxScanner.name(type.name) else {
-                    return nil
-                }
-                return (name, superclass, declaration)
+                Self.type(of: type, declaredBy: declaration)
+            } else if let type = declaration.as(ExtensionDeclSyntax.self) {
+                Self.type(of: type, declaredBy: declaration)
+            } else {
+                nil
             }
-            guard let type = declaration.as(ExtensionDeclSyntax.self), let name = SyntaxScanner.rootName(of: type.extendedType), name != "XCTestCase" else {
+        }
+
+        /// The name and superclass of a class that inherits a type; nil for
+        /// one that inherits none.
+        static func type(of type: ClassDeclSyntax, declaredBy declaration: DeclSyntax) -> (name: String, superclass: String?, node: DeclSyntax)? {
+            guard let superclass = SyntaxScanner.superclass(of: type), let name = SyntaxScanner.name(type.name) else {
+                return nil
+            }
+            return (name, superclass, declaration)
+        }
+
+        /// The name of the type an extension extends; nil for an extension
+        /// of `XCTestCase`.
+        static func type(of type: ExtensionDeclSyntax, declaredBy declaration: DeclSyntax) -> (name: String, superclass: String?, node: DeclSyntax)? {
+            guard let name = SyntaxScanner.rootName(of: type.extendedType), name != "XCTestCase" else {
                 return nil
             }
             return (name, nil, declaration)
@@ -874,14 +888,25 @@ extension SyntaxScanner {
         /// True when `node`, a class or an extension at any depth, is a test
         /// case.
         func isTestCase(_ node: Syntax) -> Bool {
-            if let type = node.as(ClassDeclSyntax.self) {
-                guard let superclass = SyntaxScanner.superclass(of: type), let name = SyntaxScanner.name(type.name) else {
-                    return false
-                }
-                return self.testCases.contains(name)
-                    || self.xcTestCases.isTestCase(named: name, inheriting: superclass, given: self.testCases)
+            guard let type = node.as(ClassDeclSyntax.self) else {
+                return self.isTestCase(extension: node.as(ExtensionDeclSyntax.self))
             }
-            guard let type = node.as(ExtensionDeclSyntax.self), let name = SyntaxScanner.rootName(of: type.extendedType) else {
+            return self.isTestCase(class: type)
+        }
+
+        /// True when the class is a test case: it inherits a type, and the
+        /// file or the map's `xcTestCases` makes it one.
+        func isTestCase(class type: ClassDeclSyntax) -> Bool {
+            guard let superclass = SyntaxScanner.superclass(of: type), let name = SyntaxScanner.name(type.name) else {
+                return false
+            }
+            return self.testCases.contains(name)
+                || self.xcTestCases.isTestCase(named: name, inheriting: superclass, given: self.testCases)
+        }
+
+        /// True when the node is an extension of a test case.
+        func isTestCase(extension type: ExtensionDeclSyntax?) -> Bool {
+            guard let type, let name = SyntaxScanner.rootName(of: type.extendedType) else {
                 return false
             }
             return self.xcTestCases.isTestCase(extending: name, given: self.testCases)
@@ -902,9 +927,11 @@ extension SyntaxScanner {
                     count(Syntax(type.node))
                 }
                 let superclass = self.classes[name]
-                let isTestCase = superclass == nil
-                    ? self.xcTestCases.isTestCase(extending: name, given: self.testCases)
-                    : self.testCases.contains(name)
+                let isTestCase = if superclass == nil {
+                    self.xcTestCases.isTestCase(extending: name, given: self.testCases)
+                } else {
+                    self.testCases.contains(name)
+                }
                 return XCTestType(name: name, superclass: superclass, testMethods: methods.reduce(0, +), isTestCase: isTestCase)
             }
         }

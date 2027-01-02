@@ -282,8 +282,8 @@ public enum Command {
     static func versions(_ options: Options, root: Project.Unit) -> Versions? {
         let listed = options.changedFilesPath != nil
         guard !listed || options.base != nil,
-              let top = try? Git.topLevel(of: root.directory),
-              let base = try? Git.mergeBase(of: options.base ?? "HEAD", inTopLevel: top)
+            let top = try? Git.topLevel(of: root.directory),
+            let base = try? Git.mergeBase(of: options.base ?? "HEAD", inTopLevel: top)
         else {
             return nil
         }
@@ -293,9 +293,11 @@ public enum Command {
                 Git.contents(of: path, at: base, inTopLevel: top)
             },
             new: { path in
-                committed
-                    ? Git.contents(of: path, at: "HEAD", inTopLevel: top)
-                    : FileManager.default.contents(atPath: path).map { String(decoding: $0, as: UTF8.self) }
+                if committed {
+                    Git.contents(of: path, at: "HEAD", inTopLevel: top)
+                } else {
+                    FileManager.default.contents(atPath: path).map { String(decoding: $0, as: UTF8.self) }
+                }
             }
         )
     }
@@ -312,10 +314,7 @@ public enum Command {
             return nil
         }
         guard let versions = Self.versions(options, root: root) else {
-            let reason = options.changedFilesPath != nil && options.base == nil
-                ? "--changed-files gives no version of it to compare with, which --base would"
-                : "the package is in no git repository, which would give its version to compare with"
-            return .unknown(reason: reason)
+            return .unknown(reason: Self.noVersionsReason(options))
         }
         let pins: (old: ResolvedPins, new: ResolvedPins)
         do {
@@ -327,6 +326,16 @@ public enum Command {
             return .unknown(reason: "\(error)")
         }
         return .packages(pins.old.changedPackages(to: pins.new))
+    }
+
+    /// Why there is no version of `Package.resolved` to compare with, when
+    /// `versions(_:root:)` gives none.
+    static func noVersionsReason(_ options: Options) -> String {
+        if options.changedFilesPath != nil && options.base == nil {
+            "--changed-files gives no version of it to compare with, which --base would"
+        } else {
+            "the package is in no git repository, which would give its version to compare with"
+        }
     }
 
     /// The top level of the git repository that holds the package, and the

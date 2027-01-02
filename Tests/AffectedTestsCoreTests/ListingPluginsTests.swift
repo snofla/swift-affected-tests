@@ -30,17 +30,18 @@ import Testing
 
     /// A folder where `dump-package` fails fails the read, and so does a
     /// dependency of no kind.
-    @Test func aFailingOrMalformedDumpFailsTheRead() {
+    @Test func aFailingOrMalformedDumpFailsTheRead() throws {
+        let other = try #require(Self.dumps["/repo/B"])
         #expect(throws: CocoaError.self) {
             try Self.reader(dumping: [:]).listingPlugins(of: Self.model)
         }
         let target = #"{"targets": [{"name": "Core", "type": "regular", "dependencies": [{}]}], "products": [], "dependencies": []}"#
         #expect(throws: DecodingError.self) {
-            try Self.reader(dumping: ["/repo/A": target, "/repo/B": Self.dumps["/repo/B"]!]).listingPlugins(of: Self.model)
+            try Self.reader(dumping: ["/repo/A": target, "/repo/B": other]).listingPlugins(of: Self.model)
         }
         let package = #"{"targets": [], "products": [], "dependencies": [{}]}"#
         #expect(throws: DecodingError.self) {
-            try Self.reader(dumping: ["/repo/A": package, "/repo/B": Self.dumps["/repo/B"]!]).listingPlugins(of: Self.model)
+            try Self.reader(dumping: ["/repo/A": package, "/repo/B": other]).listingPlugins(of: Self.model)
         }
     }
 

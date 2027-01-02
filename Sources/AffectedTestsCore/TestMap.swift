@@ -440,6 +440,7 @@ extension TestMap {
         }
 
         let stringValue: String
+
         var intValue: Int? {
             nil
         }

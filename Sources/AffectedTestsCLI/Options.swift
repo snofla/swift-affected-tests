@@ -81,8 +81,7 @@ struct Options: Equatable {
                 // Given once for each file: Swift Testing and XCTest write
                 // one each (row 84).
                 timings.append(try value(argument))
-            case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain", "--check",
-                 "--read-manifests":
+            case "--include-uncommitted", "--run-all-on-unowned", "--ignore-unowned", "--explain", "--check", "--read-manifests":
                 flags.insert(argument)
             default:
                 throw CommandError("unknown argument \(argument)\n\n\(Self.usage)")

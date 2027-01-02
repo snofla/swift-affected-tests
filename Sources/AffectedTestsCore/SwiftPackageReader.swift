@@ -31,11 +31,12 @@ extension Project {
 
                 init(from decoder: any Decoder) throws {
                     let container = try decoder.container(keyedBy: CodingKeys.self)
-                    guard try container.decode(String.self, forKey: .type) == "fileSystem" else {
-                        self = .other
-                        return
+                    let type = try container.decode(String.self, forKey: .type)
+                    self = if type == "fileSystem" {
+                        .local(path: try container.decode(String.self, forKey: .path))
+                    } else {
+                        .other
                     }
-                    self = .local(path: try container.decode(String.self, forKey: .path))
                 }
             }
 
