@@ -34,6 +34,19 @@ import Testing
         #expect(try Project.Model(modelFile: encoded).root.targets == [dynamic])
     }
 
+    /// The plugin writes the root's products beside its targets, and a
+    /// model written before row 98 has none.
+    @Test func aModelFileHoldsTheProductsOfEveryUnit() throws {
+        let json = #"{"root": "/pkg", "targets": [], "products": [{"name": "Kit", "targets": ["Core"]}], "units": [{"kind": "package", "name": "B", "directory": "/B", "targets": [], "products": [{"name": "BKit", "targets": ["BLib"]}]}]}"#
+        let project = try Project.Model(modelFile: Data(json.utf8))
+        #expect(project.root.products == [.init(name: "Kit", targets: ["Core"])])
+        #expect(project.units.map(\.products) == [[.init(name: "BKit", targets: ["BLib"])]])
+        #expect(try Project.Model(modelFile: try JSONEncoder().encode(project)) == project)
+        let without = try JSONEncoder().encode(Self.project)
+        #expect(!String(decoding: without, as: UTF8.self).contains("products"))
+        #expect(try Project.Model(modelFile: without).units.map(\.products) == [[], []])
+    }
+
     @Test func aModelFileMayBeWhatDescribeWrites() throws {
         let json = #"{"name": "Tiny", "path": "/pkg", "targets": [{"name": "Tiny", "type": "library", "path": "Sources/Tiny"}]}"#
         let project = try Project.Model(modelFile: Data(json.utf8))
